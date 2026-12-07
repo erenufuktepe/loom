@@ -1,0 +1,88 @@
+import { describe, expect, it } from 'vitest'
+import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
+import { MessageNormalizer } from '../../../src/main/agent/MessageNormalizer'
+
+const normalizer = new MessageNormalizer()
+const sdk = (message: object) => message as SDKMessage
+
+describe('MessageNormalizer', () => {
+  it('reads the session id from the init message', () => {
+    expect(normalizer.normalize(sdk({ type: 'system', subtype: 'init', session_id: 's-1' }))).toEqual([
+      { type: 'session', sessionId: 's-1' },
+    ])
+  })
+
+  it('passes text deltas through, top level only', () => {
+    const delta = { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Hi' } }
+    expect(normalizer.normalize(sdk({ type: 'stream_event', parent_tool_use_id: null, event: delta }))).toEqual([
+      { type: 'delta', text: 'Hi' },
+    ])
+    expect(normalizer.normalize(sdk({ type: 'stream_event', parent_tool_use_id: 'tu', event: delta }))).toEqual([])
+  })
+
+  it('splits an assistant message into text and tool calls, dropping blank text and thinking', () => {
+    const message = sdk({
+      type: 'assistant',
+      parent_tool_use_id: null,
+      message: {
+        content: [
+          { type: 'thinking', thinking: '' },
+          { type: 'text', text: 'Looking.' },
+          { type: 'text', text: '  ' },
+          { type: 'tool_use', id: 'tu-1', name: 'Bash', input: { command: 'ls' } },
+        ],
+      },
+    })
+    expect(normalizer.normalize(message)).toEqual([
+      { type: 'item', item: { kind: 'assistant', text: 'Looking.' } },
+      { type: 'item', item: { kind: 'tool-use', id: 'tu-1', name: 'Bash', input: { command: 'ls' } } },
+    ])
+  })
+
+  it('reads tool results, string or block content', () => {
+    const message = sdk({
+      type: 'user',
+      parent_tool_use_id: null,
+      message: {
+        role: 'user',
+        content: [
+          { type: 'tool_result', tool_use_id: 'tu-1', content: 'a.txt' },
+          { type: 'tool_result', tool_use_id: 'tu-2', is_error: true, content: [{ type: 'text', text: 'no' }, { type: 'image' }] },
+        ],
+      },
+    })
+    expect(normalizer.normalize(message)).toEqual([
+      { type: 'item', item: { kind: 'tool-result', toolUseId: 'tu-1', text: 'a.txt', isError: false } },
+      { type: 'item', item: { kind: 'tool-result', toolUseId: 'tu-2', text: 'no\n[image]', isError: true } },
+    ])
+  })
+
+  it('ignores subagent traffic and plain user echoes', () => {
+    expect(normalizer.normalize(sdk({ type: 'assistant', parent_tool_use_id: 'tu', message: { content: [] } }))).toEqual([])
+    expect(normalizer.normalize(sdk({ type: 'user', parent_tool_use_id: null, message: { role: 'user', content: 'hi' } }))).toEqual([])
+  })
+
+  it('ends a successful turn with its cost', () => {
+    const result = sdk({ type: 'result', subtype: 'success', is_error: false, total_cost_usd: 0.12, duration_ms: 3400 })
+    expect(normalizer.normalize(result)).toEqual([
+      { type: 'item', item: { kind: 'result', costUsd: 0.12, durationMs: 3400, isError: false } },
+      { type: 'turn-end', totalCostUsd: 0.12, isError: false },
+    ])
+  })
+
+  it('reports the errors of a failed turn', () => {
+    const result = sdk({
+      type: 'result',
+      subtype: 'error_during_execution',
+      is_error: true,
+      errors: ['boom'],
+      total_cost_usd: 0,
+      duration_ms: 10,
+    })
+    expect(normalizer.normalize(result)).toEqual([
+      { type: 'item', item: { kind: 'error', message: 'boom' } },
+      { type: 'item', item: { kind: 'result', costUsd: 0, durationMs: 10, isError: true } },
+      { type: 'turn-end', totalCostUsd: 0, isError: true },
+    ])
+  })
+})

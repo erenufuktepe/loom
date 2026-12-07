@@ -1,0 +1,124 @@
+import { join } from 'node:path'
+import { BrowserWindow, Notification, app, dialog, ipcMain, shell } from 'electron'
+import { query } from '@anthropic-ai/claude-agent-sdk'
+import { EVENT_CHANNEL } from '@shared/ipc'
+import type { LoomEvent } from '@shared/models'
+import { LoomServices } from './LoomServices'
+import { LoomDatabase } from './db/LoomDatabase'
+import { registerHandlers } from './ipc/registerHandlers'
+import { claudeExecutable } from './platform/claudeExecutable'
+
+class LoomApp {
+  private window: BrowserWindow | null = null
+  private services: LoomServices | null = null
+  private database: LoomDatabase | null = null
+
+  start(): void {
+    // A separate data folder for development or tests, so they don't touch your real jobs.
+    if (process.env.LOOM_USER_DATA) app.setPath('userData', process.env.LOOM_USER_DATA)
+    if (!app.requestSingleInstanceLock()) {
+      app.quit()
+      return
+    }
+    app.on('second-instance', () => this.focus())
+    app.on('window-all-closed', () => {
+      if (process.platform !== 'darwin') app.quit()
+    })
+    app.on('activate', () => {
+      if (BrowserWindow.getAllWindows().length === 0) this.createWindow()
+    })
+    app.on('before-quit', () => {
+      this.services?.shutdown()
+      this.database?.close()
+    })
+    void app.whenReady().then(() => {
+      this.createServices()
+      this.createWindow()
+    })
+  }
+
+  private createServices(): void {
+    this.database = new LoomDatabase(join(app.getPath('userData'), 'loom.db'))
+    this.services = new LoomServices(
+      this.database,
+      query,
+      {
+        emit: (event) => this.emit(event),
+        pickFolder: () => this.pickFolder(),
+        notify: (title, body) => this.notify(title, body),
+      },
+      claudeExecutable(app.isPackaged),
+    )
+    registerHandlers(ipcMain, this.services.handlers())
+  }
+
+  private createWindow(): void {
+    const window = new BrowserWindow({
+      width: 1360,
+      height: 880,
+      minWidth: 900,
+      minHeight: 560,
+      show: false,
+      title: 'Loom',
+      backgroundColor: '#14161a',
+      titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
+      webPreferences: {
+        preload: join(import.meta.dirname, '../preload/index.cjs'),
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true,
+      },
+    })
+    window.once('ready-to-show', () => window.show())
+    window.on('closed', () => {
+      if (this.window === window) this.window = null
+    })
+    // Links open in the browser, never inside the app.
+    window.webContents.setWindowOpenHandler(({ url }) => {
+      if (url.startsWith('https://')) void shell.openExternal(url)
+      return { action: 'deny' }
+    })
+    window.webContents.on('will-navigate', (event, url) => {
+      if (!isSamePage(url, window.webContents.getURL())) event.preventDefault()
+    })
+
+    const devUrl = process.env.ELECTRON_RENDERER_URL
+    if (!app.isPackaged && devUrl) void window.loadURL(devUrl)
+    else void window.loadFile(join(import.meta.dirname, '../renderer/index.html'))
+    this.window = window
+  }
+
+  private emit(event: LoomEvent): void {
+    this.window?.webContents.send(EVENT_CHANNEL, event)
+  }
+
+  private async pickFolder(): Promise<string | null> {
+    const options = { title: 'Add a project folder', properties: ['openDirectory' as const] }
+    const result = this.window
+      ? await dialog.showOpenDialog(this.window, options)
+      : await dialog.showOpenDialog(options)
+    return result.canceled ? null : (result.filePaths[0] ?? null)
+  }
+
+  private notify(title: string, body: string): void {
+    if (this.window?.isFocused() || !Notification.isSupported()) return
+    const notification = new Notification({ title, body })
+    notification.on('click', () => this.focus())
+    notification.show()
+  }
+
+  private focus(): void {
+    if (!this.window) return
+    if (this.window.isMinimized()) this.window.restore()
+    this.window.focus()
+  }
+}
+
+/** Reloads (and dev-server reloads) stay allowed; anything else would leave the app. */
+function isSamePage(target: string, current: string): boolean {
+  const a = new URL(target)
+  const b = new URL(current)
+  return a.protocol === 'file:' ? a.pathname === b.pathname : a.origin === b.origin
+}
+
+new LoomApp().start()

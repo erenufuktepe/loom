@@ -1,0 +1,79 @@
+import { beforeEach, describe, expect, it } from 'vitest'
+import type { LoomDatabase } from '../../../src/main/db/LoomDatabase'
+import { JobStore } from '../../../src/main/jobs/JobStore'
+import { ProjectStore } from '../../../src/main/projects/ProjectStore'
+import { memoryDatabase } from '../../fixtures'
+
+describe('JobStore', () => {
+  let database: LoomDatabase
+  let store: JobStore
+  let projectId: string
+  let clock: number
+
+  beforeEach(() => {
+    database = memoryDatabase()
+    clock = 1000
+    store = new JobStore(database, () => clock)
+    projectId = new ProjectStore(database).add('/work/app').id
+  })
+
+  const newJob = () => store.create({ projectId, title: 'Fix login', kind: 'chat', skill: null })
+
+  it('creates an idle job with no session yet', () => {
+    const job = newJob()
+    expect(job).toMatchObject({ title: 'Fix login', status: 'idle', sessionId: null, costUsd: 0, createdAt: 1000 })
+    expect(store.get(job.id)).toEqual(job)
+  })
+
+  it('updates only the given fields and bumps updatedAt', () => {
+    const job = newJob()
+    clock = 2000
+    const updated = store.update(job.id, { status: 'running', sessionId: 's-1' })
+    expect(updated).toMatchObject({ status: 'running', sessionId: 's-1', title: 'Fix login', updatedAt: 2000 })
+  })
+
+  it('lists the most recently updated job first', () => {
+    const a = newJob()
+    clock = 2000
+    const b = newJob()
+    clock = 3000
+    store.update(a.id, { status: 'running' })
+    expect(store.list().map((j) => j.id)).toEqual([a.id, b.id])
+  })
+
+  it('numbers transcript entries per job in order', () => {
+    const a = newJob()
+    const b = newJob()
+    expect(store.appendItem(a.id, { kind: 'user', text: 'hi' }).seq).toBe(1)
+    expect(store.appendItem(a.id, { kind: 'assistant', text: 'hello' }).seq).toBe(2)
+    expect(store.appendItem(b.id, { kind: 'user', text: 'other' }).seq).toBe(1)
+    expect(store.transcript(a.id)).toEqual([
+      { seq: 1, item: { kind: 'user', text: 'hi' } },
+      { seq: 2, item: { kind: 'assistant', text: 'hello' } },
+    ])
+  })
+
+  it('resets jobs that were mid-turn when the app quit', () => {
+    const running = newJob()
+    const failed = newJob()
+    store.update(running.id, { status: 'running' })
+    store.update(failed.id, { status: 'failed' })
+    store.resetInterrupted()
+    expect(store.get(running.id)?.status).toBe('idle')
+    expect(store.get(failed.id)?.status).toBe('failed')
+  })
+
+  it('deletes a job and its transcript', () => {
+    const job = newJob()
+    store.appendItem(job.id, { kind: 'user', text: 'hi' })
+    store.remove(job.id)
+    expect(store.get(job.id)).toBeNull()
+    expect(store.transcript(job.id)).toEqual([])
+  })
+
+  it('deletes jobs with their project', () => {
+    const job = newJob()
+    new ProjectStore(database).remove(projectId)
+    expect(store.get(job.id)).toBeNull()
+  })
+})

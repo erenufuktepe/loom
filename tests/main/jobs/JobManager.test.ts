@@ -1,0 +1,231 @@
+import { beforeEach, describe, expect, it } from 'vitest'
+import type { LoomEvent } from '@shared/models'
+import { PermissionBroker } from '../../../src/main/agent/PermissionBroker'
+import { JobManager } from '../../../src/main/jobs/JobManager'
+import { JobStore } from '../../../src/main/jobs/JobStore'
+import { ProjectStore } from '../../../src/main/projects/ProjectStore'
+import { FakeSessions, ManualTimers, memoryDatabase } from '../../fixtures'
+
+describe('JobManager', () => {
+  let jobs: JobStore
+  let projects: ProjectStore
+  let sessions: FakeSessions
+  let timers: ManualTimers
+  let events: LoomEvent[]
+  let manager: JobManager
+  let broker: PermissionBroker
+  let projectId: string
+
+  beforeEach(() => {
+    const database = memoryDatabase()
+    jobs = new JobStore(database)
+    projects = new ProjectStore(database)
+    sessions = new FakeSessions()
+    timers = new ManualTimers()
+    events = []
+    broker = new PermissionBroker({
+      requested: (request) => manager.permissionChanged(request.jobId),
+      resolved: (request) => manager.permissionChanged(request.jobId),
+    })
+    manager = new JobManager({
+      jobs,
+      projects,
+      broker,
+      createSession: sessions.factory,
+      emit: (event) => events.push(event),
+      maxConcurrent: 2,
+      timers,
+    })
+    projectId = projects.add('/work/app').id
+  })
+
+  const chat = (prompt: string) => manager.create({ projectId, kind: 'chat', prompt })
+  const status = (jobId: string) => jobs.get(jobId)?.status
+
+  describe('create', () => {
+    it('starts a session in the project folder and sends the prompt', () => {
+      const job = chat('Fix the login bug')
+      expect(job.title).toBe('Fix the login bug')
+      expect(status(job.id)).toBe('running')
+      expect(sessions.last().config.cwd).toBe('/work/app')
+      expect(sessions.last().config.resume).toBeNull()
+      expect(sessions.last().sent).toEqual(['Fix the login bug'])
+      expect(jobs.transcript(job.id)[0]?.item).toEqual({ kind: 'user', text: 'Fix the login bug' })
+    })
+
+    it('turns a skill job into a slash command', () => {
+      manager.create({ projectId, kind: 'skill', skill: 'trip:plan', prompt: 'Japan in April' })
+      expect(sessions.last().sent).toEqual(['/trip:plan Japan in April'])
+    })
+
+    it('runs a skill with no input as the bare command', () => {
+      manager.create({ projectId, kind: 'skill', skill: 'standup', prompt: '  ' })
+      expect(sessions.last().sent).toEqual(['/standup'])
+    })
+
+    it('shortens long titles', () => {
+      const job = chat('x'.repeat(100))
+      expect(job.title).toHaveLength(58)
+      expect(job.title.endsWith('…')).toBe(true)
+    })
+
+    it('rejects an empty prompt, a skill job with no skill, and an unknown project', () => {
+      expect(() => chat('   ')).toThrow()
+      expect(() => manager.create({ projectId, kind: 'skill', prompt: 'x' })).toThrow()
+      expect(() => manager.create({ projectId: 'nope', kind: 'chat', prompt: 'x' })).toThrow('Project not found')
+    })
+  })
+
+  describe('concurrency', () => {
+    it('queues turns beyond the limit and starts them as slots free up', () => {
+      const a = chat('a')
+      const b = chat('b')
+      const c = chat('c')
+      expect([status(a.id), status(b.id), status(c.id)]).toEqual(['running', 'running', 'queued'])
+      expect(sessions.all).toHaveLength(2)
+
+      sessions.all[0]!.finishTurn()
+      expect(status(a.id)).toBe('idle')
+      expect(status(c.id)).toBe('running')
+      expect(sessions.last().sent).toEqual(['c'])
+    })
+
+    it('sends a follow-up straight into a session that is mid-turn', () => {
+      const a = chat('a')
+      manager.send(a.id, 'also this')
+      expect(sessions.all).toHaveLength(1)
+      expect(sessions.last().sent).toEqual(['a', 'also this'])
+    })
+
+    it('reuses the open session for the next turn', () => {
+      const a = chat('a')
+      sessions.last().finishTurn()
+      manager.send(a.id, 'next')
+      expect(sessions.all).toHaveLength(1)
+      expect(sessions.last().sent).toEqual(['a', 'next'])
+    })
+  })
+
+  describe('session events', () => {
+    it('stores the session id so a later session resumes it', () => {
+      const a = chat('a')
+      sessions.last().emit({ type: 'session', sessionId: 'sess-1' })
+      sessions.last().finishTurn()
+      timers.fireAll()
+      expect(sessions.last().closed).toBe(true)
+
+      manager.send(a.id, 'again')
+      expect(sessions.all).toHaveLength(2)
+      expect(sessions.last().config.resume).toBe('sess-1')
+    })
+
+    it('adds only the new part of the running cost total', () => {
+      const a = chat('a')
+      const session = sessions.last()
+      session.finishTurn(0.1)
+      manager.send(a.id, 'more')
+      session.finishTurn(0.25)
+      expect(jobs.get(a.id)?.costUsd).toBeCloseTo(0.25)
+    })
+
+    it('marks a failed turn as failed', () => {
+      const a = chat('a')
+      sessions.last().finishTurn(0, true)
+      expect(status(a.id)).toBe('failed')
+    })
+
+    it('stores and emits transcript items, and forwards deltas without storing them', () => {
+      const a = chat('a')
+      sessions.last().emit({ type: 'delta', text: 'Hel' })
+      sessions.last().emit({ type: 'item', item: { kind: 'assistant', text: 'Hello' } })
+      expect(jobs.transcript(a.id).map((e) => e.item.kind)).toEqual(['user', 'assistant'])
+      expect(events).toContainEqual({ type: 'delta', jobId: a.id, text: 'Hel' })
+      expect(events).toContainEqual({
+        type: 'item',
+        jobId: a.id,
+        entry: { seq: 2, item: { kind: 'assistant', text: 'Hello' } },
+      })
+    })
+
+    it('fails the job when its process dies mid-turn, and frees the slot', () => {
+      const a = chat('a')
+      chat('b')
+      const c = chat('c')
+      sessions.all[0]!.emit({ type: 'error', message: 'boom' })
+      sessions.all[0]!.emit({ type: 'closed' })
+      expect(status(a.id)).toBe('failed')
+      expect(jobs.transcript(a.id).at(-1)?.item).toEqual({ kind: 'error', message: 'boom' })
+      expect(status(c.id)).toBe('running')
+    })
+
+    it('ignores events from a session it already closed', () => {
+      const a = chat('a')
+      const old = sessions.last()
+      old.finishTurn()
+      timers.fireAll()
+      old.emit({ type: 'item', item: { kind: 'assistant', text: 'late' } })
+      expect(jobs.transcript(a.id).map((e) => e.item.kind)).toEqual(['user'])
+    })
+  })
+
+  describe('stop', () => {
+    it('interrupts a running job and leaves it idle, not failed', async () => {
+      const a = chat('a')
+      await manager.stop(a.id)
+      expect(sessions.last().interrupted).toBe(1)
+      sessions.last().finishTurn(0, true)
+      expect(status(a.id)).toBe('idle')
+    })
+
+    it('takes a queued job out of the queue', async () => {
+      chat('a')
+      chat('b')
+      const c = chat('c')
+      await manager.stop(c.id)
+      expect(status(c.id)).toBe('idle')
+      sessions.all[0]!.finishTurn()
+      expect(sessions.all).toHaveLength(2)
+    })
+  })
+
+  describe('permissions', () => {
+    it('shows needs-approval while a request is open', async () => {
+      const a = chat('a')
+      const handler = sessions.last().config.canUseTool
+      const answer = handler('Bash', { command: 'ls' }, { signal: new AbortController().signal, toolUseID: 't1', requestId: 'r1' })
+      expect(status(a.id)).toBe('needs-approval')
+
+      broker.respond(broker.pendingRequests()[0]!.id, 'allow')
+      await expect(answer).resolves.toMatchObject({ behavior: 'allow' })
+      expect(status(a.id)).toBe('running')
+    })
+  })
+
+  describe('remove', () => {
+    it('closes the session, deletes the job and starts the next queued one', () => {
+      const a = chat('a')
+      chat('b')
+      const c = chat('c')
+      const session = sessions.all[0]!
+      manager.remove(a.id)
+      expect(session.closed).toBe(true)
+      expect(jobs.get(a.id)).toBeNull()
+      expect(events).toContainEqual({ type: 'job-removed', jobId: a.id })
+      expect(status(c.id)).toBe('running')
+    })
+
+    it('removes a project with all its jobs', () => {
+      const a = chat('a')
+      manager.removeProject(projectId)
+      expect(jobs.get(a.id)).toBeNull()
+      expect(projects.get(projectId)).toBeNull()
+    })
+  })
+
+  it('closes every session on shutdown', () => {
+    chat('a')
+    chat('b')
+    manager.shutdown()
+    expect(sessions.all.every((session) => session.closed)).toBe(true)
+  })
+})

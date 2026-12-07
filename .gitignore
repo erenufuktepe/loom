@@ -1,0 +1,12 @@
+node_modules/
+out/
+release/
+dist/
+*.log
+*.db
+*.db-shm
+*.db-wal
+.env
+.env.*
+.DS_Store
+.claude/settings.local.json

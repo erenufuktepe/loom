@@ -1,0 +1,119 @@
+import { randomUUID } from 'node:crypto'
+import type { Job, JobKind, JobStatus, TranscriptEntry, TranscriptItem } from '@shared/models'
+import type { LoomDatabase } from '../db/LoomDatabase'
+
+interface JobRow {
+  id: string
+  project_id: string
+  title: string
+  kind: JobKind
+  skill: string | null
+  session_id: string | null
+  status: JobStatus
+  cost_usd: number
+  created_at: number
+  updated_at: number
+}
+
+export type JobPatch = Partial<Pick<Job, 'title' | 'sessionId' | 'status' | 'costUsd'>>
+
+const COLUMNS: Record<keyof JobPatch, string> = {
+  title: 'title',
+  sessionId: 'session_id',
+  status: 'status',
+  costUsd: 'cost_usd',
+}
+
+export class JobStore {
+  constructor(
+    private readonly database: LoomDatabase,
+    private readonly now: () => number = Date.now,
+  ) {}
+
+  create(input: { projectId: string; title: string; kind: JobKind; skill: string | null }): Job {
+    const at = this.now()
+    const job: Job = {
+      id: randomUUID(),
+      projectId: input.projectId,
+      title: input.title,
+      kind: input.kind,
+      skill: input.skill,
+      sessionId: null,
+      status: 'idle',
+      costUsd: 0,
+      createdAt: at,
+      updatedAt: at,
+    }
+    this.database.db
+      .prepare(
+        `INSERT INTO jobs (id, project_id, title, kind, skill, session_id, status, cost_usd, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(job.id, job.projectId, job.title, job.kind, job.skill, null, job.status, 0, at, at)
+    return job
+  }
+
+  get(id: string): Job | null {
+    const row = this.database.db.prepare('SELECT * FROM jobs WHERE id = ?').get(id)
+    return row ? toJob(row as unknown as JobRow) : null
+  }
+
+  list(): Job[] {
+    const rows = this.database.db.prepare('SELECT * FROM jobs ORDER BY updated_at DESC').all()
+    return (rows as unknown as JobRow[]).map(toJob)
+  }
+
+  update(id: string, patch: JobPatch): Job {
+    const keys = Object.keys(patch) as (keyof JobPatch)[]
+    const assignments = [...keys.map((key) => `${COLUMNS[key]} = ?`), 'updated_at = ?']
+    const values = [...keys.map((key) => patch[key] ?? null), this.now(), id]
+    this.database.db.prepare(`UPDATE jobs SET ${assignments.join(', ')} WHERE id = ?`).run(...values)
+    const job = this.get(id)
+    if (!job) throw new Error(`Job ${id} not found`)
+    return job
+  }
+
+  remove(id: string): void {
+    this.database.db.prepare('DELETE FROM jobs WHERE id = ?').run(id)
+  }
+
+  /** Jobs that were mid-turn when the app last quit have no live process any more. */
+  resetInterrupted(): void {
+    this.database.db
+      .prepare(`UPDATE jobs SET status = 'idle' WHERE status IN ('queued', 'running', 'needs-approval')`)
+      .run()
+  }
+
+  appendItem(jobId: string, item: TranscriptItem): TranscriptEntry {
+    const row = this.database.db
+      .prepare(
+        `INSERT INTO transcript_items (job_id, seq, json)
+         VALUES (?, (SELECT COALESCE(MAX(seq), 0) + 1 FROM transcript_items WHERE job_id = ?), ?)
+         RETURNING seq`,
+      )
+      .get(jobId, jobId, JSON.stringify(item)) as { seq: number }
+    return { seq: row.seq, item }
+  }
+
+  transcript(jobId: string): TranscriptEntry[] {
+    const rows = this.database.db
+      .prepare('SELECT seq, json FROM transcript_items WHERE job_id = ? ORDER BY seq')
+      .all(jobId) as unknown as { seq: number; json: string }[]
+    return rows.map((row) => ({ seq: row.seq, item: JSON.parse(row.json) as TranscriptItem }))
+  }
+}
+
+function toJob(row: JobRow): Job {
+  return {
+    id: row.id,
+    projectId: row.project_id,
+    title: row.title,
+    kind: row.kind,
+    skill: row.skill,
+    sessionId: row.session_id,
+    status: row.status,
+    costUsd: row.cost_usd,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  }
+}

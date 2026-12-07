@@ -1,0 +1,50 @@
+import { describe, expect, it } from 'vitest'
+import type { SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
+import { AgentSession, type SessionEvent } from '../../../src/main/agent/AgentSession'
+import { fakeQuery } from '../../fixtures'
+
+const allow = () => Promise.resolve({ behavior: 'allow' as const })
+const config = { cwd: '/work/app', resume: 'sess-9', canUseTool: allow }
+
+async function settle(): Promise<void> {
+  await new Promise((resolve) => setTimeout(resolve, 0))
+}
+
+describe('AgentSession', () => {
+  it('starts Claude Code with the project folder, resume id and full settings', () => {
+    const { queryFn, calls } = fakeQuery()
+    new AgentSession(config, () => {}, queryFn)
+    expect(calls[0]?.options).toMatchObject({
+      cwd: '/work/app',
+      resume: 'sess-9',
+      settingSources: ['user', 'project', 'local'],
+      systemPrompt: { type: 'preset', preset: 'claude_code' },
+      includePartialMessages: true,
+      canUseTool: allow,
+    })
+  })
+
+  it('feeds each send() to the query as a user message', async () => {
+    const { queryFn, calls } = fakeQuery()
+    const session = new AgentSession(config, () => {}, queryFn)
+    session.send('hello')
+    session.close()
+    const received: SDKUserMessage[] = []
+    for await (const message of calls[0]!.prompt as AsyncIterable<SDKUserMessage>) received.push(message)
+    expect(received).toEqual([
+      { type: 'user', message: { role: 'user', content: 'hello' }, parent_tool_use_id: null },
+    ])
+  })
+
+  it('emits normalized messages, then closed', async () => {
+    const messages = [
+      { type: 'system', subtype: 'init', session_id: 's-1' },
+      { type: 'result', subtype: 'success', is_error: false, total_cost_usd: 0.5, duration_ms: 1 },
+    ] as SDKMessage[]
+    const { queryFn } = fakeQuery({ messages })
+    const events: SessionEvent[] = []
+    new AgentSession(config, (event) => events.push(event), queryFn)
+    await settle()
+    expect(events.map((e) => e.type)).toEqual(['session', 'item', 'turn-end', 'closed'])
+  })
+})

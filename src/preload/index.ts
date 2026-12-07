@@ -1,0 +1,37 @@
+import { contextBridge, ipcRenderer } from 'electron'
+import { EVENT_CHANNEL, type InvokeChannel, type LoomApi } from '@shared/ipc'
+import type { LoomEvent } from '@shared/models'
+
+const invoke =
+  <T>(channel: InvokeChannel) =>
+  (...args: unknown[]) =>
+    ipcRenderer.invoke(channel, ...args) as Promise<T>
+
+const api: LoomApi = {
+  auth: { check: invoke('auth.check') },
+  projects: {
+    list: invoke('projects.list'),
+    add: invoke('projects.add'),
+    remove: invoke('projects.remove'),
+  },
+  skills: { list: invoke('skills.list') },
+  jobs: {
+    list: invoke('jobs.list'),
+    create: invoke('jobs.create'),
+    send: invoke('jobs.send'),
+    stop: invoke('jobs.stop'),
+    remove: invoke('jobs.remove'),
+    transcript: invoke('jobs.transcript'),
+  },
+  permissions: {
+    pending: invoke('permissions.pending'),
+    respond: invoke('permissions.respond'),
+  },
+  onEvent(listener) {
+    const handler = (_event: Electron.IpcRendererEvent, payload: LoomEvent) => listener(payload)
+    ipcRenderer.on(EVENT_CHANNEL, handler)
+    return () => ipcRenderer.removeListener(EVENT_CHANNEL, handler)
+  },
+}
+
+contextBridge.exposeInMainWorld('loom', api)

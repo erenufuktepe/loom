@@ -1,0 +1,85 @@
+import type { CanUseTool, Options, Query, SDKUserMessage, query } from '@anthropic-ai/claude-agent-sdk'
+import { MessageNormalizer, type NormalizedMessage } from './MessageNormalizer'
+import { MessageQueue } from './MessageQueue'
+
+export type QueryFn = typeof query
+
+export type SessionEvent = NormalizedMessage | { type: 'error'; message: string } | { type: 'closed' }
+
+export interface SessionConfig {
+  cwd: string
+  resume: string | null
+  canUseTool: CanUseTool
+  claudeExecutable?: string
+}
+
+/** What JobManager needs from a session; AgentSession is the real one, tests use fakes. */
+export interface Session {
+  send(text: string): void
+  interrupt(): Promise<void>
+  close(): void
+}
+
+export type SessionFactory = (config: SessionConfig, onEvent: (event: SessionEvent) => void) => Session
+
+/**
+ * One long-lived Claude Code conversation in streaming-input mode: the process
+ * stays up between turns and each send() is the next user message.
+ */
+export class AgentSession implements Session {
+  private readonly input = new MessageQueue<SDKUserMessage>()
+  private readonly abort = new AbortController()
+  private readonly normalizer = new MessageNormalizer()
+  private readonly query: Query
+
+  constructor(
+    config: SessionConfig,
+    private readonly onEvent: (event: SessionEvent) => void,
+    queryFn: QueryFn,
+  ) {
+    this.query = queryFn({ prompt: this.input, options: AgentSession.options(config, this.abort) })
+    void this.pump()
+  }
+
+  static options(config: SessionConfig, abortController: AbortController): Options {
+    return {
+      cwd: config.cwd,
+      resume: config.resume ?? undefined,
+      abortController,
+      canUseTool: config.canUseTool,
+      settingSources: ['user', 'project', 'local'],
+      systemPrompt: { type: 'preset', preset: 'claude_code' },
+      includePartialMessages: true,
+      pathToClaudeCodeExecutable: config.claudeExecutable,
+    }
+  }
+
+  send(text: string): void {
+    this.input.push({ type: 'user', message: { role: 'user', content: text }, parent_tool_use_id: null })
+  }
+
+  async interrupt(): Promise<void> {
+    await this.query.interrupt()
+  }
+
+  close(): void {
+    if (!this.input.isClosed) this.input.close()
+    this.query.close()
+  }
+
+  private async pump(): Promise<void> {
+    try {
+      for await (const message of this.query) {
+        for (const event of this.normalizer.normalize(message)) this.onEvent(event)
+      }
+    } catch (error) {
+      if (!this.abort.signal.aborted) this.onEvent({ type: 'error', message: errorMessage(error) })
+    } finally {
+      this.onEvent({ type: 'closed' })
+    }
+  }
+}
+
+export function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}

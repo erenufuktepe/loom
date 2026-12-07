@@ -1,0 +1,261 @@
+import type { Job, JobStatus, LoomEvent, NewJobInput, TranscriptItem } from '@shared/models'
+import type { Session, SessionEvent, SessionFactory } from '../agent/AgentSession'
+import type { PermissionBroker } from '../agent/PermissionBroker'
+import type { ProjectStore } from '../projects/ProjectStore'
+import type { JobStore } from './JobStore'
+
+export interface Timers {
+  set(callback: () => void, ms: number): unknown
+  clear(handle: unknown): void
+}
+
+export interface JobManagerDeps {
+  jobs: JobStore
+  projects: ProjectStore
+  broker: PermissionBroker
+  createSession: SessionFactory
+  emit: (event: LoomEvent) => void
+  onTurnEnd?: (job: Job) => void
+  claudeExecutable?: string
+  maxConcurrent?: number
+  idleCloseMs?: number
+  timers?: Timers
+}
+
+const realTimers: Timers = {
+  set: (callback, ms) => setTimeout(callback, ms),
+  clear: (handle) => clearTimeout(handle as NodeJS.Timeout),
+}
+
+/**
+ * Runs jobs: one Claude Code session per job, at most `maxConcurrent` turns at
+ * once (the rest wait in a queue), sessions resumed after a restart and closed
+ * when idle so quiet jobs don't hold a process.
+ */
+export class JobManager {
+  private readonly sessions = new Map<string, Session>()
+  private readonly reportedCost = new Map<Session, number>()
+  private readonly idleTimers = new Map<string, unknown>()
+  private readonly active = new Set<string>()
+  private readonly stopping = new Set<string>()
+  private waiting: { jobId: string; text: string }[] = []
+  private readonly maxConcurrent: number
+  private readonly idleCloseMs: number
+  private readonly timers: Timers
+
+  constructor(private readonly deps: JobManagerDeps) {
+    this.maxConcurrent = deps.maxConcurrent ?? 3
+    this.idleCloseMs = deps.idleCloseMs ?? 10 * 60_000
+    this.timers = deps.timers ?? realTimers
+  }
+
+  create(input: NewJobInput): Job {
+    if (!this.deps.projects.get(input.projectId)) throw new Error('Project not found')
+    const skill = input.kind === 'skill' ? input.skill?.trim() : undefined
+    if (input.kind === 'skill' && !skill) throw new Error('A skill job needs a skill')
+    const prompt = input.prompt.trim()
+    const text = skill ? `/${skill}${prompt ? ` ${prompt}` : ''}` : prompt
+    if (!text) throw new Error('Write what the job should do')
+
+    const job = this.deps.jobs.create({
+      projectId: input.projectId,
+      title: input.title?.trim() || titleFrom(text),
+      kind: input.kind,
+      skill: skill ?? null,
+    })
+    this.deps.emit({ type: 'job', job })
+    this.send(job.id, text)
+    return this.deps.jobs.get(job.id) ?? job
+  }
+
+  send(jobId: string, text: string): void {
+    if (!this.deps.jobs.get(jobId)) throw new Error('Job not found')
+    this.addItem(jobId, { kind: 'user', text })
+    if (this.active.has(jobId)) {
+      this.sessions.get(jobId)?.send(text)
+    } else if (this.active.size >= this.maxConcurrent) {
+      this.waiting.push({ jobId, text })
+      this.setStatus(jobId, 'queued')
+    } else {
+      this.startTurn(jobId, text)
+    }
+  }
+
+  async stop(jobId: string): Promise<void> {
+    const wasQueued = this.waiting.some((entry) => entry.jobId === jobId)
+    this.waiting = this.waiting.filter((entry) => entry.jobId !== jobId)
+    if (!this.active.has(jobId)) {
+      if (wasQueued) this.setStatus(jobId, 'idle')
+      return
+    }
+    this.stopping.add(jobId)
+    this.deps.broker.forgetJob(jobId)
+    try {
+      await this.sessions.get(jobId)?.interrupt()
+    } catch {
+      this.closeSession(jobId)
+      this.finishTurn(jobId, 'idle')
+    }
+  }
+
+  remove(jobId: string): void {
+    this.waiting = this.waiting.filter((entry) => entry.jobId !== jobId)
+    this.deps.broker.forgetJob(jobId)
+    this.closeSession(jobId)
+    this.active.delete(jobId)
+    this.stopping.delete(jobId)
+    this.deps.jobs.remove(jobId)
+    this.deps.emit({ type: 'job-removed', jobId })
+    this.drain()
+  }
+
+  removeProject(projectId: string): void {
+    for (const job of this.deps.jobs.list()) if (job.projectId === projectId) this.remove(job.id)
+    this.deps.projects.remove(projectId)
+  }
+
+  /** Called when a permission request for the job opens or closes. */
+  permissionChanged(jobId: string): void {
+    if (!this.active.has(jobId)) return
+    this.setStatus(jobId, this.deps.broker.hasPending(jobId) ? 'needs-approval' : 'running')
+  }
+
+  shutdown(): void {
+    for (const jobId of [...this.sessions.keys()]) this.closeSession(jobId)
+  }
+
+  private startTurn(jobId: string, text: string): void {
+    this.active.add(jobId)
+    this.clearIdleTimer(jobId)
+    const session = this.sessions.get(jobId) ?? this.openSession(jobId)
+    this.setStatus(jobId, 'running')
+    session.send(text)
+  }
+
+  private openSession(jobId: string): Session {
+    const job = this.deps.jobs.get(jobId)
+    const project = job && this.deps.projects.get(job.projectId)
+    if (!job || !project) throw new Error('Job or project not found')
+
+    // The callback can fire before createSession returns, so it reads the session through a ref.
+    const ref: { session?: Session } = {}
+    const session = this.deps.createSession(
+      {
+        cwd: project.path,
+        resume: job.sessionId,
+        canUseTool: this.deps.broker.handlerFor(jobId),
+        claudeExecutable: this.deps.claudeExecutable,
+      },
+      (event) => {
+        // Events from a session we already replaced or closed are stale.
+        if (ref.session && this.sessions.get(jobId) === ref.session) this.onSessionEvent(jobId, ref.session, event)
+      },
+    )
+    ref.session = session
+    this.sessions.set(jobId, session)
+    return session
+  }
+
+  private onSessionEvent(jobId: string, session: Session, event: SessionEvent): void {
+    switch (event.type) {
+      case 'session':
+        this.deps.jobs.update(jobId, { sessionId: event.sessionId })
+        return
+      case 'delta':
+        this.deps.emit({ type: 'delta', jobId, text: event.text })
+        return
+      case 'item':
+        this.addItem(jobId, event.item)
+        return
+      case 'turn-end': {
+        this.addCost(jobId, session, event.totalCostUsd)
+        const stopped = this.stopping.has(jobId)
+        this.finishTurn(jobId, event.isError && !stopped ? 'failed' : 'idle')
+        return
+      }
+      case 'error':
+        this.addItem(jobId, { kind: 'error', message: event.message })
+        return
+      case 'closed':
+        this.sessions.delete(jobId)
+        this.reportedCost.delete(session)
+        this.deps.broker.forgetJob(jobId)
+        if (this.active.has(jobId)) this.finishTurn(jobId, this.stopping.has(jobId) ? 'idle' : 'failed')
+        return
+    }
+  }
+
+  private finishTurn(jobId: string, status: JobStatus): void {
+    this.active.delete(jobId)
+    this.stopping.delete(jobId)
+    const job = this.setStatus(jobId, status)
+    if (this.sessions.has(jobId)) this.scheduleIdleClose(jobId)
+    if (job) this.deps.onTurnEnd?.(job)
+    this.drain()
+  }
+
+  private drain(): void {
+    while (this.waiting.length > 0) {
+      const next = this.waiting[0]!
+      if (this.active.has(next.jobId)) {
+        this.waiting.shift()
+        this.sessions.get(next.jobId)?.send(next.text)
+        continue
+      }
+      if (this.active.size >= this.maxConcurrent) return
+      this.waiting.shift()
+      this.startTurn(next.jobId, next.text)
+    }
+  }
+
+  /** The SDK reports cost as a running total per process; store only what is new. */
+  private addCost(jobId: string, session: Session, totalCostUsd: number): void {
+    const previous = this.reportedCost.get(session) ?? 0
+    this.reportedCost.set(session, totalCostUsd)
+    const added = Math.max(0, totalCostUsd - previous)
+    const job = this.deps.jobs.get(jobId)
+    if (job && added > 0) this.deps.jobs.update(jobId, { costUsd: job.costUsd + added })
+  }
+
+  private addItem(jobId: string, item: TranscriptItem): void {
+    const entry = this.deps.jobs.appendItem(jobId, item)
+    this.deps.emit({ type: 'item', jobId, entry })
+  }
+
+  private setStatus(jobId: string, status: JobStatus): Job | null {
+    if (!this.deps.jobs.get(jobId)) return null
+    const job = this.deps.jobs.update(jobId, { status })
+    this.deps.emit({ type: 'job', job })
+    return job
+  }
+
+  private scheduleIdleClose(jobId: string): void {
+    this.clearIdleTimer(jobId)
+    const handle = this.timers.set(() => {
+      this.idleTimers.delete(jobId)
+      if (!this.active.has(jobId)) this.closeSession(jobId)
+    }, this.idleCloseMs)
+    this.idleTimers.set(jobId, handle)
+  }
+
+  private clearIdleTimer(jobId: string): void {
+    const handle = this.idleTimers.get(jobId)
+    if (handle === undefined) return
+    this.timers.clear(handle)
+    this.idleTimers.delete(jobId)
+  }
+
+  private closeSession(jobId: string): void {
+    this.clearIdleTimer(jobId)
+    const session = this.sessions.get(jobId)
+    if (!session) return
+    this.sessions.delete(jobId)
+    this.reportedCost.delete(session)
+    session.close()
+  }
+}
+
+function titleFrom(text: string): string {
+  const line = text.split('\n')[0]!.trim()
+  return line.length > 60 ? `${line.slice(0, 57)}…` : line
+}

@@ -1,0 +1,64 @@
+import { describe, expect, it } from 'vitest'
+import { ClaudeProbe, describeAccount } from '../../../src/main/agent/ClaudeProbe'
+import { fakeQuery } from '../../fixtures'
+
+describe('describeAccount', () => {
+  it('shows the logged-in email and plan', () => {
+    expect(describeAccount({ email: 'me@example.com', subscriptionType: 'max' }, {})).toEqual({
+      status: 'ok',
+      label: 'me@example.com · max',
+      apiKeyOverride: false,
+    })
+  })
+
+  it('names a cloud provider', () => {
+    expect(describeAccount({ apiProvider: 'bedrock' }, {})).toMatchObject({ status: 'ok', label: 'Amazon Bedrock' })
+  })
+
+  it('accepts an API key from any source and flags ANTHROPIC_API_KEY', () => {
+    expect(describeAccount({ apiKeySource: 'ANTHROPIC_API_KEY' }, { ANTHROPIC_API_KEY: 'x' })).toEqual({
+      status: 'ok',
+      label: 'API key (ANTHROPIC_API_KEY)',
+      apiKeyOverride: true,
+    })
+  })
+
+  it('reports not logged in when there is no credential', () => {
+    expect(describeAccount({}, {})).toEqual({ status: 'not-logged-in' })
+    expect(describeAccount({ apiKeySource: 'none' }, {})).toEqual({ status: 'not-logged-in' })
+  })
+})
+
+describe('ClaudeProbe', () => {
+  it('lists non-builtin commands for a folder, sorted, and closes the process', async () => {
+    const { queryFn, calls } = fakeQuery({
+      commands: [
+        { name: 'trip:plan', description: 'Plan a trip', argumentHint: '<place>' },
+        { name: 'clear', description: 'Clear', argumentHint: '', builtin: true },
+        { name: 'deploy', description: 'Deploy', argumentHint: '' },
+      ],
+    })
+    const probe = new ClaudeProbe(queryFn)
+    const skills = await probe.skills('/work/app')
+    expect(skills.map((s) => s.name)).toEqual(['deploy', 'trip:plan'])
+    expect(calls[0]?.options?.cwd).toBe('/work/app')
+    expect(calls[0]?.closed).toBe(true)
+  })
+
+  it('caches per folder, but a fresh auth check probes again', async () => {
+    const { queryFn, calls } = fakeQuery({ account: { email: 'me@example.com' } })
+    const probe = new ClaudeProbe(queryFn)
+    await probe.skills('/a')
+    await probe.skills('/a')
+    expect(calls).toHaveLength(1)
+    await expect(probe.auth('/a', {})).resolves.toMatchObject({ status: 'ok' })
+    expect(calls).toHaveLength(2)
+  })
+
+  it('turns a failed start into an error state', async () => {
+    const probe = new ClaudeProbe(() => {
+      throw new Error('spawn ENOENT')
+    })
+    await expect(probe.auth('/a', {})).resolves.toEqual({ status: 'error', message: 'spawn ENOENT' })
+  })
+})
