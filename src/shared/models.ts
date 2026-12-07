@@ -14,6 +14,7 @@ export interface Job {
   title: string
   kind: JobKind
   skill: string | null
+  jiraKey: string | null
   sessionId: string | null
   status: JobStatus
   costUsd: number
@@ -62,6 +63,32 @@ export interface NewJobInput {
   prompt: string
   skill?: string
   title?: string
+  jiraKey?: string
+}
+
+export interface JiraSite {
+  id: string
+  name: string
+  url: string
+}
+
+export type JiraStatus =
+  | { state: 'disconnected'; message?: string }
+  | { state: 'connecting' }
+  | { state: 'choose-site'; sites: JiraSite[] }
+  | { state: 'connected'; site: JiraSite }
+
+export interface JiraCard {
+  key: string
+  projectKey: string
+  summary: string
+  status: string
+  type: string | null
+  priority: string | null
+  updated: string | null
+  url: string
+  /** The Loom project last used for this Jira project, if any. */
+  suggestedProjectId: string | null
 }
 
 export type LoomEvent =
@@ -71,3 +98,4 @@ export type LoomEvent =
   | { type: 'delta'; jobId: string; text: string }
   | { type: 'permission'; request: PermissionRequest }
   | { type: 'permission-resolved'; requestId: string }
+  | { type: 'jira'; status: JiraStatus }

@@ -12,3 +12,24 @@ describe('mergeEntries', () => {
     expect(mergeEntries([entry(3)], [entry(1), entry(2)]).map((e) => e.seq)).toEqual([1, 2, 3])
   })
 })
+
+describe('cardPrompt', () => {
+  it('names the card, its state and link, and asks to read it first', async () => {
+    const { cardPrompt } = await import('../../src/renderer/src/state/store')
+    const prompt = cardPrompt({
+      key: 'APP-1',
+      projectKey: 'APP',
+      summary: 'Fix login',
+      status: 'In Progress',
+      type: 'Bug',
+      priority: null,
+      updated: null,
+      url: 'https://acme.atlassian.net/browse/APP-1',
+      suggestedProjectId: null,
+    })
+    expect(prompt).toContain('Jira card APP-1: Fix login')
+    expect(prompt).toContain('Status: In Progress · Bug\n')
+    expect(prompt).toContain('https://acme.atlassian.net/browse/APP-1')
+    expect(prompt).toMatch(/Read the full card/)
+  })
+})

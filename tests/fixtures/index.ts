@@ -109,3 +109,56 @@ export function fakeQuery(
   }) as QueryFn
   return { queryFn, calls }
 }
+
+/** Plays Atlassian's MCP server: answers tool calls from a script and records them. */
+export class FakeToolCaller {
+  readonly calls: { name: string; args: Record<string, unknown> }[] = []
+  connected = false
+  closed = 0
+  connectError: Error | null = null
+  readonly responses = new Map<string, unknown>()
+
+  connect(_options: { interactive: boolean }): Promise<void> {
+    if (this.connectError) return Promise.reject(this.connectError)
+    this.connected = true
+    return Promise.resolve()
+  }
+
+  callTool(name: string, args: Record<string, unknown>): Promise<unknown> {
+    this.calls.push({ name, args })
+    const response = this.responses.get(name)
+    return response instanceof Error ? Promise.reject(response) : Promise.resolve(response)
+  }
+
+  close(): Promise<void> {
+    this.closed++
+    this.connected = false
+    return Promise.resolve()
+  }
+}
+
+export class FakeJiraAuth {
+  signedIn = false
+  hasTokens(): boolean {
+    return this.signedIn
+  }
+  signOut(): void {
+    this.signedIn = false
+  }
+}
+
+/** Reversible stand-in for safeStorage, so tests can check nothing lands in plain text. */
+export function xorEncryptor(options: { available?: boolean; shouldReEncrypt?: boolean } = {}) {
+  const flip = (data: Buffer) => Buffer.from(data.map((byte) => byte ^ 0x5a))
+  const encryptor = {
+    encrypted: 0,
+    isAsyncEncryptionAvailable: () => Promise.resolve(options.available ?? true),
+    encryptStringAsync: (plain: string) => {
+      encryptor.encrypted++
+      return Promise.resolve(flip(Buffer.from(plain)))
+    },
+    decryptStringAsync: (data: Buffer) =>
+      Promise.resolve({ result: flip(data).toString(), shouldReEncrypt: options.shouldReEncrypt ?? false }),
+  }
+  return encryptor
+}

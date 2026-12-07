@@ -1,12 +1,19 @@
 import { join } from 'node:path'
-import { BrowserWindow, Notification, app, dialog, ipcMain, shell } from 'electron'
+import { BrowserWindow, Notification, app, dialog, ipcMain, safeStorage, shell } from 'electron'
 import { query } from '@anthropic-ai/claude-agent-sdk'
 import { EVENT_CHANNEL } from '@shared/ipc'
 import type { LoomEvent } from '@shared/models'
 import { LoomServices } from './LoomServices'
 import { LoomDatabase } from './db/LoomDatabase'
 import { registerHandlers } from './ipc/registerHandlers'
+import { AtlassianMcpClient } from './jira/AtlassianMcpClient'
+import { AtlassianOAuthProvider } from './jira/AtlassianOAuthProvider'
+import { OAuthCallbackServer } from './jira/OAuthCallbackServer'
+import { SecretStore } from './settings/SecretStore'
 import { claudeExecutable } from './platform/claudeExecutable'
+
+// Fixed, because the OAuth client is registered with this exact redirect URL.
+const OAUTH_CALLBACK_PORT = 47615
 
 class LoomApp {
   private window: BrowserWindow | null = null
@@ -31,24 +38,29 @@ class LoomApp {
       this.services?.shutdown()
       this.database?.close()
     })
-    void app.whenReady().then(() => {
-      this.createServices()
+    void app.whenReady().then(async () => {
+      await this.createServices()
       this.createWindow()
     })
   }
 
-  private createServices(): void {
-    this.database = new LoomDatabase(join(app.getPath('userData'), 'loom.db'))
-    this.services = new LoomServices(
-      this.database,
-      query,
-      {
+  private async createServices(): Promise<void> {
+    const userData = app.getPath('userData')
+    this.database = new LoomDatabase(join(userData, 'loom.db'))
+    const secrets = await SecretStore.open(join(userData, 'secrets.bin'), safeStorage)
+    const callback = new OAuthCallbackServer(OAUTH_CALLBACK_PORT)
+    const oauth = new AtlassianOAuthProvider(secrets, callback.redirectUrl, (url) => void shell.openExternal(url))
+    this.services = new LoomServices({
+      database: this.database,
+      queryFn: query,
+      host: {
         emit: (event) => this.emit(event),
         pickFolder: () => this.pickFolder(),
         notify: (title, body) => this.notify(title, body),
       },
-      claudeExecutable(app.isPackaged),
-    )
+      atlassian: { mcp: new AtlassianMcpClient(oauth, callback), auth: oauth },
+      claudeExecutable: claudeExecutable(app.isPackaged),
+    })
     registerHandlers(ipcMain, this.services.handlers())
   }
 

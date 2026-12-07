@@ -1,0 +1,121 @@
+import { beforeEach, describe, expect, it } from 'vitest'
+import { UnauthorizedError } from '@modelcontextprotocol/sdk/client/auth.js'
+import type { JiraStatus } from '@shared/models'
+import { JiraService } from '../../../src/main/jira/JiraService'
+import { SettingsStore } from '../../../src/main/settings/SettingsStore'
+import { FakeJiraAuth, FakeToolCaller, memoryDatabase } from '../../fixtures'
+
+const acme = { id: 'c1', name: 'Acme', url: 'https://acme.atlassian.net' }
+const other = { id: 'c2', name: 'Other', url: 'https://other.atlassian.net' }
+const issue = (key: string) => ({ key, fields: { summary: `Do ${key}`, status: { name: 'In Progress' } } })
+
+describe('JiraService', () => {
+  let mcp: FakeToolCaller
+  let auth: FakeJiraAuth
+  let settings: SettingsStore
+  let statuses: JiraStatus[]
+  let clock: number
+  let service: JiraService
+
+  beforeEach(() => {
+    mcp = new FakeToolCaller()
+    auth = new FakeJiraAuth()
+    settings = new SettingsStore(memoryDatabase())
+    statuses = []
+    clock = 0
+    service = new JiraService(mcp, settings, auth, (status) => statuses.push(status), () => clock, 60_000)
+    mcp.connect = (options) => {
+      auth.signedIn = options.interactive || auth.signedIn
+      return Promise.resolve()
+    }
+  })
+
+  const connectTo = async (...sites: (typeof acme)[]) => {
+    mcp.responses.set('getAccessibleAtlassianResources', sites)
+    return service.connect()
+  }
+
+  it('starts disconnected', () => {
+    expect(service.status()).toEqual({ state: 'disconnected', message: undefined })
+  })
+
+  it('picks the only site automatically', async () => {
+    await expect(connectTo(acme)).resolves.toEqual({ state: 'connected', site: acme })
+    expect(statuses.map((s) => s.state)).toEqual(['connecting', 'connected'])
+  })
+
+  it('asks which site when there are several, then remembers the choice', async () => {
+    await expect(connectTo(acme, other)).resolves.toEqual({ state: 'choose-site', sites: [acme, other] })
+    expect(service.selectSite('c2')).toEqual({ state: 'connected', site: other })
+    expect(service.status()).toEqual({ state: 'connected', site: other })
+  })
+
+  it('reports a failed sign-in as a message on the disconnected state', async () => {
+    mcp.connect = () => Promise.reject(new Error('Sign-in cancelled'))
+    await expect(service.connect()).resolves.toEqual({ state: 'disconnected', message: 'Sign-in cancelled' })
+  })
+
+  it('says so when the account has no Jira site', async () => {
+    await expect(connectTo()).resolves.toMatchObject({ state: 'disconnected', message: expect.stringContaining('no Jira site') })
+  })
+
+  it('searches the chosen site for my in-progress cards', async () => {
+    await connectTo(acme)
+    mcp.responses.set('searchJiraIssuesUsingJql', { issues: [issue('APP-1')] })
+    const cards = await service.cards()
+    expect(cards.map((c) => c.key)).toEqual(['APP-1'])
+    const search = mcp.calls.find((c) => c.name === 'searchJiraIssuesUsingJql')!
+    expect(search.args).toMatchObject({ cloudId: 'c1', maxResults: 50 })
+    expect(search.args.jql).toContain('assignee = currentUser()')
+    expect(search.args.jql).toContain('statusCategory = "In Progress"')
+  })
+
+  it('serves from cache until it is stale or a refresh is asked for', async () => {
+    await connectTo(acme)
+    mcp.responses.set('searchJiraIssuesUsingJql', { issues: [issue('APP-1')] })
+    const searches = () => mcp.calls.filter((c) => c.name === 'searchJiraIssuesUsingJql').length
+    await service.cards()
+    await service.cards()
+    expect(searches()).toBe(1)
+    await service.cards(true)
+    expect(searches()).toBe(2)
+    clock = 61_000
+    await service.cards()
+    expect(searches()).toBe(3)
+  })
+
+  it('suggests the folder last used for a Jira project', async () => {
+    await connectTo(acme)
+    mcp.responses.set('searchJiraIssuesUsingJql', { issues: [issue('APP-1'), issue('OPS-2')] })
+    service.rememberFolder('APP-9', 'project-1')
+    const cards = await service.cards()
+    expect(cards.map((c) => c.suggestedProjectId)).toEqual(['project-1', null])
+  })
+
+  it('signs out when the server rejects the stored sign-in', async () => {
+    await connectTo(acme)
+    mcp.responses.set('searchJiraIssuesUsingJql', new UnauthorizedError('expired'))
+    await expect(service.cards(true)).resolves.toEqual([])
+    expect(service.status()).toEqual({ state: 'disconnected', message: expect.stringContaining('expired') })
+    expect(auth.signedIn).toBe(false)
+  })
+
+  it('passes other search errors to the caller', async () => {
+    await connectTo(acme)
+    mcp.responses.set('searchJiraIssuesUsingJql', new Error('rate limited'))
+    await expect(service.cards(true)).rejects.toThrow('rate limited')
+    expect(service.status().state).toBe('connected')
+  })
+
+  it('returns no cards while disconnected', async () => {
+    await expect(service.cards()).resolves.toEqual([])
+    expect(mcp.calls).toEqual([])
+  })
+
+  it('disconnect signs out and forgets the site', async () => {
+    await connectTo(acme)
+    await expect(service.disconnect()).resolves.toEqual({ state: 'disconnected', message: undefined })
+    expect(auth.signedIn).toBe(false)
+    expect(mcp.closed).toBeGreaterThan(0)
+  })
+})

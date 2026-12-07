@@ -2,6 +2,8 @@ import { create } from 'zustand'
 import type {
   AuthState,
   Job,
+  JiraCard,
+  JiraStatus,
   LoomEvent,
   PermissionDecision,
   PermissionRequest,
@@ -11,6 +13,17 @@ import type {
 } from '@shared/models'
 
 type AuthView = AuthState | { status: 'checking' }
+export interface JobDraft {
+  prompt: string
+  title?: string
+  jiraKey?: string
+}
+
+type JiraCardsView =
+  | { status: 'idle' }
+  | { status: 'loading' }
+  | { status: 'ready'; cards: JiraCard[] } | { status: 'error'; message: string }
+
 type SkillsView = { status: 'loading' } | { status: 'ready'; skills: SkillInfo[] } | { status: 'error'; message: string }
 
 interface LoomState {
@@ -25,6 +38,10 @@ interface LoomState {
   openJobIds: string[]
   activeJobId: string | null
   newJobProjectId: string | null
+  newJobDraft: JobDraft | null
+  jira: JiraStatus | null
+  jiraCards: JiraCardsView
+  jiraBusy: boolean
 
   init(): Promise<void>
   checkAuth(): Promise<void>
@@ -34,13 +51,19 @@ interface LoomState {
   loadSkills(projectId: string): Promise<void>
   openJob(jobId: string): Promise<void>
   closeTab(jobId: string): void
-  showNewJob(projectId: string | null): void
+  showNewJob(projectId: string | null, draft?: JobDraft): void
   createJob(input: Parameters<typeof window.loom.jobs.create>[0]): Promise<void>
   send(jobId: string, text: string): Promise<void>
   stop(jobId: string): Promise<void>
   removeJob(jobId: string): Promise<void>
   respond(requestId: string, decision: PermissionDecision): Promise<void>
   apply(event: LoomEvent): void
+  connectJira(): Promise<void>
+  cancelJira(): Promise<void>
+  selectJiraSite(siteId: string): Promise<void>
+  disconnectJira(): Promise<void>
+  loadJiraCards(refresh: boolean): Promise<void>
+  startFromCard(card: JiraCard): void
 }
 
 const api = () => window.loom
@@ -57,6 +80,10 @@ export const useLoom = create<LoomState>()((set, get) => ({
   openJobIds: [],
   activeJobId: null,
   newJobProjectId: null,
+  newJobDraft: null,
+  jira: null,
+  jiraCards: { status: 'idle' },
+  jiraBusy: false,
 
   async init() {
     api().onEvent((event) => get().apply(event))
@@ -70,6 +97,12 @@ export const useLoom = create<LoomState>()((set, get) => ({
       jobs: Object.fromEntries(jobs.map((job) => [job.id, job])),
       permissions: Object.fromEntries(pending.map((request) => [request.id, request])),
     })
+    void api()
+      .jira.status()
+      .then((jira) => {
+        set({ jira })
+        if (jira.state === 'connected') void get().loadJiraCards(false)
+      })
     await get().checkAuth()
   },
 
@@ -135,8 +168,12 @@ export const useLoom = create<LoomState>()((set, get) => ({
     })
   },
 
-  showNewJob(projectId) {
-    set({ newJobProjectId: projectId ?? get().projects[0]?.id ?? null, activeJobId: null })
+  showNewJob(projectId, draft) {
+    set({
+      newJobProjectId: projectId ?? get().projects[0]?.id ?? null,
+      newJobDraft: draft ?? null,
+      activeJobId: null,
+    })
   },
 
   async createJob(input) {
@@ -204,9 +241,66 @@ export const useLoom = create<LoomState>()((set, get) => ({
           return { permissions }
         })
         return
+      case 'jira': {
+        const wasConnected = get().jira?.state === 'connected'
+        set({ jira: event.status })
+        if (event.status.state === 'connected' && !wasConnected) void get().loadJiraCards(true)
+        if (event.status.state !== 'connected') set({ jiraCards: { status: 'idle' } })
+        return
+      }
     }
   },
+
+  async connectJira() {
+    set({ jira: await api().jira.connect() })
+  },
+
+  async cancelJira() {
+    await api().jira.cancelConnect()
+  },
+
+  async selectJiraSite(siteId) {
+    set({ jira: await api().jira.selectSite(siteId) })
+  },
+
+  async disconnectJira() {
+    set({ jira: await api().jira.disconnect(), jiraCards: { status: 'idle' } })
+  },
+
+  async loadJiraCards(refresh) {
+    if (get().jiraBusy) return
+    // Old cards stay on screen during a refresh.
+    set((state) => ({ jiraBusy: true, jiraCards: state.jiraCards.status === 'ready' ? state.jiraCards : { status: 'loading' } }))
+    try {
+      set({ jiraCards: { status: 'ready', cards: await api().jira.cards(refresh) } })
+    } catch (error) {
+      set({ jiraCards: { status: 'error', message: error instanceof Error ? error.message : String(error) } })
+    } finally {
+      set({ jiraBusy: false })
+    }
+  },
+
+  startFromCard(card) {
+    const { projects, newJobProjectId } = get()
+    const known = (id: string | null) => (id && projects.some((p) => p.id === id) ? id : null)
+    const projectId = known(card.suggestedProjectId) ?? known(newJobProjectId) ?? projects[0]?.id ?? null
+    get().showNewJob(projectId, {
+      jiraKey: card.key,
+      title: `${card.key} ${card.summary}`,
+      prompt: cardPrompt(card),
+    })
+  },
 }))
+
+export function cardPrompt(card: JiraCard): string {
+  return [
+    `Work on Jira card ${card.key}: ${card.summary}`,
+    `Status: ${card.status}${card.type ? ` · ${card.type}` : ''}${card.priority ? ` · ${card.priority} priority` : ''}`,
+    card.url,
+    '',
+    'Read the full card (description, acceptance criteria, comments) with the Jira tools first, then plan the work with me before changing anything.',
+  ].join('\n')
+}
 
 /** Union by sequence number, so an entry seen both live and in a load shows once. */
 export function mergeEntries(a: TranscriptEntry[], b: TranscriptEntry[]): TranscriptEntry[] {

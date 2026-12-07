@@ -1,0 +1,67 @@
+import { describe, expect, it } from 'vitest'
+import { JiraResultParser } from '../../../src/main/jira/JiraResultParser'
+
+const parser = new JiraResultParser()
+const site = { id: 'cloud-1', name: 'Acme', url: 'https://acme.atlassian.net' }
+
+const issue = {
+  key: 'APP-12',
+  fields: {
+    summary: 'Fix login',
+    status: { name: 'In Review', statusCategory: { key: 'indeterminate' } },
+    priority: { name: 'High' },
+    issuetype: { name: 'Bug' },
+    updated: '2026-12-01T10:00:00.000+0000',
+    project: { key: 'APP', name: 'App' },
+  },
+}
+
+describe('JiraResultParser', () => {
+  it('reads sites from a bare array or a wrapped one, trimming the trailing slash', () => {
+    const resources = [{ id: 'cloud-1', name: 'Acme', url: 'https://acme.atlassian.net/', scopes: [] }]
+    expect(parser.sites(resources)).toEqual([site])
+    expect(parser.sites({ resources })).toEqual([site])
+  })
+
+  it('reads the v2 shape (cloudId, products) and keeps only sites with Jira', () => {
+    const result = {
+      data: {
+        resources: [
+          { cloudId: 'cloud-1', url: 'https://acme.atlassian.net', products: [{ id: 'confluence' }, { id: 'jira' }] },
+          { cloudId: 'cloud-2', url: 'https://wiki-only.atlassian.net', products: [{ id: 'confluence' }] },
+        ],
+      },
+    }
+    expect(parser.sites(result)).toEqual([{ id: 'cloud-1', name: 'acme.atlassian.net', url: 'https://acme.atlassian.net' }])
+  })
+
+  it('names a site by its host when it has no name', () => {
+    expect(parser.sites([{ id: 'x', url: 'https://x.atlassian.net' }])[0]?.name).toBe('x.atlassian.net')
+  })
+
+  it('turns a search result into cards', () => {
+    expect(parser.cards({ issues: [issue], total: 1 }, site)).toEqual([
+      {
+        key: 'APP-12',
+        projectKey: 'APP',
+        summary: 'Fix login',
+        status: 'In Review',
+        type: 'Bug',
+        priority: 'High',
+        updated: '2026-12-01T10:00:00.000+0000',
+        url: 'https://acme.atlassian.net/browse/APP-12',
+      },
+    ])
+  })
+
+  it('finds issues nested deeper and fills gaps', () => {
+    const sparse = { key: 'OPS-3', fields: { summary: 'Rotate keys' } }
+    const [card] = parser.cards({ data: { search: { issues: [sparse] } } }, site)
+    expect(card).toMatchObject({ key: 'OPS-3', projectKey: 'OPS', status: '', type: null, priority: null })
+  })
+
+  it('returns nothing for results it does not recognise', () => {
+    expect(parser.cards('No issues found', site)).toEqual([])
+    expect(parser.cards({ issues: [] }, site)).toEqual([])
+  })
+})

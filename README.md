@@ -14,6 +14,7 @@ Works with [Claude Code](https://code.claude.com); not an Anthropic product.
 - **Approvals**: tool calls show up as cards — allow once, allow that tool for the rest of the job, or deny.
 - **Picks up where it stopped**: jobs and transcripts are saved locally; after a restart a job continues its Claude Code session.
 - **Notifications** when a job finishes or needs you, if Loom isn't in front.
+- **Jira** (optional): connect one Atlassian site and the sidebar lists the cards assigned to you that are in progress. Click one to start a job about it in the folder you last used for that Jira project. Loom signs in to Atlassian's hosted MCP server in your browser (OAuth); the tokens are kept encrypted by the OS (Keychain / DPAPI). Your Atlassian admin may need to allow the Atlassian MCP connector first.
 
 ## Requirements
 

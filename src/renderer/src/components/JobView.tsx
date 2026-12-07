@@ -17,6 +17,7 @@ export function JobView({ jobId }: { jobId: string }) {
     [allPermissions, jobId],
   )
   const stop = useLoom((s) => s.stop)
+  const jiraSiteUrl = useLoom((s) => (s.jira?.state === 'connected' ? s.jira.site.url : null))
   const scroller = useRef<HTMLDivElement>(null)
 
   const count = entries?.length ?? 0
@@ -36,6 +37,14 @@ export function JobView({ jobId }: { jobId: string }) {
         <StatusDot status={job.status} />
         <h2>{job.title}</h2>
         <span className="muted">{project?.name}</span>
+        {job.jiraKey &&
+          (jiraSiteUrl ? (
+            <a className="card-key" href={`${jiraSiteUrl}/browse/${job.jiraKey}`} target="_blank" rel="noreferrer">
+              {job.jiraKey} ↗
+            </a>
+          ) : (
+            <span className="card-key">{job.jiraKey}</span>
+          ))}
         <span className="spacer" />
         <span className="muted">${job.costUsd.toFixed(2)}</span>
         {busy && (

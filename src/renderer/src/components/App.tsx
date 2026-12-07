@@ -28,12 +28,15 @@ export function App() {
 function Workspace() {
   const activeJobId = useLoom((s) => s.activeJobId)
   const newJobProjectId = useLoom((s) => s.newJobProjectId)
+  const newJobDraft = useLoom((s) => s.newJobDraft)
   const hasProjects = useLoom((s) => s.projects.length > 0)
   const addProject = useLoom((s) => s.addProject)
   const showNewJob = useLoom((s) => s.showNewJob)
 
   if (activeJobId) return <JobView key={activeJobId} jobId={activeJobId} />
-  if (newJobProjectId) return <NewJob key={newJobProjectId} projectId={newJobProjectId} />
+  if (newJobProjectId) {
+    return <NewJob key={`${newJobProjectId}:${newJobDraft?.jiraKey ?? ''}`} projectId={newJobProjectId} draft={newJobDraft} />
+  }
   return (
     <div className="empty">
       {hasProjects ? (

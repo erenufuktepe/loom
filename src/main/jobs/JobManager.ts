@@ -62,6 +62,7 @@ export class JobManager {
       title: input.title?.trim() || titleFrom(text),
       kind: input.kind,
       skill: skill ?? null,
+      jiraKey: input.jiraKey?.trim() || null,
     })
     this.deps.emit({ type: 'job', job })
     this.send(job.id, text)

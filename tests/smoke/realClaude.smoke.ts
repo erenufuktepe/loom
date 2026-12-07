@@ -5,20 +5,25 @@ import { afterAll, describe, expect, it } from 'vitest'
 import { query } from '@anthropic-ai/claude-agent-sdk'
 import type { LoomEvent } from '@shared/models'
 import { LoomServices } from '../../src/main/LoomServices'
-import { memoryDatabase } from '../fixtures'
+import { FakeJiraAuth, FakeToolCaller, memoryDatabase } from '../fixtures'
 
 /** Runs against the Claude Code login on this machine (`npm run test:smoke`); two short turns, roughly $0.50 of usage. */
 describe('real Claude Code', () => {
   const folder = mkdtempSync(join(tmpdir(), 'loom-smoke-'))
   const events: LoomEvent[] = []
-  const services = new LoomServices(memoryDatabase(), query, {
-    emit: (event) => {
-      events.push(event)
-      // Approve every tool call, as a user clicking "Allow" would.
-      if (event.type === 'permission') services.broker.respond(event.request.id, 'allow')
+  const services = new LoomServices({
+    database: memoryDatabase(),
+    queryFn: query,
+    host: {
+      emit: (event) => {
+        events.push(event)
+        // Approve every tool call, as a user clicking "Allow" would.
+        if (event.type === 'permission') services.broker.respond(event.request.id, 'allow')
+      },
+      pickFolder: () => Promise.resolve(folder),
+      notify: () => {},
     },
-    pickFolder: () => Promise.resolve(folder),
-    notify: () => {},
+    atlassian: { mcp: new FakeToolCaller(), auth: new FakeJiraAuth() },
   })
   const handlers = services.handlers()
 

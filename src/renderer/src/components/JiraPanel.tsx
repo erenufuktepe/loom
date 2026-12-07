@@ -1,0 +1,139 @@
+import { useEffect, useState } from 'react'
+import type { JiraCard } from '@shared/models'
+import { useLoom } from '../state/store'
+import { ConfirmButton } from './ConfirmButton'
+
+const REFRESH_MS = 3 * 60_000
+
+export function JiraPanel() {
+  const jira = useLoom((s) => s.jira)
+  const [open, setOpen] = useState(true)
+  if (!jira) return null
+  return (
+    <section className="jira">
+      <JiraHeader open={open} onToggle={() => setOpen(!open)} />
+      {open && <JiraBody />}
+    </section>
+  )
+}
+
+function JiraHeader({ open, onToggle }: { open: boolean; onToggle: () => void }) {
+  const jira = useLoom((s) => s.jira)
+  const cards = useLoom((s) => s.jiraCards)
+  const busy = useLoom((s) => s.jiraBusy)
+  const loadJiraCards = useLoom((s) => s.loadJiraCards)
+  const disconnectJira = useLoom((s) => s.disconnectJira)
+  const site = jira?.state === 'connected' ? jira.site : null
+
+  return (
+    <div className="section-head">
+      <button className="section-toggle" onClick={onToggle} aria-expanded={open}>
+        <span className="chevron">{open ? '▾' : '▸'}</span>
+        Jira{site ? ' · in progress' : ''}
+        {cards.status === 'ready' && <span className="count">{cards.cards.length}</span>}
+      </button>
+      {site && (
+        <>
+          <button
+            className="ghost small"
+            onClick={() => void loadJiraCards(true)}
+            disabled={busy}
+            title={`Refresh · ${site.name}`}
+            aria-label="Refresh Jira cards"
+          >
+            <span className={busy ? 'spin' : undefined}>↻</span>
+          </button>
+          <ConfirmButton
+            label="⏻"
+            confirmLabel="Sign out?"
+            title="Sign out of Jira"
+            className="ghost small"
+            onConfirm={disconnectJira}
+          />
+        </>
+      )}
+    </div>
+  )
+}
+
+function JiraBody() {
+  const jira = useLoom((s) => s.jira)
+  const cards = useLoom((s) => s.jiraCards)
+  const connectJira = useLoom((s) => s.connectJira)
+  const cancelJira = useLoom((s) => s.cancelJira)
+  const selectJiraSite = useLoom((s) => s.selectJiraSite)
+  const loadJiraCards = useLoom((s) => s.loadJiraCards)
+  const connected = jira?.state === 'connected'
+
+  useEffect(() => {
+    if (!connected) return
+    const timer = setInterval(() => void loadJiraCards(false), REFRESH_MS)
+    return () => clearInterval(timer)
+  }, [connected, loadJiraCards])
+
+  if (!jira) return null
+  switch (jira.state) {
+    case 'disconnected':
+      return (
+        <div className="jira-note">
+          <p className="muted">See the cards assigned to you that are in progress, and start jobs from them.</p>
+          {jira.message && <p className="error-text">{jira.message}</p>}
+          <button onClick={() => void connectJira()}>Connect Jira</button>
+        </div>
+      )
+    case 'connecting':
+      return (
+        <div className="jira-note">
+          <p className="muted">Finish signing in to Atlassian in your browser…</p>
+          <button className="ghost" onClick={() => void cancelJira()}>
+            Cancel
+          </button>
+        </div>
+      )
+    case 'choose-site':
+      return (
+        <div className="jira-note">
+          <p className="muted">Which Jira site should Loom use?</p>
+          {jira.sites.map((site) => (
+            <button key={site.id} className="site" onClick={() => void selectJiraSite(site.id)}>
+              <span>{site.name}</span>
+              <span className="muted">{new URL(site.url).host}</span>
+            </button>
+          ))}
+        </div>
+      )
+    case 'connected':
+      if (cards.status === 'idle' || cards.status === 'loading') return <p className="jira-note muted">Loading cards…</p>
+      if (cards.status === 'error') return <p className="jira-note error-text">{cards.message}</p>
+      if (cards.cards.length === 0) return <p className="jira-note muted">Nothing in progress.</p>
+      return (
+        <ul className="card-list">
+          {cards.cards.map((card) => (
+            <CardRow key={card.key} card={card} />
+          ))}
+        </ul>
+      )
+  }
+}
+
+function CardRow({ card }: { card: JiraCard }) {
+  const startFromCard = useLoom((s) => s.startFromCard)
+  const hasProjects = useLoom((s) => s.projects.length > 0)
+  return (
+    <li className="card">
+      <button
+        className="card-open"
+        onClick={() => startFromCard(card)}
+        disabled={!hasProjects}
+        title={hasProjects ? `Start a job for ${card.key}` : 'Add a project first'}
+      >
+        <span className="card-key">{card.key}</span>
+        <span className="card-summary">{card.summary}</span>
+        <span className="card-status">{card.status}</span>
+      </button>
+      <a className="card-link reveal" href={card.url} target="_blank" rel="noreferrer" title="Open in Jira">
+        ↗
+      </a>
+    </li>
+  )
+}

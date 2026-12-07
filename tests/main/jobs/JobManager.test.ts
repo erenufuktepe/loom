@@ -53,6 +53,11 @@ describe('JobManager', () => {
       expect(jobs.transcript(job.id)[0]?.item).toEqual({ kind: 'user', text: 'Fix the login bug' })
     })
 
+    it('records the Jira card a job came from', () => {
+      const job = manager.create({ projectId, kind: 'chat', prompt: 'Work on APP-1', jiraKey: ' APP-1 ' })
+      expect(job.jiraKey).toBe('APP-1')
+    })
+
     it('turns a skill job into a slash command', () => {
       manager.create({ projectId, kind: 'skill', skill: 'trip:plan', prompt: 'Japan in April' })
       expect(sessions.last().sent).toEqual(['/trip:plan Japan in April'])

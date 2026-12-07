@@ -27,6 +27,13 @@ const MIGRATIONS: readonly string[] = [
     PRIMARY KEY (job_id, seq)
   );
   `,
+  `
+  CREATE TABLE settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+  );
+  ALTER TABLE jobs ADD COLUMN jira_key TEXT;
+  `,
 ]
 
 export class LoomDatabase {

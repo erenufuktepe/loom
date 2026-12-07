@@ -27,6 +27,14 @@ const api: LoomApi = {
     pending: invoke('permissions.pending'),
     respond: invoke('permissions.respond'),
   },
+  jira: {
+    status: invoke('jira.status'),
+    connect: invoke('jira.connect'),
+    cancelConnect: invoke('jira.cancelConnect'),
+    selectSite: invoke('jira.selectSite'),
+    disconnect: invoke('jira.disconnect'),
+    cards: invoke('jira.cards'),
+  },
   onEvent(listener) {
     const handler = (_event: Electron.IpcRendererEvent, payload: LoomEvent) => listener(payload)
     ipcRenderer.on(EVENT_CHANNEL, handler)

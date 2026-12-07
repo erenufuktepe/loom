@@ -1,6 +1,8 @@
-import { useMemo, useState } from 'react'
+import { useMemo } from 'react'
 import type { Job, Project } from '@shared/models'
 import { useLoom } from '../state/store'
+import { ConfirmButton } from './ConfirmButton'
+import { JiraPanel } from './JiraPanel'
 import { StatusDot } from './StatusDot'
 
 export function Sidebar() {
@@ -24,7 +26,9 @@ export function Sidebar() {
           + Project
         </button>
       </header>
+      <JiraPanel />
       <div className="sidebar-scroll">
+        {projects.length > 0 && <div className="section-label">Projects</div>}
         {projects.map((project) => (
           <ProjectGroup key={project.id} project={project} jobs={jobsByProject.get(project.id) ?? []} />
         ))}
@@ -61,23 +65,5 @@ function ProjectGroup({ project, jobs }: { project: Project; jobs: Job[] }) {
         ))}
       </ul>
     </section>
-  )
-}
-
-/** Two clicks to remove: the first arms it, the second confirms. Leaving disarms. */
-function ConfirmButton(props: { label: string; confirmLabel: string; title: string; onConfirm: () => Promise<void> }) {
-  const [armed, setArmed] = useState(false)
-  return (
-    <button
-      className={armed ? 'ghost small danger' : 'ghost small reveal'}
-      title={props.title}
-      onMouseLeave={() => setArmed(false)}
-      onClick={() => {
-        if (armed) void props.onConfirm()
-        setArmed(!armed)
-      }}
-    >
-      {armed ? props.confirmLabel : props.label}
-    </button>
   )
 }

@@ -1,6 +1,8 @@
 import type {
   AuthState,
   Job,
+  JiraCard,
+  JiraStatus,
   LoomEvent,
   NewJobInput,
   PermissionDecision,
@@ -34,6 +36,14 @@ export interface LoomApi {
     pending(): Promise<PermissionRequest[]>
     respond(requestId: string, decision: PermissionDecision): Promise<void>
   }
+  jira: {
+    status(): Promise<JiraStatus>
+    connect(): Promise<JiraStatus>
+    cancelConnect(): Promise<void>
+    selectSite(siteId: string): Promise<JiraStatus>
+    disconnect(): Promise<JiraStatus>
+    cards(refresh: boolean): Promise<JiraCard[]>
+  }
   onEvent(listener: (event: LoomEvent) => void): () => void
 }
 
@@ -58,4 +68,10 @@ export const INVOKE_CHANNELS: readonly InvokeChannel[] = [
   'jobs.transcript',
   'permissions.pending',
   'permissions.respond',
+  'jira.status',
+  'jira.connect',
+  'jira.cancelConnect',
+  'jira.selectSite',
+  'jira.disconnect',
+  'jira.cards',
 ]

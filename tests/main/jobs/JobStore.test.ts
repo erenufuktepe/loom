@@ -25,6 +25,12 @@ describe('JobStore', () => {
     expect(store.get(job.id)).toEqual(job)
   })
 
+  it('keeps the Jira key a job was started from', () => {
+    const job = store.create({ projectId, title: 'APP-1 Fix', kind: 'chat', skill: null, jiraKey: 'APP-1' })
+    expect(store.get(job.id)?.jiraKey).toBe('APP-1')
+    expect(newJob().jiraKey).toBeNull()
+  })
+
   it('updates only the given fields and bumps updatedAt', () => {
     const job = newJob()
     clock = 2000

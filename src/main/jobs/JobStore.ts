@@ -8,6 +8,7 @@ interface JobRow {
   title: string
   kind: JobKind
   skill: string | null
+  jira_key: string | null
   session_id: string | null
   status: JobStatus
   cost_usd: number
@@ -30,7 +31,7 @@ export class JobStore {
     private readonly now: () => number = Date.now,
   ) {}
 
-  create(input: { projectId: string; title: string; kind: JobKind; skill: string | null }): Job {
+  create(input: { projectId: string; title: string; kind: JobKind; skill: string | null; jiraKey?: string | null }): Job {
     const at = this.now()
     const job: Job = {
       id: randomUUID(),
@@ -38,6 +39,7 @@ export class JobStore {
       title: input.title,
       kind: input.kind,
       skill: input.skill,
+      jiraKey: input.jiraKey ?? null,
       sessionId: null,
       status: 'idle',
       costUsd: 0,
@@ -46,10 +48,10 @@ export class JobStore {
     }
     this.database.db
       .prepare(
-        `INSERT INTO jobs (id, project_id, title, kind, skill, session_id, status, cost_usd, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO jobs (id, project_id, title, kind, skill, jira_key, session_id, status, cost_usd, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
-      .run(job.id, job.projectId, job.title, job.kind, job.skill, null, job.status, 0, at, at)
+      .run(job.id, job.projectId, job.title, job.kind, job.skill, job.jiraKey, null, job.status, 0, at, at)
     return job
   }
 
@@ -110,6 +112,7 @@ function toJob(row: JobRow): Job {
     title: row.title,
     kind: row.kind,
     skill: row.skill,
+    jiraKey: row.jira_key,
     sessionId: row.session_id,
     status: row.status,
     costUsd: row.cost_usd,
