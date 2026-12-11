@@ -58,6 +58,20 @@ describe('JobManager', () => {
       expect(job.jiraKey).toBe('APP-1')
     })
 
+    it('runs a job with a worktree inside that worktree', () => {
+      const worktree = { root: '/wt/app-1', path: '/wt/app-1/web', branch: 'app-1', baseRef: 'abc' }
+      const job = manager.create({ projectId, kind: 'chat', prompt: 'Go' }, worktree)
+      expect(job.worktree).toEqual(worktree)
+      expect(sessions.last().config.cwd).toBe('/wt/app-1/web')
+    })
+
+    it('checks input without creating anything', () => {
+      expect(manager.validate({ projectId, kind: 'skill', skill: 'dev:ship', prompt: 'APP-1' })).toBe('/dev:ship APP-1')
+      expect(() => manager.validate({ projectId, kind: 'chat', prompt: '  ' })).toThrow('Write what')
+      expect(() => manager.validate({ projectId: 'nope', kind: 'chat', prompt: 'x' })).toThrow('Project not found')
+      expect(jobs.list()).toEqual([])
+    })
+
     it('turns a skill job into a slash command', () => {
       manager.create({ projectId, kind: 'skill', skill: 'trip:plan', prompt: 'Japan in April' })
       expect(sessions.last().sent).toEqual(['/trip:plan Japan in April'])
@@ -203,6 +217,51 @@ describe('JobManager', () => {
       broker.respond(broker.pendingRequests()[0]!.id, 'allow')
       await expect(answer).resolves.toMatchObject({ behavior: 'allow' })
       expect(status(a.id)).toBe('running')
+    })
+  })
+
+  describe('approval mode', () => {
+    it('opens sessions in auto mode unless told otherwise', () => {
+      chat('a')
+      expect(sessions.last().config.permissionMode).toBe('auto')
+    })
+
+    it('opens sessions in the mode the setting holds at that moment', () => {
+      let mode: 'auto' | 'acceptEdits' = 'acceptEdits'
+      const custom = new JobManager({
+        jobs,
+        projects,
+        broker,
+        createSession: sessions.factory,
+        emit: () => {},
+        approvalMode: () => mode,
+        timers,
+      })
+      custom.create({ projectId, kind: 'chat', prompt: 'a' })
+      expect(sessions.last().config.permissionMode).toBe('acceptEdits')
+      mode = 'auto'
+      custom.create({ projectId, kind: 'chat', prompt: 'b' })
+      expect(sessions.last().config.permissionMode).toBe('auto')
+      custom.shutdown()
+    })
+
+    it('moves open sessions to a new mode', async () => {
+      chat('a')
+      chat('b')
+      await manager.setApprovalMode('default')
+      expect(sessions.all.map((session) => session.modes)).toEqual([['default'], ['default']])
+    })
+
+    it('closes an idle session that refuses the new mode, but keeps a running one', async () => {
+      chat('idle')
+      chat('busy')
+      const [idle, busy] = sessions.all
+      idle!.finishTurn()
+      idle!.modeError = new Error('refused')
+      busy!.modeError = new Error('refused')
+      await manager.setApprovalMode('default')
+      expect(idle!.closed).toBe(true)
+      expect(busy!.closed).toBe(false)
     })
   })
 

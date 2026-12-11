@@ -8,11 +8,25 @@ describe('describeAccount', () => {
       status: 'ok',
       label: 'me@example.com · max',
       apiKeyOverride: false,
+      subscription: true,
     })
   })
 
+  it('treats a plan login as billed when ANTHROPIC_API_KEY overrides it', () => {
+    const state = describeAccount({ email: 'me@example.com', subscriptionType: 'max' }, { ANTHROPIC_API_KEY: 'x' })
+    expect(state).toMatchObject({ apiKeyOverride: true, subscription: false })
+  })
+
+  it('treats a login without a plan as billed', () => {
+    expect(describeAccount({ email: 'me@example.com' }, {})).toMatchObject({ subscription: false })
+  })
+
   it('names a cloud provider', () => {
-    expect(describeAccount({ apiProvider: 'bedrock' }, {})).toMatchObject({ status: 'ok', label: 'Amazon Bedrock' })
+    expect(describeAccount({ apiProvider: 'bedrock' }, {})).toMatchObject({
+      status: 'ok',
+      label: 'Amazon Bedrock',
+      subscription: false,
+    })
   })
 
   it('accepts an API key from any source and flags ANTHROPIC_API_KEY', () => {
@@ -20,6 +34,7 @@ describe('describeAccount', () => {
       status: 'ok',
       label: 'API key (ANTHROPIC_API_KEY)',
       apiKeyOverride: true,
+      subscription: false,
     })
   })
 

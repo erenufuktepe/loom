@@ -2,6 +2,7 @@ import { useMemo } from 'react'
 import type { Job, Project } from '@shared/models'
 import { useLoom } from '../state/store'
 import { ConfirmButton } from './ConfirmButton'
+import { GitHubPanel } from './GitHubPanel'
 import { JiraPanel } from './JiraPanel'
 import { StatusDot } from './StatusDot'
 
@@ -27,6 +28,7 @@ export function Sidebar() {
         </button>
       </header>
       <JiraPanel />
+      <GitHubPanel />
       <div className="sidebar-scroll">
         {projects.length > 0 && <div className="section-label">Projects</div>}
         {projects.map((project) => (

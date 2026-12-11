@@ -1,21 +1,27 @@
 import { homedir } from 'node:os'
-import type { Job, LoomEvent, NewJobInput, Project } from '@shared/models'
+import type { ApprovalMode, FileChange, Job, LoomEvent, NewJobInput, Project, RepoInfo } from '@shared/models'
 import { AgentSession, type QueryFn } from './agent/AgentSession'
 import { ClaudeProbe } from './agent/ClaudeProbe'
 import { PermissionBroker } from './agent/PermissionBroker'
 import type { LoomDatabase } from './db/LoomDatabase'
+import type { WorktreeManager } from './git/WorktreeManager'
+import { GitHubService } from './github/GitHubService'
 import type { Handlers } from './ipc/registerHandlers'
 import type { ToolCaller } from './jira/AtlassianMcpClient'
 import { JiraService, type JiraAuth } from './jira/JiraService'
 import { JobManager } from './jobs/JobManager'
 import { JobStore } from './jobs/JobStore'
 import { ProjectStore } from './projects/ProjectStore'
+import { ApprovalModeSetting } from './settings/ApprovalModeSetting'
 import { SettingsStore } from './settings/SettingsStore'
 
 export interface ServiceHost {
   emit(event: LoomEvent): void
   pickFolder(): Promise<string | null>
   notify(title: string, body: string): void
+  openFolder(path: string): Promise<void>
+  /** Asks a yes/no question in a native dialog. */
+  confirm(question: { message: string; detail: string; confirmLabel: string }): Promise<boolean>
 }
 
 export interface LoomServicesOptions {
@@ -23,6 +29,8 @@ export interface LoomServicesOptions {
   queryFn: QueryFn
   host: ServiceHost
   atlassian: { mcp: ToolCaller; auth: JiraAuth }
+  worktrees: WorktreeManager
+  github?: GitHubService
   claudeExecutable?: string
 }
 
@@ -34,12 +42,18 @@ export class LoomServices {
   readonly manager: JobManager
   readonly probe: ClaudeProbe
   readonly settings: SettingsStore
+  readonly approvalMode: ApprovalModeSetting
   readonly jira: JiraService
+  readonly worktrees: WorktreeManager
+  readonly github: GitHubService
   private readonly host: ServiceHost
 
-  constructor({ database, queryFn, host, atlassian, claudeExecutable }: LoomServicesOptions) {
+  constructor({ database, queryFn, host, atlassian, worktrees, github, claudeExecutable }: LoomServicesOptions) {
     this.host = host
+    this.github = github ?? new GitHubService()
+    this.worktrees = worktrees
     this.settings = new SettingsStore(database)
+    this.approvalMode = new ApprovalModeSetting(this.settings)
     this.jira = new JiraService(atlassian.mcp, this.settings, atlassian.auth, (status) =>
       host.emit({ type: 'jira', status }),
     )
@@ -63,6 +77,7 @@ export class LoomServices {
       projects: this.projects,
       broker: this.broker,
       claudeExecutable,
+      approvalMode: () => this.approvalMode.get(),
       emit: (event) => host.emit(event),
       createSession: (config, onEvent) => new AgentSession(config, onEvent, queryFn),
       onTurnEnd: (job) => host.notify(job.title, job.status === 'failed' ? 'Job failed' : 'Job finished'),
@@ -74,16 +89,22 @@ export class LoomServices {
       'auth.check': () => this.probe.auth(homedir()),
       'projects.list': () => Promise.resolve(this.projects.list()),
       'projects.add': () => this.addProject(),
-      'projects.remove': (projectId) => Promise.resolve(this.manager.removeProject(projectId)),
+      'projects.remove': (projectId) => this.removeProject(projectId),
+      'projects.repo': (projectId) => this.repoInfo(projectId),
       'skills.list': (projectId) => this.probe.skills(this.requireProject(projectId).path),
       'jobs.list': () => Promise.resolve(this.jobs.list()),
-      'jobs.create': (input) => Promise.resolve(this.createJob(input)),
+      'jobs.create': (input) => this.createJob(input),
       'jobs.send': (jobId, text) => Promise.resolve(this.manager.send(jobId, text)),
       'jobs.stop': (jobId) => this.manager.stop(jobId),
-      'jobs.remove': (jobId) => Promise.resolve(this.manager.remove(jobId)),
+      'jobs.remove': (jobId) => this.removeJob(jobId),
       'jobs.transcript': (jobId) => Promise.resolve(this.jobs.transcript(jobId)),
+      'jobs.changes': (jobId) => this.changes(jobId),
+      'jobs.openFolder': (jobId) => this.openFolder(jobId),
       'permissions.pending': () => Promise.resolve(this.broker.pendingRequests()),
       'permissions.respond': (requestId, decision) => Promise.resolve(this.broker.respond(requestId, decision)),
+      'settings.approvalMode': () => Promise.resolve(this.approvalMode.get()),
+      'settings.setApprovalMode': (mode) => this.setApprovalMode(mode),
+      'github.pullRequests': () => this.github.pullRequests(),
       'jira.status': () => Promise.resolve(this.jira.status()),
       'jira.connect': () => this.jira.connect(),
       'jira.cancelConnect': () => this.jira.cancelConnect(),
@@ -98,9 +119,75 @@ export class LoomServices {
     void this.jira.disconnectQuietly()
   }
 
-  private createJob(input: NewJobInput): Job {
-    const job = this.manager.create(input)
+  private async createJob(input: NewJobInput): Promise<Job> {
+    this.manager.validate(input)
+    const project = this.requireProject(input.projectId)
+    const worktree = input.branch?.trim() ? await this.worktrees.create(project.path, input.branch) : null
+    let job: Job
+    try {
+      job = this.manager.create(input, worktree)
+    } catch (error) {
+      if (worktree) await this.worktrees.remove(project.path, worktree, true).catch(() => undefined)
+      throw error
+    }
     if (job.jiraKey) this.jira.rememberFolder(job.jiraKey, job.projectId)
+    return job
+  }
+
+  /** Deletes the job and its worktree (never its branch); asks first when that would lose edits. */
+  private async removeJob(jobId: string): Promise<void> {
+    const job = this.requireJob(jobId)
+    const project = this.projects.get(job.projectId)
+    if (job.worktree && project) {
+      const dirty = await this.worktrees.isDirty(job.worktree)
+      if (dirty) {
+        const sure = await this.host.confirm({
+          message: `Delete "${job.title}"?`,
+          detail: `Its worktree has changes that aren't committed. They will be lost. The branch ${job.worktree.branch} and its commits stay.`,
+          confirmLabel: 'Delete with changes',
+        })
+        if (!sure) return
+      }
+      await this.worktrees.remove(project.path, job.worktree, dirty)
+    }
+    this.manager.remove(jobId)
+  }
+
+  /** Clean worktrees go with the project; ones with uncommitted edits are left on disk. */
+  private async removeProject(projectId: string): Promise<void> {
+    const project = this.requireProject(projectId)
+    for (const job of this.jobs.list()) {
+      if (job.projectId !== projectId || !job.worktree) continue
+      if (!(await this.worktrees.isDirty(job.worktree).catch(() => true))) {
+        await this.worktrees.remove(project.path, job.worktree, false).catch(() => undefined)
+      }
+    }
+    this.manager.removeProject(projectId)
+  }
+
+  private async setApprovalMode(mode: ApprovalMode): Promise<void> {
+    this.approvalMode.set(mode)
+    await this.manager.setApprovalMode(mode)
+  }
+
+  private async repoInfo(projectId: string): Promise<RepoInfo | null> {
+    return this.worktrees.repoInfo(this.requireProject(projectId).path)
+  }
+
+  private async changes(jobId: string): Promise<FileChange[]> {
+    const { worktree } = this.requireJob(jobId)
+    if (!worktree) throw new Error('This job runs in the project folder, not its own worktree')
+    return this.worktrees.changes(worktree)
+  }
+
+  private async openFolder(jobId: string): Promise<void> {
+    const job = this.requireJob(jobId)
+    return this.host.openFolder(job.worktree?.path ?? this.requireProject(job.projectId).path)
+  }
+
+  private requireJob(jobId: string): Job {
+    const job = this.jobs.get(jobId)
+    if (!job) throw new Error('Job not found')
     return job
   }
 

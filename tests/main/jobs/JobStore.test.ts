@@ -31,6 +31,13 @@ describe('JobStore', () => {
     expect(newJob().jiraKey).toBeNull()
   })
 
+  it('keeps the worktree a job runs in', () => {
+    const worktree = { root: '/wt/x', path: '/wt/x', branch: 'x', baseRef: 'abc' }
+    const job = store.create({ projectId, title: 'X', kind: 'chat', skill: null, worktree })
+    expect(store.get(job.id)?.worktree).toEqual(worktree)
+    expect(newJob().worktree).toBeNull()
+  })
+
   it('updates only the given fields and bumps updatedAt', () => {
     const job = newJob()
     clock = 2000

@@ -1,4 +1,5 @@
 import type { CanUseTool, Options, Query, SDKUserMessage, query } from '@anthropic-ai/claude-agent-sdk'
+import type { ApprovalMode } from '@shared/models'
 import { MessageNormalizer, type NormalizedMessage } from './MessageNormalizer'
 import { MessageQueue } from './MessageQueue'
 
@@ -10,6 +11,7 @@ export interface SessionConfig {
   cwd: string
   resume: string | null
   canUseTool: CanUseTool
+  permissionMode: ApprovalMode
   claudeExecutable?: string
 }
 
@@ -17,6 +19,8 @@ export interface SessionConfig {
 export interface Session {
   send(text: string): void
   interrupt(): Promise<void>
+  /** Switches the running process to another permission mode. */
+  setPermissionMode(mode: ApprovalMode): Promise<void>
   close(): void
 }
 
@@ -47,6 +51,7 @@ export class AgentSession implements Session {
       resume: config.resume ?? undefined,
       abortController,
       canUseTool: config.canUseTool,
+      permissionMode: config.permissionMode,
       settingSources: ['user', 'project', 'local'],
       systemPrompt: { type: 'preset', preset: 'claude_code' },
       includePartialMessages: true,
@@ -60,6 +65,10 @@ export class AgentSession implements Session {
 
   async interrupt(): Promise<void> {
     await this.query.interrupt()
+  }
+
+  async setPermissionMode(mode: ApprovalMode): Promise<void> {
+    await this.query.setPermissionMode(mode)
   }
 
   close(): void {

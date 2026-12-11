@@ -15,11 +15,37 @@ export interface Job {
   kind: JobKind
   skill: string | null
   jiraKey: string | null
+  worktree: Worktree | null
   sessionId: string | null
   status: JobStatus
   costUsd: number
   createdAt: number
   updatedAt: number
+}
+
+/** A job's own checkout: `root` is the worktree, `path` the project folder inside it. */
+export interface Worktree {
+  root: string
+  path: string
+  branch: string
+  /** The commit the branch started from; changes are shown against it. */
+  baseRef: string
+}
+
+export interface RepoInfo {
+  /** Null when HEAD is detached. */
+  branch: string | null
+}
+
+export interface FileChange {
+  path: string
+  oldPath: string | null
+  status: 'added' | 'modified' | 'deleted' | 'renamed'
+  additions: number
+  deletions: number
+  binary: boolean
+  patch: string
+  truncated: boolean
 }
 
 export type TranscriptItem =
@@ -46,8 +72,21 @@ export interface PermissionRequest {
 
 export type PermissionDecision = 'allow' | 'allow-session' | 'deny'
 
+/** Claude Code permission modes a job can run in; bypassPermissions is left out on purpose. */
+export type ApprovalMode = 'auto' | 'acceptEdits' | 'default'
+
+export const APPROVAL_MODES: readonly { mode: ApprovalMode; label: string; hint: string }[] = [
+  { mode: 'auto', label: 'Auto', hint: 'A classifier approves safe actions and asks you only when unsure' },
+  { mode: 'acceptEdits', label: 'Accept edits', hint: 'File edits go through; everything else asks you' },
+  { mode: 'default', label: 'Ask me', hint: 'Ask before every risky action' },
+]
+
+export const isApprovalMode = (value: unknown): value is ApprovalMode =>
+  APPROVAL_MODES.some((entry) => entry.mode === value)
+
 export type AuthState =
-  | { status: 'ok'; label: string; apiKeyOverride: boolean }
+  /** `subscription`: usage counts against a Claude plan, so the SDK's dollar figures aren't charges. */
+  | { status: 'ok'; label: string; apiKeyOverride: boolean; subscription: boolean }
   | { status: 'not-logged-in' }
   | { status: 'error'; message: string }
 
@@ -64,6 +103,8 @@ export interface NewJobInput {
   skill?: string
   title?: string
   jiraKey?: string
+  /** Run the job on this new (or existing) branch in its own worktree. */
+  branch?: string
 }
 
 export interface JiraSite {
@@ -99,3 +140,23 @@ export type LoomEvent =
   | { type: 'permission'; request: PermissionRequest }
   | { type: 'permission-resolved'; requestId: string }
   | { type: 'jira'; status: JiraStatus }
+
+export interface PullRequest {
+  /** owner/name */
+  repo: string
+  number: number
+  title: string
+  url: string
+  draft: boolean
+  author: string
+  updatedAt: string
+}
+
+/** A PR someone else opened that you're on as a reviewer: still requested, or already reviewed and not merged. */
+export interface ReviewPullRequest extends PullRequest {
+  review: 'requested' | 'reviewed'
+}
+
+export type GitHubPullRequests =
+  | { state: 'ok'; mine: PullRequest[]; reviewing: ReviewPullRequest[] }
+  | { state: 'unavailable'; reason: 'gh-missing' | 'not-logged-in' | 'error'; message: string }

@@ -1,3 +1,9 @@
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import type { LoomEvent } from '@shared/models'
+import type { ServiceHost } from '../../src/main/LoomServices'
 import type { Options, Query, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { QueryFn, Session, SessionConfig, SessionEvent } from '../../src/main/agent/AgentSession'
 import { LoomDatabase } from '../../src/main/db/LoomDatabase'
@@ -10,6 +16,8 @@ export function memoryDatabase(): LoomDatabase {
 /** A session that records what it was told and lets the test play the CLI's part. */
 export class FakeSession implements Session {
   readonly sent: string[] = []
+  readonly modes: string[] = []
+  modeError: Error | null = null
   interrupted = 0
   closed = false
 
@@ -24,6 +32,12 @@ export class FakeSession implements Session {
 
   interrupt(): Promise<void> {
     this.interrupted++
+    return Promise.resolve()
+  }
+
+  setPermissionMode(mode: string): Promise<void> {
+    if (this.modeError) return Promise.reject(this.modeError)
+    this.modes.push(mode)
     return Promise.resolve()
   }
 
@@ -82,6 +96,8 @@ export interface FakeQueryCall {
   prompt: string | AsyncIterable<SDKUserMessage>
   options?: Options
   closed: boolean
+  /** Modes passed to setPermissionMode, in order. */
+  modes: string[]
 }
 
 /**
@@ -93,13 +109,17 @@ export function fakeQuery(
 ): { queryFn: QueryFn; calls: FakeQueryCall[] } {
   const calls: FakeQueryCall[] = []
   const queryFn = ((params: { prompt: string | AsyncIterable<SDKUserMessage>; options?: Options }) => {
-    const call: FakeQueryCall = { ...params, closed: false }
+    const call: FakeQueryCall = { ...params, closed: false, modes: [] }
     calls.push(call)
     async function* stream() {
       for (const message of script.messages ?? []) yield message
     }
     return Object.assign(stream(), {
       interrupt: () => Promise.resolve(undefined),
+      setPermissionMode: (mode: string) => {
+        call.modes.push(mode)
+        return Promise.resolve(undefined)
+      },
       close: () => {
         call.closed = true
       },
@@ -161,4 +181,54 @@ export function xorEncryptor(options: { available?: boolean; shouldReEncrypt?: b
       Promise.resolve({ result: flip(data).toString(), shouldReEncrypt: options.shouldReEncrypt ?? false }),
   }
   return encryptor
+}
+
+/** The Electron side of LoomServices, recorded. `confirmAnswer` is what the user clicks in a dialog. */
+export class FakeHost implements ServiceHost {
+  readonly events: LoomEvent[] = []
+  readonly opened: string[] = []
+  readonly questions: string[] = []
+  confirmAnswer = false
+  folder: string | null = null
+  onEvent: (event: LoomEvent) => void = () => {}
+
+  emit(event: LoomEvent): void {
+    this.events.push(event)
+    this.onEvent(event)
+  }
+  pickFolder(): Promise<string | null> {
+    return Promise.resolve(this.folder)
+  }
+  notify(): void {}
+  openFolder(path: string): Promise<void> {
+    this.opened.push(path)
+    return Promise.resolve()
+  }
+  confirm(question: { message: string; detail: string }): Promise<boolean> {
+    this.questions.push(`${question.message} ${question.detail}`)
+    return Promise.resolve(this.confirmAnswer)
+  }
+}
+
+const gitIdentity = ['-c', 'user.name=Loom Test', '-c', 'user.email=loom@example.invalid', '-c', 'commit.gpgsign=false']
+
+/** A temp git repository on `main` with one commit, for worktree tests. */
+export function tempRepo(files: Record<string, string> = { 'README.md': 'hello\n' }): {
+  path: string
+  git: (...args: string[]) => string
+  cleanup: () => void
+} {
+  const path = realpathSync(mkdtempSync(join(tmpdir(), 'loom-repo-')))
+  const git = (...args: string[]) =>
+    execFileSync('git', [...gitIdentity, ...args], { cwd: path, encoding: 'utf8', windowsHide: true })
+  git('init', '-q', '-b', 'main')
+  // Byte-for-byte files whatever the machine's line-ending setting.
+  git('config', 'core.autocrlf', 'false')
+  for (const [name, content] of Object.entries(files)) {
+    mkdirSync(dirname(join(path, name)), { recursive: true })
+    writeFileSync(join(path, name), content)
+  }
+  git('add', '-A')
+  git('commit', '-q', '-m', 'first')
+  return { path, git, cleanup: () => rmSync(path, { recursive: true, force: true, maxRetries: 5 }) }
 }

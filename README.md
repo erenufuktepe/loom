@@ -2,7 +2,7 @@
 
 One window for many projects and many Claude Code jobs, on macOS and Windows.
 
-Add your project folders, start jobs in them — a chat, or one of your Claude Code skills — and let several run at once. Each job is a real Claude Code session in that folder, so your `CLAUDE.md`, settings, skills and plugins all apply. When Claude wants to edit a file or run a command, Loom asks you first.
+Add your project folders, start jobs in them — a chat, or one of your Claude Code skills — and let several run at once. Each job is a real Claude Code session in that folder, so your `CLAUDE.md`, settings, skills and plugins all apply. Jobs run in Claude Code's auto mode by default: safe actions go through and Loom asks you only when Claude Code isn't sure. Switch to "Accept edits" or "Ask me" from the status bar.
 
 Works with [Claude Code](https://code.claude.com); not an Anthropic product.
 
@@ -13,6 +13,7 @@ Works with [Claude Code](https://code.claude.com); not an Anthropic product.
 - **Several at once**: up to 3 jobs work at the same time; the rest wait in a queue.
 - **Approvals**: tool calls show up as cards — allow once, allow that tool for the rest of the job, or deny.
 - **Picks up where it stopped**: jobs and transcripts are saved locally; after a restart a job continues its Claude Code session.
+- **Separate branches**: for a project in a git repository, a job can run on its own branch in its own git worktree (kept in Loom's data folder), so several jobs can change the same repo at once without touching your checkout. The **Changes** tab shows everything the job changed since the branch started: commits, edits and new files. Deleting the job removes the worktree and keeps the branch; Loom asks first if there are uncommitted changes. Needs `git` on your PATH.
 - **Notifications** when a job finishes or needs you, if Loom isn't in front.
 - **Jira** (optional): connect one Atlassian site and the sidebar lists the cards assigned to you that are in progress. Click one to start a job about it in the folder you last used for that Jira project. Loom signs in to Atlassian's hosted MCP server in your browser (OAuth); the tokens are kept encrypted by the OS (Keychain / DPAPI). Your Atlassian admin may need to allow the Atlassian MCP connector first.
 
@@ -35,7 +36,7 @@ Node 24.
 
 ```sh
 npm install
-npm run dev          # app with hot reload
+npm run dev          # app with hot reload; main and preload restart the app on change
 npm test             # unit tests
 npm run lint
 npm run typecheck

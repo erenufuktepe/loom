@@ -34,6 +34,9 @@ const MIGRATIONS: readonly string[] = [
   );
   ALTER TABLE jobs ADD COLUMN jira_key TEXT;
   `,
+  `
+  ALTER TABLE jobs ADD COLUMN worktree TEXT;
+  `,
 ]
 
 export class LoomDatabase {

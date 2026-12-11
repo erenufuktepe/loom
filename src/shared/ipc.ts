@@ -1,4 +1,5 @@
 import type {
+  ApprovalMode,
   AuthState,
   Job,
   JiraCard,
@@ -8,7 +9,10 @@ import type {
   PermissionDecision,
   PermissionRequest,
   Project,
+  RepoInfo,
   SkillInfo,
+  FileChange,
+  GitHubPullRequests,
   TranscriptEntry,
 } from './models'
 
@@ -20,6 +24,8 @@ export interface LoomApi {
     list(): Promise<Project[]>
     add(): Promise<Project | null>
     remove(projectId: string): Promise<void>
+    /** Null when the folder isn't in a git repository. */
+    repo(projectId: string): Promise<RepoInfo | null>
   }
   skills: {
     list(projectId: string): Promise<SkillInfo[]>
@@ -31,10 +37,21 @@ export interface LoomApi {
     stop(jobId: string): Promise<void>
     remove(jobId: string): Promise<void>
     transcript(jobId: string): Promise<TranscriptEntry[]>
+    changes(jobId: string): Promise<FileChange[]>
+    openFolder(jobId: string): Promise<void>
   }
   permissions: {
     pending(): Promise<PermissionRequest[]>
     respond(requestId: string, decision: PermissionDecision): Promise<void>
+  }
+  settings: {
+    approvalMode(): Promise<ApprovalMode>
+    /** Saves the mode and moves open job sessions to it. */
+    setApprovalMode(mode: ApprovalMode): Promise<void>
+  }
+  github: {
+    /** Your open PRs and the open ones you review, through the gh CLI's login. */
+    pullRequests(): Promise<GitHubPullRequests>
   }
   jira: {
     status(): Promise<JiraStatus>
@@ -59,6 +76,7 @@ export const INVOKE_CHANNELS: readonly InvokeChannel[] = [
   'projects.list',
   'projects.add',
   'projects.remove',
+  'projects.repo',
   'skills.list',
   'jobs.list',
   'jobs.create',
@@ -66,8 +84,13 @@ export const INVOKE_CHANNELS: readonly InvokeChannel[] = [
   'jobs.stop',
   'jobs.remove',
   'jobs.transcript',
+  'jobs.changes',
+  'jobs.openFolder',
   'permissions.pending',
   'permissions.respond',
+  'settings.approvalMode',
+  'settings.setApprovalMode',
+  'github.pullRequests',
   'jira.status',
   'jira.connect',
   'jira.cancelConnect',

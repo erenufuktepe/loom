@@ -1,4 +1,4 @@
-import type { Job, JobStatus, LoomEvent, NewJobInput, TranscriptItem } from '@shared/models'
+import type { ApprovalMode, Job, JobStatus, LoomEvent, NewJobInput, TranscriptItem, Worktree } from '@shared/models'
 import type { Session, SessionEvent, SessionFactory } from '../agent/AgentSession'
 import type { PermissionBroker } from '../agent/PermissionBroker'
 import type { ProjectStore } from '../projects/ProjectStore'
@@ -17,6 +17,8 @@ export interface JobManagerDeps {
   emit: (event: LoomEvent) => void
   onTurnEnd?: (job: Job) => void
   claudeExecutable?: string
+  /** Read each time a session opens. Defaults to auto. */
+  approvalMode?: () => ApprovalMode
   maxConcurrent?: number
   idleCloseMs?: number
   timers?: Timers
@@ -49,20 +51,27 @@ export class JobManager {
     this.timers = deps.timers ?? realTimers
   }
 
-  create(input: NewJobInput): Job {
+  /** Checks the input before anything is created, so a worktree is only made for a job that will exist. */
+  validate(input: NewJobInput): string {
     if (!this.deps.projects.get(input.projectId)) throw new Error('Project not found')
     const skill = input.kind === 'skill' ? input.skill?.trim() : undefined
     if (input.kind === 'skill' && !skill) throw new Error('A skill job needs a skill')
     const prompt = input.prompt.trim()
     const text = skill ? `/${skill}${prompt ? ` ${prompt}` : ''}` : prompt
     if (!text) throw new Error('Write what the job should do')
+    return text
+  }
 
+  create(input: NewJobInput, worktree: Worktree | null = null): Job {
+    const text = this.validate(input)
+    const skill = input.kind === 'skill' ? input.skill?.trim() : undefined
     const job = this.deps.jobs.create({
       projectId: input.projectId,
       title: input.title?.trim() || titleFrom(text),
       kind: input.kind,
       skill: skill ?? null,
       jiraKey: input.jiraKey?.trim() || null,
+      worktree,
     })
     this.deps.emit({ type: 'job', job })
     this.send(job.id, text)
@@ -115,6 +124,19 @@ export class JobManager {
     this.deps.projects.remove(projectId)
   }
 
+  /** Moves open sessions to the new mode; an idle one that refuses is closed so its next turn starts in it. */
+  async setApprovalMode(mode: ApprovalMode): Promise<void> {
+    await Promise.all(
+      [...this.sessions].map(async ([jobId, session]) => {
+        try {
+          await session.setPermissionMode(mode)
+        } catch {
+          if (!this.active.has(jobId) && this.sessions.get(jobId) === session) this.closeSession(jobId)
+        }
+      }),
+    )
+  }
+
   /** Called when a permission request for the job opens or closes. */
   permissionChanged(jobId: string): void {
     if (!this.active.has(jobId)) return
@@ -142,9 +164,10 @@ export class JobManager {
     const ref: { session?: Session } = {}
     const session = this.deps.createSession(
       {
-        cwd: project.path,
+        cwd: job.worktree?.path ?? project.path,
         resume: job.sessionId,
         canUseTool: this.deps.broker.handlerFor(jobId),
+        permissionMode: this.deps.approvalMode?.() ?? 'auto',
         claudeExecutable: this.deps.claudeExecutable,
       },
       (event) => {

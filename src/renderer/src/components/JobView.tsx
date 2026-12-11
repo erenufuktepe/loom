@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import type { TranscriptEntry, TranscriptItem } from '@shared/models'
-import { useLoom } from '../state/store'
+import { useCostVisible, useLoom } from '../state/store'
+import { ChangesView } from './ChangesView'
 import { PermissionCard } from './PermissionCard'
 import { StatusDot } from './StatusDot'
 
@@ -16,7 +17,15 @@ export function JobView({ jobId }: { jobId: string }) {
     () => Object.values(allPermissions).filter((request) => request.jobId === jobId),
     [allPermissions, jobId],
   )
+  const costVisible = useCostVisible()
   const stop = useLoom((s) => s.stop)
+  const openFolder = useLoom((s) => s.openFolder)
+  const loadChanges = useLoom((s) => s.loadChanges)
+  const changedFiles = useLoom((s) => {
+    const view = s.changes[jobId]
+    return view?.status === 'ready' ? view.files.length : null
+  })
+  const [tab, setTab] = useState<'conversation' | 'changes'>('conversation')
   const jiraSiteUrl = useLoom((s) => (s.jira?.state === 'connected' ? s.jira.site.url : null))
   const scroller = useRef<HTMLDivElement>(null)
 
@@ -45,23 +54,60 @@ export function JobView({ jobId }: { jobId: string }) {
           ) : (
             <span className="card-key">{job.jiraKey}</span>
           ))}
+        {job.worktree && (
+          <span className="branch" title={`Worktree: ${job.worktree.root}`}>
+            ⎇ {job.worktree.branch}
+          </span>
+        )}
         <span className="spacer" />
-        <span className="muted">${job.costUsd.toFixed(2)}</span>
+        <button className="ghost small" onClick={() => void openFolder(jobId)} title="Open the job's folder">
+          Open folder
+        </button>
+        {costVisible && <span className="muted">${job.costUsd.toFixed(2)}</span>}
         {busy && (
           <button onClick={() => void stop(jobId)} title="Interrupt this job">
             Stop
           </button>
         )}
       </header>
-      <div className="transcript" ref={scroller}>
-        {entries ? <Transcript entries={entries} /> : <p className="muted">Loading…</p>}
-        {streaming && <div className="msg assistant streaming">{streaming}</div>}
-        {job.status === 'queued' && <p className="muted">Queued: waiting for a free slot.</p>}
-        {permissions.map((request) => (
-          <PermissionCard key={request.id} request={request} />
-        ))}
-      </div>
-      <Composer jobId={jobId} />
+      {job.worktree && (
+        <nav className="job-tabs" role="tablist">
+          <button
+            role="tab"
+            aria-selected={tab === 'conversation'}
+            className={tab === 'conversation' ? 'on' : ''}
+            onClick={() => setTab('conversation')}
+          >
+            Conversation
+          </button>
+          <button
+            role="tab"
+            aria-selected={tab === 'changes'}
+            className={tab === 'changes' ? 'on' : ''}
+            onClick={() => {
+              setTab('changes')
+              void loadChanges(jobId)
+            }}
+          >
+            Changes{changedFiles !== null ? ` (${changedFiles})` : ''}
+          </button>
+        </nav>
+      )}
+      {tab === 'changes' && job.worktree ? (
+        <ChangesView jobId={jobId} />
+      ) : (
+        <>
+          <div className="transcript" ref={scroller}>
+            {entries ? <Transcript entries={entries} /> : <p className="muted">Loading…</p>}
+            {streaming && <div className="msg assistant streaming">{streaming}</div>}
+            {job.status === 'queued' && <p className="muted">Queued: waiting for a free slot.</p>}
+            {permissions.map((request) => (
+              <PermissionCard key={request.id} request={request} />
+            ))}
+          </div>
+          <Composer jobId={jobId} />
+        </>
+      )}
     </section>
   )
 }
@@ -113,7 +159,9 @@ function ToolCall({ name, input, result }: { name: string; input: unknown; resul
         {!result && <span className="muted"> …</span>}
       </summary>
       <pre className="tool-io">{JSON.stringify(input, null, 2)}</pre>
-      {result && <pre className="tool-io">{result.text.length > 8000 ? `${result.text.slice(0, 8000)}\n…` : result.text}</pre>}
+      {result && (
+        <pre className="tool-io">{result.text.length > 8000 ? `${result.text.slice(0, 8000)}\n…` : result.text}</pre>
+      )}
     </details>
   )
 }

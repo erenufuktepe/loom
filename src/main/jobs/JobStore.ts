@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import type { Job, JobKind, JobStatus, TranscriptEntry, TranscriptItem } from '@shared/models'
+import type { Job, JobKind, JobStatus, TranscriptEntry, TranscriptItem, Worktree } from '@shared/models'
 import type { LoomDatabase } from '../db/LoomDatabase'
 
 interface JobRow {
@@ -9,6 +9,7 @@ interface JobRow {
   kind: JobKind
   skill: string | null
   jira_key: string | null
+  worktree: string | null
   session_id: string | null
   status: JobStatus
   cost_usd: number
@@ -31,7 +32,14 @@ export class JobStore {
     private readonly now: () => number = Date.now,
   ) {}
 
-  create(input: { projectId: string; title: string; kind: JobKind; skill: string | null; jiraKey?: string | null }): Job {
+  create(input: {
+    projectId: string
+    title: string
+    kind: JobKind
+    skill: string | null
+    jiraKey?: string | null
+    worktree?: Worktree | null
+  }): Job {
     const at = this.now()
     const job: Job = {
       id: randomUUID(),
@@ -40,6 +48,7 @@ export class JobStore {
       kind: input.kind,
       skill: input.skill,
       jiraKey: input.jiraKey ?? null,
+      worktree: input.worktree ?? null,
       sessionId: null,
       status: 'idle',
       costUsd: 0,
@@ -48,10 +57,23 @@ export class JobStore {
     }
     this.database.db
       .prepare(
-        `INSERT INTO jobs (id, project_id, title, kind, skill, jira_key, session_id, status, cost_usd, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO jobs (id, project_id, title, kind, skill, jira_key, worktree, session_id, status, cost_usd, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
-      .run(job.id, job.projectId, job.title, job.kind, job.skill, job.jiraKey, null, job.status, 0, at, at)
+      .run(
+        job.id,
+        job.projectId,
+        job.title,
+        job.kind,
+        job.skill,
+        job.jiraKey,
+        job.worktree ? JSON.stringify(job.worktree) : null,
+        null,
+        job.status,
+        0,
+        at,
+        at,
+      )
     return job
   }
 
@@ -113,6 +135,7 @@ function toJob(row: JobRow): Job {
     kind: row.kind,
     skill: row.skill,
     jiraKey: row.jira_key,
+    worktree: row.worktree ? (JSON.parse(row.worktree) as Worktree) : null,
     sessionId: row.session_id,
     status: row.status,
     costUsd: row.cost_usd,

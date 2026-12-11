@@ -65,13 +65,15 @@ export class ClaudeProbe {
 export function describeAccount(account: AccountInfo, env: NodeJS.ProcessEnv): AuthState {
   const apiKeyOverride = Boolean(env.ANTHROPIC_API_KEY)
   const provider = account.apiProvider ?? 'firstParty'
-  if (provider !== 'firstParty') return { status: 'ok', label: providerLabel(provider), apiKeyOverride }
+  if (provider !== 'firstParty') return { status: 'ok', label: providerLabel(provider), apiKeyOverride, subscription: false }
   if (account.email) {
     const plan = account.subscriptionType ? ` · ${account.subscriptionType}` : ''
-    return { status: 'ok', label: `${account.email}${plan}`, apiKeyOverride }
+    // An ANTHROPIC_API_KEY in the environment wins over the login, so usage is billed to it.
+    const subscription = Boolean(account.subscriptionType) && !apiKeyOverride
+    return { status: 'ok', label: `${account.email}${plan}`, apiKeyOverride, subscription }
   }
   if (account.apiKeySource && account.apiKeySource !== 'none') {
-    return { status: 'ok', label: `API key (${account.apiKeySource})`, apiKeyOverride }
+    return { status: 'ok', label: `API key (${account.apiKeySource})`, apiKeyOverride, subscription: false }
   }
   return { status: 'not-logged-in' }
 }

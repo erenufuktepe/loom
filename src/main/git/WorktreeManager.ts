@@ -1,0 +1,96 @@
+import { existsSync } from 'node:fs'
+import { readFile, stat } from 'node:fs/promises'
+import { basename, join } from 'node:path'
+import type { FileChange, RepoInfo, Worktree } from '@shared/models'
+import { DiffParser } from './DiffParser'
+import type { Git } from './Git'
+
+const MAX_UNTRACKED_FILES = 300
+const MAX_UNTRACKED_BYTES = 1024 * 1024
+
+/**
+ * One git worktree per isolated job, on its own branch, in Loom's data folder,
+ * so the user's checkout is never touched. Branches are kept when a job goes.
+ */
+export class WorktreeManager {
+  private readonly parser = new DiffParser()
+
+  constructor(
+    private readonly git: Git,
+    private readonly baseDir: string,
+  ) {}
+
+  async repoInfo(path: string): Promise<RepoInfo | null> {
+    const inside = await this.git.tryRun(path, ['rev-parse', '--is-inside-work-tree'])
+    if (inside?.trim() !== 'true') return null
+    const branch = await this.git.tryRun(path, ['symbolic-ref', '--short', '-q', 'HEAD'])
+    return { branch: branch?.trim() || null }
+  }
+
+  async create(projectPath: string, branch: string): Promise<Worktree> {
+    const name = branch.trim()
+    if (!(await this.repoInfo(projectPath))) throw new Error('This project is not in a git repository')
+    if ((await this.git.tryRun(projectPath, ['check-ref-format', '--branch', name])) === null) {
+      throw new Error(`"${name}" is not a valid branch name`)
+    }
+    const top = (await this.git.run(projectPath, ['rev-parse', '--show-toplevel'])).trim()
+    const subdir = (await this.git.run(projectPath, ['rev-parse', '--show-prefix'])).trim()
+    const head = await this.git.tryRun(projectPath, ['rev-parse', '--verify', '-q', 'HEAD'])
+    if (!head) throw new Error('The repository has no commits yet')
+
+    const root = join(this.baseDir, safeName(basename(top)), safeName(name))
+    if (existsSync(root)) throw new Error(`There is already a worktree folder for ${name}: ${root}`)
+
+    const exists = (await this.git.tryRun(projectPath, ['rev-parse', '--verify', '-q', `refs/heads/${name}`])) !== null
+    let baseRef = head.trim()
+    if (exists) {
+      await this.git.run(projectPath, ['worktree', 'add', root, name])
+      baseRef = (await this.git.run(projectPath, ['merge-base', 'HEAD', name])).trim()
+    } else {
+      await this.git.run(projectPath, ['worktree', 'add', '-b', name, root, 'HEAD'])
+    }
+    return { root, path: subdir ? join(root, subdir) : root, branch: name, baseRef }
+  }
+
+  async isDirty(worktree: Worktree): Promise<boolean> {
+    if (!existsSync(worktree.root)) return false
+    return (await this.git.run(worktree.root, ['status', '--porcelain'])).trim().length > 0
+  }
+
+  /** Removes the folder and git's record of it; the branch stays. */
+  async remove(projectPath: string, worktree: Worktree, force: boolean): Promise<void> {
+    if (existsSync(worktree.root)) {
+      await this.git.run(projectPath, ['worktree', 'remove', ...(force ? ['--force'] : []), worktree.root])
+    } else {
+      await this.git.tryRun(projectPath, ['worktree', 'prune'])
+    }
+  }
+
+  /** Everything that differs from where the branch started: commits, edits and new files. */
+  async changes(worktree: Worktree): Promise<FileChange[]> {
+    if (!existsSync(worktree.root)) throw new Error(`The worktree folder is gone: ${worktree.root}`)
+    const cwd = worktree.root
+    const diff = await this.git.run(cwd, ['diff', '--no-color', '--no-ext-diff', '--find-renames', worktree.baseRef, '--'])
+    const tracked = this.parser.parse(diff)
+    const untrackedPaths = (await this.git.run(cwd, ['ls-files', '--others', '--exclude-standard', '-z']))
+      .split('\0')
+      .filter(Boolean)
+      .slice(0, MAX_UNTRACKED_FILES)
+    const untracked = await Promise.all(
+      untrackedPaths.map(async (path) => this.parser.untracked(path, await readSmall(join(cwd, path)))),
+    )
+    return [...tracked, ...untracked].sort((a, b) => a.path.localeCompare(b.path))
+  }
+}
+
+async function readSmall(file: string): Promise<Buffer | null> {
+  try {
+    return (await stat(file)).size > MAX_UNTRACKED_BYTES ? null : await readFile(file)
+  } catch {
+    return null
+  }
+}
+
+function safeName(name: string): string {
+  return name.replace(/[^\w.-]+/g, '-').replace(/^[-.]+/, '') || 'worktree'
+}

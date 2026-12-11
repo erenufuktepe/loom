@@ -5,6 +5,8 @@ import { EVENT_CHANNEL } from '@shared/ipc'
 import type { LoomEvent } from '@shared/models'
 import { LoomServices } from './LoomServices'
 import { LoomDatabase } from './db/LoomDatabase'
+import { Git } from './git/Git'
+import { WorktreeManager } from './git/WorktreeManager'
 import { registerHandlers } from './ipc/registerHandlers'
 import { AtlassianMcpClient } from './jira/AtlassianMcpClient'
 import { AtlassianOAuthProvider } from './jira/AtlassianOAuthProvider'
@@ -57,8 +59,11 @@ class LoomApp {
         emit: (event) => this.emit(event),
         pickFolder: () => this.pickFolder(),
         notify: (title, body) => this.notify(title, body),
+        openFolder: (path) => this.openFolder(path),
+        confirm: (question) => this.confirm(question),
       },
       atlassian: { mcp: new AtlassianMcpClient(oauth, callback), auth: oauth },
+      worktrees: new WorktreeManager(new Git(), join(userData, 'worktrees')),
       claudeExecutable: claudeExecutable(app.isPackaged),
     })
     registerHandlers(ipcMain, this.services.handlers())
@@ -110,6 +115,26 @@ class LoomApp {
       ? await dialog.showOpenDialog(this.window, options)
       : await dialog.showOpenDialog(options)
     return result.canceled ? null : (result.filePaths[0] ?? null)
+  }
+
+  private async openFolder(path: string): Promise<void> {
+    const failure = await shell.openPath(path)
+    if (failure) throw new Error(failure)
+  }
+
+  private async confirm(question: { message: string; detail: string; confirmLabel: string }): Promise<boolean> {
+    const options = {
+      type: 'warning' as const,
+      message: question.message,
+      detail: question.detail,
+      buttons: [question.confirmLabel, 'Cancel'],
+      defaultId: 1,
+      cancelId: 1,
+    }
+    const { response } = this.window
+      ? await dialog.showMessageBox(this.window, options)
+      : await dialog.showMessageBox(options)
+    return response === 0
   }
 
   private notify(title: string, body: string): void {

@@ -13,6 +13,7 @@ const api: LoomApi = {
     list: invoke('projects.list'),
     add: invoke('projects.add'),
     remove: invoke('projects.remove'),
+    repo: invoke('projects.repo'),
   },
   skills: { list: invoke('skills.list') },
   jobs: {
@@ -22,11 +23,18 @@ const api: LoomApi = {
     stop: invoke('jobs.stop'),
     remove: invoke('jobs.remove'),
     transcript: invoke('jobs.transcript'),
+    changes: invoke('jobs.changes'),
+    openFolder: invoke('jobs.openFolder'),
   },
   permissions: {
     pending: invoke('permissions.pending'),
     respond: invoke('permissions.respond'),
   },
+  settings: {
+    approvalMode: invoke('settings.approvalMode'),
+    setApprovalMode: invoke('settings.setApprovalMode'),
+  },
+  github: { pullRequests: invoke('github.pullRequests') },
   jira: {
     status: invoke('jira.status'),
     connect: invoke('jira.connect'),

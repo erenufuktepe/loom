@@ -4,7 +4,7 @@ import { AgentSession, type SessionEvent } from '../../../src/main/agent/AgentSe
 import { fakeQuery } from '../../fixtures'
 
 const allow = () => Promise.resolve({ behavior: 'allow' as const })
-const config = { cwd: '/work/app', resume: 'sess-9', canUseTool: allow }
+const config = { cwd: '/work/app', resume: 'sess-9', canUseTool: allow, permissionMode: 'auto' as const }
 
 async function settle(): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, 0))
@@ -21,7 +21,15 @@ describe('AgentSession', () => {
       systemPrompt: { type: 'preset', preset: 'claude_code' },
       includePartialMessages: true,
       canUseTool: allow,
+      permissionMode: 'auto',
     })
+  })
+
+  it('switches the running process to another permission mode', async () => {
+    const { queryFn, calls } = fakeQuery()
+    const session = new AgentSession(config, () => {}, queryFn)
+    await session.setPermissionMode('acceptEdits')
+    expect(calls[0]?.modes).toEqual(['acceptEdits'])
   })
 
   it('feeds each send() to the query as a user message', async () => {
