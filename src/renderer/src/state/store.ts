@@ -5,6 +5,7 @@ import type {
   FileChange,
   GitHubPullRequests,
   Job,
+  JobActivity,
   JiraCard,
   JiraStatus,
   LoomEvent,
@@ -45,6 +46,8 @@ interface LoomState {
   jobs: Record<string, Job>
   transcripts: Record<string, TranscriptEntry[]>
   streaming: Record<string, string>
+  /** What each running job is doing now; absent between turns. */
+  activities: Record<string, JobActivity>
   permissions: Record<string, PermissionRequest>
   skills: Record<string, SkillsView>
   repos: Record<string, RepoView>
@@ -102,6 +105,7 @@ export const useLoom = create<LoomState>()((set, get) => ({
   jobs: {},
   transcripts: {},
   streaming: {},
+  activities: {},
   permissions: {},
   skills: {},
   repos: {},
@@ -286,9 +290,10 @@ export const useLoom = create<LoomState>()((set, get) => ({
           const { [event.jobId]: _job, ...jobs } = state.jobs
           const { [event.jobId]: _transcript, ...transcripts } = state.transcripts
           const { [event.jobId]: _changes, ...changes } = state.changes
+          const { [event.jobId]: _activity, ...activities } = state.activities
           const openJobIds = state.openJobIds.filter((id) => id !== event.jobId)
           const activeJobId = state.activeJobId === event.jobId ? (openJobIds.at(-1) ?? null) : state.activeJobId
-          return { jobs, transcripts, changes, openJobIds, activeJobId }
+          return { jobs, transcripts, changes, activities, openJobIds, activeJobId }
         })
         return
       case 'item':
@@ -304,6 +309,12 @@ export const useLoom = create<LoomState>()((set, get) => ({
             streaming,
             transcripts: { ...state.transcripts, [event.jobId]: mergeEntries(current, [event.entry]) },
           }
+        })
+        return
+      case 'activity':
+        set((state) => {
+          const { [event.jobId]: _previous, ...rest } = state.activities
+          return { activities: event.activity ? { ...rest, [event.jobId]: event.activity } : rest }
         })
         return
       case 'delta':

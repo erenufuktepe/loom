@@ -220,6 +220,102 @@ describe('JobManager', () => {
     })
   })
 
+  describe('activity', () => {
+    let now: number
+    let timed: JobManager
+
+    beforeEach(() => {
+      now = 1000
+      timed = new JobManager({
+        jobs,
+        projects,
+        broker,
+        createSession: sessions.factory,
+        emit: (event) => events.push(event),
+        now: () => now,
+        timers,
+      })
+    })
+
+    const start = (prompt = 'a') => timed.create({ projectId, kind: 'chat', prompt })
+    const activityEvents = () => events.filter((event) => event.type === 'activity')
+
+    it('starts a turn with its start time and no outcome', () => {
+      const job = start()
+      expect(jobs.get(job.id)).toMatchObject({ status: 'running', turnStartedAt: 1000, lastOutcome: null })
+    })
+
+    it('keeps the turn start when a message arrives mid-turn', () => {
+      const job = start()
+      now = 2000
+      timed.send(job.id, 'and also')
+      expect(jobs.get(job.id)?.turnStartedAt).toBe(1000)
+    })
+
+    it('emits activity only when it changes', () => {
+      const job = start()
+      const session = sessions.last()
+      session.emit({ type: 'activity', phase: 'writing' })
+      now = 1500
+      session.emit({ type: 'activity', phase: 'writing' })
+      session.emit({ type: 'activity', phase: 'writing' })
+      session.emit({ type: 'activity', phase: 'tool', tool: { name: 'Bash', summary: 'npm test' } })
+      expect(activityEvents()).toEqual([
+        { type: 'activity', jobId: job.id, activity: { phase: 'writing', since: 1000 } },
+        {
+          type: 'activity',
+          jobId: job.id,
+          activity: { phase: 'tool', tool: { name: 'Bash', summary: 'npm test' }, since: 1500 },
+        },
+      ])
+    })
+
+    it('records done, failed and stopped', async () => {
+      const job = start()
+      sessions.last().finishTurn()
+      expect(jobs.get(job.id)).toMatchObject({ status: 'idle', lastOutcome: 'done' })
+
+      timed.send(job.id, 'again')
+      sessions.last().finishTurn(0, true)
+      expect(jobs.get(job.id)).toMatchObject({ status: 'failed', lastOutcome: 'failed' })
+
+      timed.send(job.id, 'once more')
+      await timed.stop(job.id)
+      sessions.last().finishTurn(0, true)
+      expect(jobs.get(job.id)).toMatchObject({ status: 'idle', lastOutcome: 'stopped' })
+    })
+
+    it('starts the clock for a queued follow-up when it is queued, not from the last turn', () => {
+      const job = start('first')
+      sessions.last().finishTurn()
+      start('b')
+      start('c')
+      start('d')
+      now = 9000
+      timed.send(job.id, 'follow-up')
+      expect(jobs.get(job.id)).toMatchObject({ status: 'queued', turnStartedAt: 9000, lastOutcome: null })
+    })
+
+    it('marks a queued job the user stops as stopped', async () => {
+      const job = start('first')
+      sessions.last().finishTurn()
+      start('b')
+      start('c')
+      start('d')
+      timed.send(job.id, 'follow-up')
+      await timed.stop(job.id)
+      expect(jobs.get(job.id)).toMatchObject({ status: 'idle', lastOutcome: 'stopped' })
+    })
+
+    it('ends a turn whose session dies as failed and clears activity', () => {
+      const job = start()
+      sessions.last().emit({ type: 'activity', phase: 'thinking' })
+      sessions.last().emit({ type: 'closed' })
+      expect(jobs.get(job.id)).toMatchObject({ status: 'failed', lastOutcome: 'failed' })
+      expect(activityEvents().at(-1)).toEqual({ type: 'activity', jobId: job.id, activity: null })
+    })
+  })
+
   describe('approval mode', () => {
     it('opens sessions in auto mode unless told otherwise', () => {
       chat('a')

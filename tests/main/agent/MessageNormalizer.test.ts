@@ -15,9 +15,34 @@ describe('MessageNormalizer', () => {
   it('passes text deltas through, top level only', () => {
     const delta = { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Hi' } }
     expect(normalizer.normalize(sdk({ type: 'stream_event', parent_tool_use_id: null, event: delta }))).toEqual([
+      { type: 'activity', phase: 'writing' },
       { type: 'delta', text: 'Hi' },
     ])
     expect(normalizer.normalize(sdk({ type: 'stream_event', parent_tool_use_id: 'tu', event: delta }))).toEqual([])
+  })
+
+  it('reports thinking when a thinking block starts', () => {
+    for (const type of ['thinking', 'redacted_thinking']) {
+      const event = { type: 'content_block_start', index: 0, content_block: { type } }
+      expect(normalizer.normalize(sdk({ type: 'stream_event', parent_tool_use_id: null, event }))).toEqual([
+        { type: 'activity', phase: 'thinking' },
+      ])
+    }
+    const text = { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } }
+    expect(normalizer.normalize(sdk({ type: 'stream_event', parent_tool_use_id: null, event: text }))).toEqual([])
+  })
+
+  it('reports the running tool after its call', () => {
+    const message = sdk({
+      type: 'assistant',
+      parent_tool_use_id: null,
+      message: { content: [{ type: 'tool_use', id: 'tu-9', name: 'Bash', input: { command: 'npm test' } }] },
+    })
+    expect(normalizer.normalize(message).at(-1)).toEqual({
+      type: 'activity',
+      phase: 'tool',
+      tool: { name: 'Bash', summary: 'npm test' },
+    })
   })
 
   it('splits an assistant message into text and tool calls, dropping blank text and thinking', () => {
@@ -36,6 +61,7 @@ describe('MessageNormalizer', () => {
     expect(normalizer.normalize(message)).toEqual([
       { type: 'item', item: { kind: 'assistant', text: 'Looking.' } },
       { type: 'item', item: { kind: 'tool-use', id: 'tu-1', name: 'Bash', input: { command: 'ls' } } },
+      { type: 'activity', phase: 'tool', tool: { name: 'Bash', summary: 'ls' } },
     ])
   })
 
@@ -54,6 +80,7 @@ describe('MessageNormalizer', () => {
     expect(normalizer.normalize(message)).toEqual([
       { type: 'item', item: { kind: 'tool-result', toolUseId: 'tu-1', text: 'a.txt', isError: false } },
       { type: 'item', item: { kind: 'tool-result', toolUseId: 'tu-2', text: 'no\n[image]', isError: true } },
+      { type: 'activity', phase: 'thinking' },
     ])
   })
 

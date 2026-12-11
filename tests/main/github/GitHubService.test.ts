@@ -20,7 +20,7 @@ function fakeGh(results: { mine?: unknown[]; requested?: unknown[]; reviewed?: u
     calls.push(args)
     const list = args.includes('--author=@me')
       ? results.mine
-      : args.includes('--review-requested=@me')
+      : args.includes('user-review-requested:@me')
         ? results.requested
         : results.reviewed
     return Promise.resolve(JSON.stringify(list ?? []))
@@ -55,6 +55,14 @@ describe('GitHubService', () => {
     for (const args of calls) expect(args.slice(0, 3)).toEqual(['search', 'prs', '--state=open'])
     const reviewed = calls.find((args) => args.includes('--reviewed-by=@me'))!
     expect(reviewed.slice(-2)).toEqual(['--', '-author:@me'])
+  })
+
+  it('only counts reviews requested from me personally, not from my teams', async () => {
+    const { gh, calls } = fakeGh({})
+    await new GitHubService(gh).pullRequests()
+    expect(calls.flat()).not.toContain('--review-requested=@me')
+    const requested = calls.find((args) => args.includes('user-review-requested:@me'))!
+    expect(requested.slice(-2)).toEqual(['--', 'user-review-requested:@me'])
   })
 
   it('puts requested reviews first and counts a PR in both lists once, as requested', async () => {

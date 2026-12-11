@@ -25,6 +25,23 @@ describe('JobStore', () => {
     expect(store.get(job.id)).toEqual(job)
   })
 
+  it('stores the turn start and outcome', () => {
+    const job = newJob()
+    expect(job).toMatchObject({ turnStartedAt: null, lastOutcome: null })
+    store.update(job.id, { turnStartedAt: 5, lastOutcome: 'done' })
+    expect(store.get(job.id)).toMatchObject({ turnStartedAt: 5, lastOutcome: 'done' })
+  })
+
+  it('marks interrupted jobs as stopped', () => {
+    const running = newJob()
+    store.update(running.id, { status: 'running' })
+    const finished = newJob()
+    store.update(finished.id, { lastOutcome: 'done' })
+    store.resetInterrupted()
+    expect(store.get(running.id)).toMatchObject({ status: 'idle', lastOutcome: 'stopped' })
+    expect(store.get(finished.id)).toMatchObject({ status: 'idle', lastOutcome: 'done' })
+  })
+
   it('keeps the Jira key a job was started from', () => {
     const job = store.create({ projectId, title: 'APP-1 Fix', kind: 'chat', skill: null, jiraKey: 'APP-1' })
     expect(store.get(job.id)?.jiraKey).toBe('APP-1')

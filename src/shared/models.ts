@@ -1,6 +1,18 @@
 export type JobStatus = 'idle' | 'queued' | 'running' | 'needs-approval' | 'failed'
 export type JobKind = 'chat' | 'skill'
 
+/** How a job's last turn ended. */
+export type TurnOutcome = 'done' | 'stopped' | 'failed'
+
+export type ActivityPhase = 'thinking' | 'writing' | 'tool'
+
+/** What a running job is doing right now. Live only: not stored. */
+export interface JobActivity {
+  phase: ActivityPhase
+  tool?: { name: string; summary: string }
+  since: number
+}
+
 export interface Project {
   id: string
   name: string
@@ -19,6 +31,9 @@ export interface Job {
   sessionId: string | null
   status: JobStatus
   costUsd: number
+  /** When the current or last turn started; null before the first one. */
+  turnStartedAt: number | null
+  lastOutcome: TurnOutcome | null
   createdAt: number
   updatedAt: number
 }
@@ -137,6 +152,7 @@ export type LoomEvent =
   | { type: 'job-removed'; jobId: string }
   | { type: 'item'; jobId: string; entry: TranscriptEntry }
   | { type: 'delta'; jobId: string; text: string }
+  | { type: 'activity'; jobId: string; activity: JobActivity | null }
   | { type: 'permission'; request: PermissionRequest }
   | { type: 'permission-resolved'; requestId: string }
   | { type: 'jira'; status: JiraStatus }

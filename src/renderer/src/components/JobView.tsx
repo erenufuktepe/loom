@@ -1,9 +1,14 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import type { TranscriptEntry, TranscriptItem } from '@shared/models'
+import { toolSummary } from '@shared/toolSummary'
+import { formatDuration, jobLabel } from '../state/jobLabel'
+import { pendingToolIds } from '../state/pendingToolIds'
 import { useCostVisible, useLoom } from '../state/store'
+import { useNow } from '../state/useNow'
 import { ChangesView } from './ChangesView'
 import { PermissionCard } from './PermissionCard'
 import { StatusDot } from './StatusDot'
+import { StatusLine } from './StatusLine'
 
 type ToolResult = Extract<TranscriptItem, { kind: 'tool-result' }>
 
@@ -18,6 +23,7 @@ export function JobView({ jobId }: { jobId: string }) {
     [allPermissions, jobId],
   )
   const costVisible = useCostVisible()
+  const activity = useLoom((s) => s.activities[jobId])
   const stop = useLoom((s) => s.stop)
   const openFolder = useLoom((s) => s.openFolder)
   const loadChanges = useLoom((s) => s.loadChanges)
@@ -38,12 +44,11 @@ export function JobView({ jobId }: { jobId: string }) {
   }, [count, streaming, permissions.length])
 
   if (!job) return <div className="empty">This job no longer exists.</div>
-  const busy = job.status === 'running' || job.status === 'queued' || job.status === 'needs-approval'
 
   return (
     <section className="job-view">
       <header className="job-head">
-        <StatusDot status={job.status} />
+        <StatusDot status={job.status} title={jobLabel(job, activity).line} />
         <h2>{job.title}</h2>
         <span className="muted">{project?.name}</span>
         {job.jiraKey &&
@@ -64,7 +69,8 @@ export function JobView({ jobId }: { jobId: string }) {
           Open folder
         </button>
         {costVisible && <span className="muted">${job.costUsd.toFixed(2)}</span>}
-        {busy && (
+        {/* The conversation tab has Stop in its status line. */}
+        {tab === 'changes' && jobLabel(job, activity).live && (
           <button onClick={() => void stop(jobId)} title="Interrupt this job">
             Stop
           </button>
@@ -98,13 +104,13 @@ export function JobView({ jobId }: { jobId: string }) {
       ) : (
         <>
           <div className="transcript" ref={scroller}>
-            {entries ? <Transcript entries={entries} /> : <p className="muted">Loading…</p>}
+            {entries ? <Transcript entries={entries} live={jobLabel(job, activity).live} /> : <p className="muted">Loading…</p>}
             {streaming && <div className="msg assistant streaming">{streaming}</div>}
-            {job.status === 'queued' && <p className="muted">Queued: waiting for a free slot.</p>}
             {permissions.map((request) => (
               <PermissionCard key={request.id} request={request} />
             ))}
           </div>
+          <StatusLine jobId={jobId} />
           <Composer jobId={jobId} />
         </>
       )}
@@ -112,30 +118,32 @@ export function JobView({ jobId }: { jobId: string }) {
   )
 }
 
-function Transcript({ entries }: { entries: TranscriptEntry[] }) {
+/** `live`: the job's turn is underway, so its tool calls without a result are still running. */
+function Transcript({ entries, live }: { entries: TranscriptEntry[]; live: boolean }) {
   const results = useMemo(() => {
     const byToolUse = new Map<string, ToolResult>()
     for (const { item } of entries) if (item.kind === 'tool-result') byToolUse.set(item.toolUseId, item)
     return byToolUse
   }, [entries])
+  const running = useMemo(() => (live ? pendingToolIds(entries) : new Set<string>()), [entries, live])
 
   return (
     <>
       {entries.map(({ seq, item }) => (
-        <Item key={seq} item={item} results={results} />
+        <Item key={seq} item={item} results={results} running={running} />
       ))}
     </>
   )
 }
 
-function Item({ item, results }: { item: TranscriptItem; results: Map<string, ToolResult> }) {
+function Item({ item, results, running }: { item: TranscriptItem; results: Map<string, ToolResult>; running: Set<string> }) {
   switch (item.kind) {
     case 'user':
       return <div className="msg user">{item.text}</div>
     case 'assistant':
       return <div className="msg assistant">{item.text}</div>
     case 'tool-use':
-      return <ToolCall name={item.name} input={item.input} result={results.get(item.id)} />
+      return <ToolCall name={item.name} input={item.input} result={results.get(item.id)} running={running.has(item.id)} />
     case 'tool-result':
       return null
     case 'result':
@@ -149,14 +157,20 @@ function Item({ item, results }: { item: TranscriptItem; results: Map<string, To
   }
 }
 
-function ToolCall({ name, input, result }: { name: string; input: unknown; result?: ToolResult }) {
+function ToolCall({ name, input, result, running }: { name: string; input: unknown; result?: ToolResult; running: boolean }) {
   const summary = toolSummary(input)
+  // Rows mount as the call starts, so the mount time is when it started running.
+  const [startedAt] = useState(() => Date.now())
+  const now = useNow(running)
   return (
     <details className={result?.isError ? 'tool error' : 'tool'}>
       <summary>
+        <span className="tool-mark" aria-hidden>
+          ⏺
+        </span>
         <span className="tool-name">{name}</span>
         <span className="tool-summary">{summary}</span>
-        {!result && <span className="muted"> …</span>}
+        {running && <span className="tool-running">⎿ running… {formatDuration(now - startedAt)}</span>}
       </summary>
       <pre className="tool-io">{JSON.stringify(input, null, 2)}</pre>
       {result && (
@@ -166,12 +180,6 @@ function ToolCall({ name, input, result }: { name: string; input: unknown; resul
   )
 }
 
-function toolSummary(input: unknown): string {
-  if (!input || typeof input !== 'object') return ''
-  const fields = input as Record<string, unknown>
-  const value = fields.command ?? fields.file_path ?? fields.pattern ?? fields.url ?? fields.description ?? fields.skill
-  return typeof value === 'string' ? value.split('\n')[0]! : ''
-}
 
 function Composer({ jobId }: { jobId: string }) {
   const [text, setText] = useState('')

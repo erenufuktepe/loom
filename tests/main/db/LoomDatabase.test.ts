@@ -21,9 +21,9 @@ describe('LoomDatabase', () => {
     v1.close()
 
     const database = new LoomDatabase(file)
-    const job = database.db.prepare('SELECT title, jira_key FROM jobs').get()
-    expect({ ...job }).toEqual({ title: 'Old job', jira_key: null })
-    expect({ ...database.db.prepare('PRAGMA user_version').get() }).toEqual({ user_version: 3 })
+    const job = database.db.prepare('SELECT title, jira_key, turn_started_at, last_outcome FROM jobs').get()
+    expect({ ...job }).toEqual({ title: 'Old job', jira_key: null, turn_started_at: null, last_outcome: null })
+    expect({ ...database.db.prepare('PRAGMA user_version').get() }).toEqual({ user_version: 4 })
     database.close()
   })
 })

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import type { Job, JobKind, JobStatus, TranscriptEntry, TranscriptItem, Worktree } from '@shared/models'
+import type { Job, JobKind, JobStatus, TranscriptEntry, TranscriptItem, TurnOutcome, Worktree } from '@shared/models'
 import type { LoomDatabase } from '../db/LoomDatabase'
 
 interface JobRow {
@@ -13,17 +13,21 @@ interface JobRow {
   session_id: string | null
   status: JobStatus
   cost_usd: number
+  turn_started_at: number | null
+  last_outcome: TurnOutcome | null
   created_at: number
   updated_at: number
 }
 
-export type JobPatch = Partial<Pick<Job, 'title' | 'sessionId' | 'status' | 'costUsd'>>
+export type JobPatch = Partial<Pick<Job, 'title' | 'sessionId' | 'status' | 'costUsd' | 'turnStartedAt' | 'lastOutcome'>>
 
 const COLUMNS: Record<keyof JobPatch, string> = {
   title: 'title',
   sessionId: 'session_id',
   status: 'status',
   costUsd: 'cost_usd',
+  turnStartedAt: 'turn_started_at',
+  lastOutcome: 'last_outcome',
 }
 
 export class JobStore {
@@ -52,6 +56,8 @@ export class JobStore {
       sessionId: null,
       status: 'idle',
       costUsd: 0,
+      turnStartedAt: null,
+      lastOutcome: null,
       createdAt: at,
       updatedAt: at,
     }
@@ -101,10 +107,12 @@ export class JobStore {
     this.database.db.prepare('DELETE FROM jobs WHERE id = ?').run(id)
   }
 
-  /** Jobs that were mid-turn when the app last quit have no live process any more. */
+  /** Jobs that were mid-turn when the app last quit have no live process any more: their turn counts as stopped. */
   resetInterrupted(): void {
     this.database.db
-      .prepare(`UPDATE jobs SET status = 'idle' WHERE status IN ('queued', 'running', 'needs-approval')`)
+      .prepare(
+        `UPDATE jobs SET status = 'idle', last_outcome = 'stopped' WHERE status IN ('queued', 'running', 'needs-approval')`,
+      )
       .run()
   }
 
@@ -139,6 +147,8 @@ function toJob(row: JobRow): Job {
     sessionId: row.session_id,
     status: row.status,
     costUsd: row.cost_usd,
+    turnStartedAt: row.turn_started_at,
+    lastOutcome: row.last_outcome,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   }

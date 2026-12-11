@@ -8,6 +8,8 @@ const LABELS: Record<JobStatus, string> = {
   failed: 'Failed',
 }
 
-export function StatusDot({ status }: { status: JobStatus }) {
-  return <span className={`dot dot-${status}`} title={LABELS[status]} aria-label={LABELS[status]} />
+/** `title` is the job's wording from jobLabel; the status name is the fallback. */
+export function StatusDot({ status, title }: { status: JobStatus; title?: string }) {
+  const text = title || LABELS[status]
+  return <span className={`dot dot-${status}`} title={text} aria-label={text} />
 }

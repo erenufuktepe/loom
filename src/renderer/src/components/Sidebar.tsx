@@ -1,5 +1,6 @@
 import { useMemo } from 'react'
 import type { Job, Project } from '@shared/models'
+import { jobLabel } from '../state/jobLabel'
 import { useLoom } from '../state/store'
 import { ConfirmButton } from './ConfirmButton'
 import { GitHubPanel } from './GitHubPanel'
@@ -45,6 +46,7 @@ function ProjectGroup({ project, jobs }: { project: Project; jobs: Job[] }) {
   const showNewJob = useLoom((s) => s.showNewJob)
   const removeProject = useLoom((s) => s.removeProject)
   const removeJob = useLoom((s) => s.removeJob)
+  const activities = useLoom((s) => s.activities)
 
   return (
     <section className="project">
@@ -56,15 +58,19 @@ function ProjectGroup({ project, jobs }: { project: Project; jobs: Job[] }) {
         </button>
       </div>
       <ul className="job-list">
-        {jobs.map((job) => (
-          <li key={job.id} className={job.id === activeJobId ? 'job active' : 'job'}>
-            <button className="job-open" onClick={() => void openJob(job.id)}>
-              <StatusDot status={job.status} />
-              <span className="job-title">{job.title}</span>
-            </button>
-            <ConfirmButton label="×" confirmLabel="Delete?" title="Delete job" onConfirm={() => removeJob(job.id)} />
-          </li>
-        ))}
+        {jobs.map((job) => {
+          const label = jobLabel(job, activities[job.id])
+          return (
+            <li key={job.id} className={job.id === activeJobId ? 'job active' : 'job'}>
+              <button className="job-open" onClick={() => void openJob(job.id)}>
+                <StatusDot status={job.status} title={label.line} />
+                <span className="job-title">{job.title}</span>
+                {label.short && <span className={`job-label ${label.short.replace(' ', '-')}`}>{label.short}</span>}
+              </button>
+              <ConfirmButton label="×" confirmLabel="Delete?" title="Delete job" onConfirm={() => removeJob(job.id)} />
+            </li>
+          )
+        })}
       </ul>
     </section>
   )

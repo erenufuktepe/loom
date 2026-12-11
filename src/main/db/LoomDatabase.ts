@@ -37,6 +37,10 @@ const MIGRATIONS: readonly string[] = [
   `
   ALTER TABLE jobs ADD COLUMN worktree TEXT;
   `,
+  `
+  ALTER TABLE jobs ADD COLUMN turn_started_at INTEGER;
+  ALTER TABLE jobs ADD COLUMN last_outcome TEXT;
+  `,
 ]
 
 export class LoomDatabase {

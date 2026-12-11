@@ -1,8 +1,18 @@
-import type { ApprovalMode, Job, JobStatus, LoomEvent, NewJobInput, TranscriptItem, Worktree } from '@shared/models'
+import type {
+  ApprovalMode,
+  Job,
+  JobActivity,
+  JobStatus,
+  LoomEvent,
+  NewJobInput,
+  TranscriptItem,
+  TurnOutcome,
+  Worktree,
+} from '@shared/models'
 import type { Session, SessionEvent, SessionFactory } from '../agent/AgentSession'
 import type { PermissionBroker } from '../agent/PermissionBroker'
 import type { ProjectStore } from '../projects/ProjectStore'
-import type { JobStore } from './JobStore'
+import type { JobPatch, JobStore } from './JobStore'
 
 export interface Timers {
   set(callback: () => void, ms: number): unknown
@@ -22,6 +32,7 @@ export interface JobManagerDeps {
   maxConcurrent?: number
   idleCloseMs?: number
   timers?: Timers
+  now?: () => number
 }
 
 const realTimers: Timers = {
@@ -40,15 +51,18 @@ export class JobManager {
   private readonly idleTimers = new Map<string, unknown>()
   private readonly active = new Set<string>()
   private readonly stopping = new Set<string>()
+  private readonly activities = new Map<string, JobActivity>()
   private waiting: { jobId: string; text: string }[] = []
   private readonly maxConcurrent: number
   private readonly idleCloseMs: number
   private readonly timers: Timers
+  private readonly now: () => number
 
   constructor(private readonly deps: JobManagerDeps) {
     this.maxConcurrent = deps.maxConcurrent ?? 3
     this.idleCloseMs = deps.idleCloseMs ?? 10 * 60_000
     this.timers = deps.timers ?? realTimers
+    this.now = deps.now ?? Date.now
   }
 
   /** Checks the input before anything is created, so a worktree is only made for a job that will exist. */
@@ -85,7 +99,8 @@ export class JobManager {
       this.sessions.get(jobId)?.send(text)
     } else if (this.active.size >= this.maxConcurrent) {
       this.waiting.push({ jobId, text })
-      this.setStatus(jobId, 'queued')
+      // The wait counts as part of the turn; startTurn restarts the clock when it runs.
+      this.updateJob(jobId, { status: 'queued', turnStartedAt: this.now(), lastOutcome: null })
     } else {
       this.startTurn(jobId, text)
     }
@@ -95,7 +110,7 @@ export class JobManager {
     const wasQueued = this.waiting.some((entry) => entry.jobId === jobId)
     this.waiting = this.waiting.filter((entry) => entry.jobId !== jobId)
     if (!this.active.has(jobId)) {
-      if (wasQueued) this.setStatus(jobId, 'idle')
+      if (wasQueued) this.updateJob(jobId, { status: 'idle', lastOutcome: 'stopped' })
       return
     }
     this.stopping.add(jobId)
@@ -104,7 +119,7 @@ export class JobManager {
       await this.sessions.get(jobId)?.interrupt()
     } catch {
       this.closeSession(jobId)
-      this.finishTurn(jobId, 'idle')
+      this.finishTurn(jobId, 'stopped')
     }
   }
 
@@ -114,6 +129,7 @@ export class JobManager {
     this.closeSession(jobId)
     this.active.delete(jobId)
     this.stopping.delete(jobId)
+    this.activities.delete(jobId)
     this.deps.jobs.remove(jobId)
     this.deps.emit({ type: 'job-removed', jobId })
     this.drain()
@@ -151,7 +167,7 @@ export class JobManager {
     this.active.add(jobId)
     this.clearIdleTimer(jobId)
     const session = this.sessions.get(jobId) ?? this.openSession(jobId)
-    this.setStatus(jobId, 'running')
+    this.updateJob(jobId, { status: 'running', turnStartedAt: this.now(), lastOutcome: null })
     session.send(text)
   }
 
@@ -188,13 +204,15 @@ export class JobManager {
       case 'delta':
         this.deps.emit({ type: 'delta', jobId, text: event.text })
         return
+      case 'activity':
+        this.setActivity(jobId, { phase: event.phase, tool: event.tool })
+        return
       case 'item':
         this.addItem(jobId, event.item)
         return
       case 'turn-end': {
         this.addCost(jobId, session, event.totalCostUsd)
-        const stopped = this.stopping.has(jobId)
-        this.finishTurn(jobId, event.isError && !stopped ? 'failed' : 'idle')
+        this.finishTurn(jobId, this.stopping.has(jobId) ? 'stopped' : event.isError ? 'failed' : 'done')
         return
       }
       case 'error':
@@ -204,15 +222,16 @@ export class JobManager {
         this.sessions.delete(jobId)
         this.reportedCost.delete(session)
         this.deps.broker.forgetJob(jobId)
-        if (this.active.has(jobId)) this.finishTurn(jobId, this.stopping.has(jobId) ? 'idle' : 'failed')
+        if (this.active.has(jobId)) this.finishTurn(jobId, this.stopping.has(jobId) ? 'stopped' : 'failed')
         return
     }
   }
 
-  private finishTurn(jobId: string, status: JobStatus): void {
+  private finishTurn(jobId: string, outcome: TurnOutcome): void {
     this.active.delete(jobId)
     this.stopping.delete(jobId)
-    const job = this.setStatus(jobId, status)
+    if (this.activities.delete(jobId)) this.deps.emit({ type: 'activity', jobId, activity: null })
+    const job = this.updateJob(jobId, { status: outcome === 'failed' ? 'failed' : 'idle', lastOutcome: outcome })
     if (this.sessions.has(jobId)) this.scheduleIdleClose(jobId)
     if (job) this.deps.onTurnEnd?.(job)
     this.drain()
@@ -247,10 +266,27 @@ export class JobManager {
   }
 
   private setStatus(jobId: string, status: JobStatus): Job | null {
+    return this.updateJob(jobId, { status })
+  }
+
+  private updateJob(jobId: string, patch: JobPatch): Job | null {
     if (!this.deps.jobs.get(jobId)) return null
-    const job = this.deps.jobs.update(jobId, { status })
+    const job = this.deps.jobs.update(jobId, patch)
     this.deps.emit({ type: 'job', job })
     return job
+  }
+
+  /** Sends the activity on only when it changes, so a stream of text deltas is one event. */
+  private setActivity(jobId: string, next: Omit<JobActivity, 'since'>): void {
+    const current = this.activities.get(jobId)
+    const same =
+      current?.phase === next.phase &&
+      current.tool?.name === next.tool?.name &&
+      current.tool?.summary === next.tool?.summary
+    if (same || !this.active.has(jobId)) return
+    const activity: JobActivity = next.tool ? { ...next, since: this.now() } : { phase: next.phase, since: this.now() }
+    this.activities.set(jobId, activity)
+    this.deps.emit({ type: 'activity', jobId, activity })
   }
 
   private scheduleIdleClose(jobId: string): void {

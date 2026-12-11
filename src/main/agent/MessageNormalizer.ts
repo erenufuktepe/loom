@@ -1,11 +1,14 @@
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
-import type { TranscriptItem } from '@shared/models'
+import type { ActivityPhase, TranscriptItem } from '@shared/models'
+import { toolSummary } from '@shared/toolSummary'
 
 export type NormalizedMessage =
   | { type: 'session'; sessionId: string }
   | { type: 'delta'; text: string }
   | { type: 'item'; item: TranscriptItem }
   | { type: 'turn-end'; totalCostUsd: number; isError: boolean }
+  /** What the job is doing now; the manager stamps the time. */
+  | { type: 'activity'; phase: ActivityPhase; tool?: { name: string; summary: string } }
 
 /**
  * Turns the SDK's message stream into the few shapes the UI renders.
@@ -31,7 +34,10 @@ export class MessageNormalizer {
 
   private fromStreamEvent(event: Extract<SDKMessage, { type: 'stream_event' }>['event']): NormalizedMessage[] {
     if (event.type === 'content_block_delta' && event.delta.type === 'text_delta') {
-      return [{ type: 'delta', text: event.delta.text }]
+      return [{ type: 'activity', phase: 'writing' }, { type: 'delta', text: event.delta.text }]
+    }
+    if (event.type === 'content_block_start' && THINKING_BLOCKS.has(event.content_block.type)) {
+      return [{ type: 'activity', phase: 'thinking' }]
     }
     return []
   }
@@ -43,6 +49,7 @@ export class MessageNormalizer {
         out.push({ type: 'item', item: { kind: 'assistant', text: block.text } })
       } else if (block.type === 'tool_use') {
         out.push({ type: 'item', item: { kind: 'tool-use', id: block.id, name: block.name, input: block.input } })
+        out.push({ type: 'activity', phase: 'tool', tool: { name: block.name, summary: toolSummary(block.input) } })
       }
     }
     return out
@@ -63,6 +70,8 @@ export class MessageNormalizer {
         },
       })
     }
+    // Claude reads the results next.
+    if (out.length > 0) out.push({ type: 'activity', phase: 'thinking' })
     return out
   }
 
@@ -80,6 +89,8 @@ export class MessageNormalizer {
     return out
   }
 }
+
+const THINKING_BLOCKS = new Set(['thinking', 'redacted_thinking'])
 
 function toolResultText(content: unknown): string {
   if (typeof content === 'string') return content

@@ -28,7 +28,8 @@ export class GitHubService {
     try {
       const [mine, requested, reviewed] = await Promise.all([
         this.search(['--author=@me']),
-        this.search(['--review-requested=@me']),
+        // Not --review-requested: that also matches requests to teams you're on.
+        this.search([], ['user-review-requested:@me']),
         this.search(['--reviewed-by=@me'], ['-author:@me']),
       ])
       return { state: 'ok', mine, reviewing: mergeReviews(requested, reviewed) }
