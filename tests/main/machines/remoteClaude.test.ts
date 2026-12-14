@@ -55,6 +55,10 @@ function fakeMachine(exec: Exec) {
 
 const notFound = () => Promise.reject(new CommandError('bash: claude: command not found', 127))
 
+/** The path whose version a call asks for, through a login shell like the launcher's; null for other calls. */
+const versionOf = (command: string, args: string[]) =>
+  command === 'bash' && args[0] === '-lc' && args[1] === '"$0" --version' ? args[2]! : null
+
 describe('remoteEnv', () => {
   it('keeps only the variables the SDK sets for Claude Code', () => {
     const sdkSet = {
@@ -107,8 +111,8 @@ describe('versions', () => {
 describe('checkRemoteClaude', () => {
   it('uses the claude a login shell finds', async () => {
     const { machine, exec } = fakeMachine((command, args) => {
-      if (command === 'bash') return Promise.resolve('/usr/local/bin/claude\n')
-      if (command === '/usr/local/bin/claude' && args[0] === '--version') return Promise.resolve('2.1.340 (Claude Code)\n')
+      if (versionOf(command, args) === '/usr/local/bin/claude') return Promise.resolve('2.1.340 (Claude Code)\n')
+      if (command === 'bash' && args[1] === 'command -v claude') return Promise.resolve('/usr/local/bin/claude\n')
       return notFound()
     })
     await expect(checkRemoteClaude(machine, 'alice/dev')).resolves.toEqual({
@@ -118,9 +122,18 @@ describe('checkRemoteClaude', () => {
     expect(exec).toHaveBeenCalledWith('bash', ['-lc', 'command -v claude'])
   })
 
+  it('asks each candidate its version through a login shell, as the launcher runs it', async () => {
+    const { machine, exec } = fakeMachine((command, args) =>
+      versionOf(command, args) === '/home/alice/.claude/local/claude' ? Promise.resolve('2.1.400') : notFound(),
+    )
+    await checkRemoteClaude(machine, 'alice/dev')
+    expect(exec).toHaveBeenCalledWith('bash', ['-lc', '"$0" --version', '/home/alice/.claude/local/claude'])
+    expect(exec.mock.calls.every(([command]) => command === 'bash')).toBe(true)
+  })
+
   it("falls back to the local installer's path under the workspace home", async () => {
-    const { machine } = fakeMachine((command) =>
-      command === '/home/alice/.claude/local/claude' ? Promise.resolve('2.1.400 (Claude Code)') : notFound(),
+    const { machine } = fakeMachine((command, args) =>
+      versionOf(command, args) === '/home/alice/.claude/local/claude' ? Promise.resolve('2.1.400 (Claude Code)') : notFound(),
     )
     await expect(checkRemoteClaude(machine, 'alice/dev')).resolves.toEqual({
       path: '/home/alice/.claude/local/claude',
@@ -129,8 +142,8 @@ describe('checkRemoteClaude', () => {
   })
 
   it('then to ~/.local/bin/claude', async () => {
-    const { machine } = fakeMachine((command) =>
-      command === '/home/alice/.local/bin/claude' ? Promise.resolve('2.1.326') : notFound(),
+    const { machine } = fakeMachine((command, args) =>
+      versionOf(command, args) === '/home/alice/.local/bin/claude' ? Promise.resolve('2.1.326') : notFound(),
     )
     await expect(checkRemoteClaude(machine, 'alice/dev')).resolves.toEqual({
       path: '/home/alice/.local/bin/claude',
@@ -148,8 +161,8 @@ describe('checkRemoteClaude', () => {
   })
 
   it('refuses a version older than 2.1.326', async () => {
-    const { machine } = fakeMachine((command) =>
-      command === 'bash' ? Promise.resolve('/usr/bin/claude\n') : Promise.resolve('2.1.300 (Claude Code)'),
+    const { machine } = fakeMachine((command, args) =>
+      versionOf(command, args) ? Promise.resolve('2.1.300 (Claude Code)') : Promise.resolve('/usr/bin/claude\n'),
     )
     await expect(checkRemoteClaude(machine, 'alice/dev')).rejects.toThrow(
       'Claude Code 2.1.300 in alice/dev is too old for Loom; update it there to 2.1.326 or newer.',

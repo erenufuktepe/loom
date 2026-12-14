@@ -56,9 +56,10 @@ function ranAndFailed(error: unknown): boolean {
   return error instanceof CommandError && error.exitCode !== null
 }
 
+/** Asked through a login shell, as the launcher runs it: a wrapper script may need `node` from the login PATH. */
 async function versionAt(machine: Machine, path: string): Promise<string | null> {
   try {
-    return parseClaudeVersion(await machine.exec(path, ['--version']))
+    return parseClaudeVersion(await machine.exec('bash', ['-lc', '"$0" --version', path]))
   } catch (error) {
     if (ranAndFailed(error)) return null
     throw error

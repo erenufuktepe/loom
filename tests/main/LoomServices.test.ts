@@ -75,7 +75,9 @@ class StandInMachine extends LocalMachine {
       this.claudeChecks.push(command)
       return Promise.resolve('/opt/claude/bin/claude\n')
     }
-    if (command === '/opt/claude/bin/claude') return Promise.resolve('2.1.340 (Claude Code)\n')
+    if (command === 'bash' && args[1] === '"$0" --version' && args[2] === '/opt/claude/bin/claude') {
+      return Promise.resolve('2.1.340 (Claude Code)\n')
+    }
     if (command === 'bash' && args[0] === '-c' && args[1]?.includes('.loom/run')) return Promise.resolve('')
     return super.exec(command, args, cwd)
   }
