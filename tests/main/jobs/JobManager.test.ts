@@ -496,16 +496,29 @@ describe('JobManager', () => {
       expect(suggestionEvents().at(-1)).toEqual({ type: 'suggestion', jobId: job.id, text: null })
     })
 
-    it('clears it when a queued turn starts', () => {
+    it('clears one that arrived while the job waited in the queue when its turn starts', () => {
       const job = chat('a')
-      chat('b')
       sessions.all[0]!.finishTurn()
-      sessions.all[0]!.emit({ type: 'suggestion', text: 'next' })
+      chat('b')
       chat('c')
       manager.send(job.id, 'queued')
-      expect(suggestionEvents().filter((event) => event.text === null)).toHaveLength(1)
+      sessions.all[0]!.emit({ type: 'suggestion', text: 'late' })
+      expect(suggestionEvents()).toEqual([{ type: 'suggestion', jobId: job.id, text: 'late' }])
       sessions.all[1]!.finishTurn()
-      expect(suggestionEvents()).toHaveLength(2)
+      expect(status(job.id)).toBe('running')
+      expect(suggestionEvents().at(-1)).toEqual({ type: 'suggestion', jobId: job.id, text: null })
+    })
+
+    it('ignores a suggestion that arrives during a turn', () => {
+      const job = chat('a')
+      sessions.last().finishTurn()
+      sessions.last().emit({ type: 'suggestion', text: 'old' })
+      manager.send(job.id, 'new message')
+      sessions.last().emit({ type: 'suggestion', text: 'old' })
+      expect(suggestionEvents()).toEqual([
+        { type: 'suggestion', jobId: job.id, text: 'old' },
+        { type: 'suggestion', jobId: job.id, text: null },
+      ])
     })
 
     it('emits nothing to clear when there was no suggestion', () => {
