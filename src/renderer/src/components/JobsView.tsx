@@ -1,18 +1,22 @@
-import { useMemo, useState } from 'react'
-import type { Job, Project, ProjectRoot } from '@shared/models'
+import { useMemo, useState, type ReactNode } from 'react'
+import type { Host, Job, Project, ProjectRoot } from '@shared/models'
+import { connectionText, errorText } from '../state/hosts'
 import { jobLabel } from '../state/jobLabel'
 import { useLoom } from '../state/store'
 import { ConfirmButton } from './ConfirmButton'
-import { ChevronIcon, FolderOpenIcon, LinkFolderIcon, PlusIcon, RefreshIcon, SourceControlIcon } from './Icons'
-import { StatusDot } from './StatusDot'
+import { ChevronIcon, FolderOpenIcon, LinkFolderIcon, PlayIcon, PlusIcon, RefreshIcon, SourceControlIcon } from './Icons'
+import { HostDot, StatusDot } from './StatusDot'
 
-/** Linked folders with their repos, then projects added on their own; each project lists its jobs. */
+/**
+ * This computer's linked folders and projects first, as they always were; then one section per Coder workspace
+ * holding its own linked folders and projects the same way. Each project lists its jobs.
+ */
 export function JobsView() {
   const projects = useLoom((s) => s.projects)
   const roots = useLoom((s) => s.roots)
+  const hosts = useLoom((s) => s.hosts)
   const jobs = useLoom((s) => s.jobs)
-  const addProject = useLoom((s) => s.addProject)
-  const linkRoot = useLoom((s) => s.linkRoot)
+  const showLocationPicker = useLoom((s) => s.showLocationPicker)
 
   const jobsByProject = useMemo(() => {
     const grouped = new Map<string, Job[]>()
@@ -22,21 +26,42 @@ export function JobsView() {
     return grouped
   }, [jobs])
 
-  if (projects.length === 0 && roots.length === 0) {
+  if (projects.length === 0 && roots.length === 0 && hosts.length === 0) {
     return (
       <div className="side-empty">
         <p>No projects yet. Link the folder that holds your repos, or add a single project folder.</p>
-        <button className="primary" onClick={() => void linkRoot()}>
+        <button className="primary" onClick={() => showLocationPicker('root')}>
           Link a folder of repos
         </button>
-        <button onClick={() => void addProject()}>Add project</button>
+        <button onClick={() => showLocationPicker('project')}>Add project</button>
       </div>
     )
   }
+  const on = (hostId: string | null) => ({
+    roots: roots.filter((root) => root.hostId === hostId),
+    projects: projects.filter((project) => project.hostId === hostId),
+  })
+  return (
+    <div className="side-scroll">
+      <MachineGroup {...on(null)} jobsByProject={jobsByProject} />
+      {hosts.map((host) => {
+        const group = on(host.id)
+        return (
+          <HostSection key={host.id} host={host} empty={group.roots.length === 0 && group.projects.length === 0}>
+            <MachineGroup {...group} jobsByProject={jobsByProject} />
+          </HostSection>
+        )
+      })}
+    </div>
+  )
+}
+
+/** One machine's linked folders with their repos, then its projects added on their own. */
+function MachineGroup({ roots, projects, jobsByProject }: { roots: ProjectRoot[]; projects: Project[]; jobsByProject: Map<string, Job[]> }) {
   const rootIds = new Set(roots.map((root) => root.id))
   const standalone = projects.filter((project) => !project.rootId || !rootIds.has(project.rootId))
   return (
-    <div className="side-scroll">
+    <>
       {roots.map((root) => (
         <RootSection
           key={root.id}
@@ -49,7 +74,58 @@ export function JobsView() {
       {standalone.map((project) => (
         <ProjectGroup key={project.id} project={project} jobs={jobsByProject.get(project.id) ?? []} />
       ))}
-    </div>
+    </>
+  )
+}
+
+/** A Coder workspace: its label, connection dot and state; removing it from Loom is refused while it has projects. */
+function HostSection({ host, empty, children }: { host: Host; empty: boolean; children: ReactNode }) {
+  const [open, setOpen] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+  const state = useLoom((s) => s.hostStates[host.id])
+  const startHost = useLoom((s) => s.startHost)
+  const removeHost = useLoom((s) => s.removeHost)
+  const connection = state?.connection ?? 'idle'
+  const text = connectionText(connection)
+  const report = (reason: unknown) => setError(errorText(reason))
+
+  return (
+    <section className="host-section">
+      <div className="host-head" title={state?.message ?? host.workspace}>
+        <button className="pane-toggle" onClick={() => setOpen(!open)} aria-expanded={open}>
+          <ChevronIcon open={open} />
+          <HostDot connection={connection} />
+          <span className="host-label">{host.label}</span>
+          {text && <span className="host-state">{text}</span>}
+        </button>
+        <span className="pane-actions">
+          {connection === 'stopped' && (
+            <button
+              className="icon-button"
+              title={`Start ${host.workspace}`}
+              onClick={() => {
+                setError(null)
+                startHost(host.id).catch(report)
+              }}
+            >
+              <PlayIcon />
+            </button>
+          )}
+          <ConfirmButton
+            label="×"
+            confirmLabel="Remove?"
+            title={`Remove ${host.workspace} from Loom (remove its projects and linked folders first)`}
+            className="icon-button"
+            onConfirm={() => {
+              setError(null)
+              return removeHost(host.id).catch(report)
+            }}
+          />
+        </span>
+      </div>
+      {error && <p className="side-note error-text">{error}</p>}
+      {open && (empty ? <p className="side-note">No projects on this workspace yet.</p> : children)}
+    </section>
   )
 }
 
@@ -169,8 +245,7 @@ function ProjectGroup({ project, jobs, nested = false }: { project: Project; job
 }
 
 export function JobsActions() {
-  const addProject = useLoom((s) => s.addProject)
-  const linkRoot = useLoom((s) => s.linkRoot)
+  const showLocationPicker = useLoom((s) => s.showLocationPicker)
   const showNewJob = useLoom((s) => s.showNewJob)
   const hasProjects = useLoom((s) => s.projects.length > 0)
   return (
@@ -180,10 +255,10 @@ export function JobsActions() {
           <PlusIcon />
         </button>
       )}
-      <button className="icon-button" onClick={() => void linkRoot()} title="Link a folder of repos (each git repo in it becomes a project)">
+      <button className="icon-button" onClick={() => showLocationPicker('root')} title="Link a folder of repos (each git repo in it becomes a project)">
         <LinkFolderIcon />
       </button>
-      <button className="icon-button" onClick={() => void addProject()} title="Add a project folder">
+      <button className="icon-button" onClick={() => showLocationPicker('project')} title="Add a project folder">
         <FolderOpenIcon />
       </button>
     </>

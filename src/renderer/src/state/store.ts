@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import type {
   ApprovalMode,
   CoderStatus,
+  CoderWorkspace,
   CompareScope,
   FileChange,
   FileContent,
@@ -19,11 +20,12 @@ import type {
   Project,
   ProjectLists,
   ProjectRoot,
+  RemoteFolder,
   RepoInfo,
   SkillInfo,
   TranscriptEntry,
 } from '@shared/models'
-import { costVisibleFor, type AuthView } from './hosts'
+import { costVisibleFor, errorText, type AuthView } from './hosts'
 import { compareKey, isDirty, toCompareFile, type ChangeRef, type CompareFile } from './compare'
 import { closeTabs, closesWithProject, openTab, pinTab, sameScope, tabKey, tabScope, type EditorTab } from './editors'
 
@@ -62,6 +64,12 @@ export type OpenFile =
 export type SideView = 'jobs' | 'explorer' | 'scm'
 export type DiffLayout = 'split' | 'inline'
 
+type CoderWorkspacesView =
+  | { status: 'idle' }
+  | { status: 'loading'; workspaces?: CoderWorkspace[] }
+  | { status: 'ready'; workspaces: CoderWorkspace[] }
+  | { status: 'error'; message: string }
+
 type SkillsView = { status: 'loading' } | { status: 'ready'; skills: SkillInfo[] } | { status: 'error'; message: string }
 
 export interface LoomState {
@@ -73,6 +81,8 @@ export interface LoomState {
   hosts: Host[]
   hostStates: Record<string, HostState>
   coder: CoderStatus | null
+  /** The Coder workspaces offered by the location picker; loaded when it opens. */
+  coderWorkspaces: CoderWorkspacesView
   projects: Project[]
   /** Linked folders: every git repo directly inside is a project. */
   roots: ProjectRoot[]
@@ -118,12 +128,19 @@ export interface LoomState {
   checkHostAuth(hostId: string): Promise<void>
   startHost(hostId: string): Promise<void>
   removeHost(hostId: string): Promise<void>
+  /** Adds a Coder workspace to Loom (or returns the one already there). */
+  addHost(workspace: string, agent: string | null): Promise<Host>
+  /** Opens the tab that asks where to add a project or link a folder: this computer or a Coder workspace. */
+  showLocationPicker(mode: 'project' | 'root'): void
+  /** Re-reads the Coder CLI's login state and, when logged in, its workspaces. */
+  loadCoderWorkspaces(): Promise<void>
   bypassAuth(): void
   setApprovalMode(mode: ApprovalMode): Promise<void>
-  addProject(): Promise<void>
+  /** Adds a folder on a workspace, or with no target one picked on this computer; false when nothing was added. */
+  addProject(target?: RemoteFolder): Promise<boolean>
   removeProject(projectId: string): Promise<void>
-  /** Picks a folder and makes each git repo in it a project, now and as repos are added. */
-  linkRoot(): Promise<void>
+  /** Makes each git repo in a folder a project, now and as repos are added; false when nothing was linked. */
+  linkRoot(target?: RemoteFolder): Promise<boolean>
   unlinkRoot(rootId: string): Promise<void>
   rescanProjects(): Promise<void>
   showHiddenProjects(rootId: string): Promise<void>
@@ -199,6 +216,7 @@ export const useLoom = create<LoomState>()((set, get) => ({
   hosts: [],
   hostStates: {},
   coder: null,
+  coderWorkspaces: { status: 'idle' },
   projects: [],
   roots: [],
   jobs: {},
@@ -291,6 +309,35 @@ export const useLoom = create<LoomState>()((set, get) => ({
     })
   },
 
+  async addHost(workspace, agent) {
+    const host = await api().hosts.add({ workspace, agent })
+    set((state) => {
+      if (state.hosts.some((known) => known.id === host.id)) return {}
+      return { hosts: [...state.hosts, host].sort((a, b) => a.label.localeCompare(b.label)) }
+    })
+    return host
+  },
+
+  showLocationPicker(mode) {
+    showTab(set, get, { kind: 'location-picker', mode })
+    if (get().coderWorkspaces.status !== 'loading') void get().loadCoderWorkspaces()
+  },
+
+  async loadCoderWorkspaces() {
+    // The list on screen stays while it refreshes.
+    set((state) => ({
+      coderWorkspaces: { status: 'loading', workspaces: state.coderWorkspaces.status === 'ready' ? state.coderWorkspaces.workspaces : undefined },
+    }))
+    try {
+      const coder = await api().coder.status()
+      set({ coder })
+      const workspaces = coder.state === 'ready' ? await api().coder.workspaces() : []
+      set({ coderWorkspaces: { status: 'ready', workspaces } })
+    } catch (error) {
+      set({ coderWorkspaces: { status: 'error', message: errorText(error) } })
+    }
+  },
+
   bypassAuth() {
     set({ authBypassed: true })
   },
@@ -306,9 +353,10 @@ export const useLoom = create<LoomState>()((set, get) => ({
     }
   },
 
-  async addProject() {
-    const project = await api().projects.add()
+  async addProject(target) {
+    const project = await api().projects.add(target)
     if (project) putProjectLists(set, await api().projects.list())
+    return project !== null
   },
 
   async removeProject(projectId) {
@@ -316,9 +364,9 @@ export const useLoom = create<LoomState>()((set, get) => ({
     putProjectLists(set, await api().projects.list())
   },
 
-  async linkRoot() {
+  async linkRoot(target) {
     // The main process sends the new lists as a `projects` event.
-    await api().projects.linkRoot()
+    return (await api().projects.linkRoot(target)) !== null
   },
 
   async unlinkRoot(rootId) {
@@ -408,6 +456,7 @@ export const useLoom = create<LoomState>()((set, get) => ({
   openProject(projectId) {
     set({ activeProjectId: projectId, activeJobId: null, sideView: 'scm', sideBarOpen: true })
     loadSideBar(get, true)
+    checkHostAuthOnce(get, { kind: 'project', id: projectId })
   },
 
   async loadFiles(scope) {
@@ -651,10 +700,18 @@ export const useLoom = create<LoomState>()((set, get) => ({
           return { permissions }
         })
         return
-      case 'host':
-        set((state) => ({ hostStates: { ...state.hostStates, [event.state.hostId]: event.state } }))
-        if (!get().hosts.some((host) => host.id === event.state.hostId)) void get().loadHosts()
+      case 'host': {
+        const { hostId, connection } = event.state
+        const before = get().hostStates[hostId]?.connection
+        set((state) => ({ hostStates: { ...state.hostStates, [hostId]: event.state } }))
+        if (!get().hosts.some((host) => host.id === hostId)) void get().loadHosts()
+        // A workspace just reached: learn its Claude login (for cost display) unless it's known or on its way.
+        const auth = get().auths[hostId]?.status
+        if (connection === 'connected' && before !== 'connected' && auth !== 'ok' && auth !== 'checking') {
+          void get().checkHostAuth(hostId)
+        }
         return
+      }
       case 'projects':
         putProjectLists(set, event.lists)
         return
@@ -770,6 +827,19 @@ function showTab(set: Setter, get: () => LoomState, tab: EditorTab): void {
     return { tabs, activeTab: tabKey(tab), openFiles, compares, ...contextOf(state, tab) }
   })
   loadSideBar(get, !sameScope(before, workScope(get())))
+  checkHostAuthOnce(get, tabScope(tab))
+}
+
+/** The Coder workspace a job's or project's folder lives on; null on this computer. */
+export function scopeHostId(state: Pick<LoomState, 'jobs' | 'projects'>, scope: CompareScope): string | null {
+  const projectId = scope.kind === 'project' ? scope.id : state.jobs[scope.id]?.projectId
+  return state.projects.find((project) => project.id === projectId)?.hostId ?? null
+}
+
+/** Checks the Claude login of the workspace a scope lives on, the first time one of its jobs or projects opens. */
+function checkHostAuthOnce(get: () => LoomState, scope: CompareScope | null): void {
+  const hostId = scope ? scopeHostId(get(), scope) : null
+  if (hostId && !get().auths[hostId]) void get().checkHostAuth(hostId)
 }
 
 /** The job or project a tab belongs to, unless the side bar already shows that folder. */

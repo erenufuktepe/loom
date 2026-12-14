@@ -1,12 +1,13 @@
 import type { MouseEvent } from 'react'
 import { isDirty } from '../state/compare'
-import { fileName, tabKey, type EditorTab } from '../state/editors'
+import { fileName, pickerTitle, tabKey, type EditorTab } from '../state/editors'
 import { useLoom } from '../state/store'
 import { DiffPane } from './DiffPane'
 import { FilePane } from './FilePane'
 import { FileIcon } from './FileIcon'
 import { CloseIcon } from './Icons'
 import { JobView } from './JobView'
+import { LocationPicker } from './LocationPicker'
 import { NewJob } from './NewJob'
 import { StatusDot } from './StatusDot'
 
@@ -83,6 +84,12 @@ function TabLabel({ tab }: { tab: EditorTab }) {
           <span className="tab-name">New job</span>
         </span>
       )
+    case 'location-picker':
+      return (
+        <span className="tab-label">
+          <span className="tab-name">{pickerTitle(tab.mode)}</span>
+        </span>
+      )
     case 'file':
     case 'diff': {
       const { name } = fileName(tab.path)
@@ -117,6 +124,8 @@ function TabContent({ tab }: { tab: EditorTab }) {
       ) : (
         <div className="empty">Add a project first.</div>
       )
+    case 'location-picker':
+      return <LocationPicker mode={tab.mode} />
     case 'file':
       return <FilePane tabId={tabKey(tab)} scope={tab.scope} path={tab.path} />
     case 'diff':
@@ -126,7 +135,7 @@ function TabContent({ tab }: { tab: EditorTab }) {
 
 function Welcome() {
   const hasProjects = useLoom((s) => s.projects.length > 0)
-  const addProject = useLoom((s) => s.addProject)
+  const showLocationPicker = useLoom((s) => s.showLocationPicker)
   const showNewJob = useLoom((s) => s.showNewJob)
   return (
     <div className="welcome">
@@ -137,7 +146,7 @@ function Welcome() {
             New job…
           </button>
         ) : null}
-        <button className="link" onClick={() => void addProject()}>
+        <button className="link" onClick={() => showLocationPicker('project')}>
           Add project folder…
         </button>
       </div>

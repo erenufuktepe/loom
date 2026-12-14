@@ -9,6 +9,7 @@ import { BranchIcon, FolderOpenIcon } from './Icons'
 import { PermissionCard } from './PermissionCard'
 import { StatusDot } from './StatusDot'
 import { StatusLine } from './StatusLine'
+import { StoppedBanner } from './StoppedBanner'
 
 type ToolResult = Extract<TranscriptItem, { kind: 'tool-result' }>
 
@@ -65,6 +66,8 @@ export function JobView({ jobId }: { jobId: string }) {
           <FolderOpenIcon />
         </button>
       </header>
+      {/* The next message reconnects by itself once the workspace runs. */}
+      <StoppedBanner hostId={project?.hostId ?? null} />
       <div className="transcript" ref={scroller}>
         {entries ? <Transcript entries={entries} live={jobLabel(job, activity).live} /> : <p className="muted">Loading…</p>}
         {streaming && <div className="msg assistant streaming">{streaming}</div>}

@@ -1466,3 +1466,174 @@ button.status-item:hover:not(:disabled) {
 .card-link:hover {
   color: var(--text);
 }
+
+/* Coder workspaces: connection dots, sections in the Jobs view, the Start banner */
+.dot.host-connected {
+  background: var(--ok);
+}
+.dot.host-connecting,
+.dot.host-starting {
+  background: var(--running);
+  animation: pulse 1.4s ease-in-out infinite;
+}
+.dot.host-unreachable {
+  background: var(--failed);
+}
+.dot.host-idle {
+  background: transparent;
+  border: 1.5px solid var(--faint);
+}
+.statusbar .dot {
+  width: 7px;
+  height: 7px;
+}
+.host-section {
+  border-top: 1px solid var(--line);
+  margin-top: 6px;
+}
+.host-head {
+  height: 26px;
+  display: flex;
+  align-items: center;
+  padding-right: 8px;
+}
+.host-head .pane-toggle {
+  height: 26px;
+  gap: 6px;
+}
+.host-head:hover .pane-actions {
+  opacity: 1;
+}
+.host-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+  color: var(--text-strong);
+}
+.host-state {
+  flex: none;
+  color: var(--muted);
+  font-size: 11px;
+}
+.host-section .pane-section {
+  border-top: none;
+}
+.stopped-banner {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 8px 6px;
+  padding: 6px 8px;
+  border: 1px solid var(--input-line);
+  border-left: 3px solid var(--approval);
+  border-radius: var(--radius);
+  background: var(--panel-2);
+  color: var(--text-strong);
+}
+.stopped-text {
+  flex: 1;
+  min-width: 0;
+}
+.stopped-error {
+  color: var(--failed);
+}
+.job-view .stopped-banner {
+  margin: 8px 18px 0;
+}
+
+/* Location picker: this computer or a Coder workspace */
+.picker-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.picker-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 6px 0 0;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  color: var(--muted);
+}
+.picker-head button.link {
+  font-size: inherit;
+  text-transform: inherit;
+  letter-spacing: inherit;
+}
+.picker-list {
+  list-style: none;
+  margin: 0;
+  padding: 4px;
+  max-height: 360px;
+  overflow-y: auto;
+  border: 1px solid var(--input-line);
+  border-radius: var(--radius);
+}
+.picker-row-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.picker-row {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  background: none;
+  border: 1px solid transparent;
+  text-align: left;
+}
+.picker-group > .picker-row {
+  border-color: var(--input-line);
+}
+.picker-row:hover:not(:disabled) {
+  background: var(--hover);
+}
+.picker-row:disabled {
+  opacity: 1;
+  cursor: default;
+}
+.picker-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.picker-state {
+  color: var(--muted);
+  font-size: 12px;
+}
+.picker-agents {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px 6px 32px;
+}
+.folder-browser .stopped-banner {
+  margin: 0;
+}
+.folder-path {
+  padding: 0;
+}
+.folder-path button.link {
+  font-size: 12px;
+}
+.folder-path li.leaf button.link {
+  color: var(--text);
+}
+.folder-chosen {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--mono);
+  font-size: 12px;
+}

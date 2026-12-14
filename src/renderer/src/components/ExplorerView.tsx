@@ -4,9 +4,11 @@ import type { CompareScope, FileChange } from '@shared/models'
 import { compareKey, STATUS_LETTER } from '../state/compare'
 import { tabKey } from '../state/editors'
 import { buildTree, type TreeNode } from '../state/fileTree'
-import { useLoom, workScope } from '../state/store'
+import { needsStart } from '../state/hosts'
+import { scopeHostId, useLoom, workScope } from '../state/store'
 import { ChevronIcon } from './Icons'
 import { FileIcon } from './FileIcon'
+import { StoppedBanner } from './StoppedBanner'
 
 /** The folder of the chosen job or project as a tree; files with changes carry their colour and letter, like VS Code. */
 export function ExplorerView() {
@@ -19,6 +21,10 @@ function Explorer({ scope }: { scope: CompareScope }) {
   const key = compareKey(scope)
   const view = useLoom((s) => s.files[key])
   const changes = useLoom((s) => s.changes[key])
+  const hostId = useLoom((s) => scopeHostId(s, scope))
+  const stopped = useLoom((s) => needsStart(s.hostStates, hostId))
+  const loadFiles = useLoom((s) => s.loadFiles)
+  const loadChanges = useLoom((s) => s.loadChanges)
   const list = view?.status === 'error' ? undefined : view?.list
   const tree = useMemo(() => buildTree(list?.files ?? []), [list])
   const marks = useMemo(() => {
@@ -35,17 +41,30 @@ function Explorer({ scope }: { scope: CompareScope }) {
     return folders
   }, [marks])
 
-  if (view?.status === 'error') return <p className="side-note error-text">{view.message}</p>
-  if (!list) return <p className="side-note">Reading files…</p>
+  const banner = (
+    <StoppedBanner
+      hostId={hostId}
+      onStarted={() => {
+        void loadFiles(scope)
+        void loadChanges(scope)
+      }}
+    />
+  )
+  // On a stopped workspace the banner says why the files can't be read.
+  if (view?.status === 'error') return stopped ? banner : <p className="side-note error-text">{view.message}</p>
+  if (!list) return stopped ? banner : <p className="side-note">Reading files…</p>
   return (
-    <div className="side-scroll tree" role="tree">
-      {list.truncated && <p className="side-note">Showing the first {list.files.length} files.</p>}
-      <ul>
-        {tree.map((node) => (
-          <TreeRow key={node.path} scope={scope} node={node} depth={0} marks={marks} changedFolders={changedFolders} />
-        ))}
-      </ul>
-    </div>
+    <>
+      {banner}
+      <div className="side-scroll tree" role="tree">
+        {list.truncated && <p className="side-note">Showing the first {list.files.length} files.</p>}
+        <ul>
+          {tree.map((node) => (
+            <TreeRow key={node.path} scope={scope} node={node} depth={0} marks={marks} changedFolders={changedFolders} />
+          ))}
+        </ul>
+      </div>
+    </>
   )
 }
 

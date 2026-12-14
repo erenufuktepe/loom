@@ -8,6 +8,8 @@ import { compareKey } from './compare'
 export type EditorTab =
   | { kind: 'job'; jobId: string }
   | { kind: 'new-job' }
+  /** Where to add a project (`project`) or link a folder of repos (`root`): this computer or a Coder workspace. */
+  | { kind: 'location-picker'; mode: 'project' | 'root' }
   | { kind: 'file'; scope: CompareScope; path: string; preview: boolean }
   | { kind: 'diff'; scope: CompareScope; path: string; oldPath: string | null; preview: boolean }
 
@@ -17,11 +19,18 @@ export function tabKey(tab: EditorTab): string {
       return `job:${tab.jobId}`
     case 'new-job':
       return 'new-job'
+    case 'location-picker':
+      return `location-picker:${tab.mode}`
     case 'file':
       return `file:${compareKey(tab.scope)}:${tab.path}`
     case 'diff':
       return `diff:${compareKey(tab.scope)}:${tab.path}`
   }
+}
+
+/** The location picker's heading and tab name. */
+export function pickerTitle(mode: 'project' | 'root'): string {
+  return mode === 'project' ? 'Add a project' : 'Link a folder of repos'
 }
 
 export function isPreview(tab: EditorTab): boolean {

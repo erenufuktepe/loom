@@ -1,3 +1,4 @@
+import { existsSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import type { CoderStatus, CoderWorkspace } from '../../shared/models'
 import { CoderCli } from './CoderCli'
@@ -15,9 +16,9 @@ class FolderMachine extends LocalMachine {
   }
 }
 
-/** A Coder CLI that is logged in and has one running workspace, without running `coder`. */
+/** A Coder CLI that is logged in and has one workspace, without running `coder`; it is stopped while `stoppedFlag` exists. */
 class FakeCoderCli extends CoderCli {
-  constructor() {
+  constructor(private readonly stoppedFlag: string) {
     super(() => Promise.reject(new Error('The fake Coder has no CLI.')))
   }
 
@@ -26,19 +27,22 @@ class FakeCoderCli extends CoderCli {
   }
 
   override workspaces(): Promise<CoderWorkspace[]> {
-    return Promise.resolve([{ workspace: 'test/fake', status: 'running', agents: [] }])
+    const status = existsSync(this.stoppedFlag) ? 'stopped' : 'running'
+    return Promise.resolve([{ workspace: 'test/fake', status, agents: [] }])
   }
 
   override start(): Promise<void> {
+    rmSync(this.stoppedFlag, { force: true })
     return Promise.resolve()
   }
 }
 
 /**
  * Development only (`LOOM_FAKE_CODER_ROOT`): a made-up workspace `test/fake` whose files are the local folder
- * `root`, so the workspace UI can be driven without Coder.
+ * `root`, so the workspace UI can be driven without Coder. Creating `<root>/.loom/fake-stopped` makes it report
+ * stopped (seen on the next connection); Start deletes the file.
  */
 export function fakeCoder(root: string): { cli: CoderCli; connectTools: () => Promise<MachineTools> } {
   const tools = machineTools(new FolderMachine(root), join(root, '.loom', 'worktrees'))
-  return { cli: new FakeCoderCli(), connectTools: () => Promise.resolve(tools) }
+  return { cli: new FakeCoderCli(join(root, '.loom', 'fake-stopped')), connectTools: () => Promise.resolve(tools) }
 }

@@ -24,6 +24,12 @@ describe('tabKey', () => {
     const all = [file('a.ts'), diff('a.ts'), { ...file('a.ts'), scope: other }]
     expect(new Set(keys(all)).size).toBe(3)
   })
+
+  it('keys the location picker by what it adds, with no scope', () => {
+    expect(tabKey({ kind: 'location-picker', mode: 'root' })).toBe('location-picker:root')
+    expect(tabKey({ kind: 'location-picker', mode: 'project' })).toBe('location-picker:project')
+    expect(tabScope({ kind: 'location-picker', mode: 'root' })).toBeNull()
+  })
 })
 
 describe('openTab', () => {

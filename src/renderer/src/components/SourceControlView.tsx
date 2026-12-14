@@ -3,9 +3,11 @@ import { useShallow } from 'zustand/react/shallow'
 import type { CompareScope, FileChange } from '@shared/models'
 import { compareKey, STATUS_LETTER } from '../state/compare'
 import { fileName, tabKey } from '../state/editors'
-import { useLoom, workScope } from '../state/store'
+import { needsStart } from '../state/hosts'
+import { scopeHostId, useLoom, workScope } from '../state/store'
 import { BranchIcon, ChevronIcon } from './Icons'
 import { FileIcon } from './FileIcon'
+import { StoppedBanner } from './StoppedBanner'
 
 /** Changed files of the chosen job or project, like VS Code's Source Control view. A click opens the file's diff. */
 export function SourceControlView() {
@@ -24,45 +26,52 @@ function Changes({ scope }: { scope: CompareScope }) {
       return { name: job?.title ?? '', branch: job?.worktree?.branch ?? null, base: job?.worktree?.baseRef ?? '' }
     }),
   )
+  const hostId = useLoom((s) => scopeHostId(s, scope))
+  // On a stopped workspace the banner says why changes can't be read.
+  const stopped = useLoom((s) => needsStart(s.hostStates, hostId))
+  const loadChanges = useLoom((s) => s.loadChanges)
   const files = view?.status === 'error' ? undefined : view?.files
 
   return (
-    <div className="side-scroll">
-      <div className="scm-where" title={scope.kind === 'job' ? `Compared with ${where.base}` : 'Compared with the last commit'}>
-        {where.branch ? (
-          <>
-            <BranchIcon size={14} />
-            <span className="scm-branch">{where.branch}</span>
-          </>
-        ) : (
-          <span className="scm-branch">{where.name}</span>
-        )}
-        <span className="muted">{scope.kind === 'job' ? 'vs. where the branch started' : 'vs. last commit'}</span>
-      </div>
-      <section className="pane-section">
-        <div className="pane-head">
-          <button className="pane-toggle" onClick={() => setOpen(!open)} aria-expanded={open}>
-            <ChevronIcon open={open} />
-            <span className="pane-title">Changes</span>
-          </button>
-          {files && <span className="count">{files.length}</span>}
+    <>
+      <StoppedBanner hostId={hostId} onStarted={() => void loadChanges(scope)} />
+      <div className="side-scroll">
+        <div className="scm-where" title={scope.kind === 'job' ? `Compared with ${where.base}` : 'Compared with the last commit'}>
+          {where.branch ? (
+            <>
+              <BranchIcon size={14} />
+              <span className="scm-branch">{where.branch}</span>
+            </>
+          ) : (
+            <span className="scm-branch">{where.name}</span>
+          )}
+          <span className="muted">{scope.kind === 'job' ? 'vs. where the branch started' : 'vs. last commit'}</span>
         </div>
-        {open && (
-          <>
-            {view?.status === 'error' && <p className="side-note error-text">{view.message}</p>}
-            {!files && view?.status !== 'error' && <p className="side-note">Reading changes…</p>}
-            {files?.length === 0 && <p className="side-note">No changes.</p>}
-            <ul className="change-list">
-              {files?.map((file) => (
-                <li key={file.path}>
-                  <ChangeRow scope={scope} file={file} />
-                </li>
-              ))}
-            </ul>
-          </>
-        )}
-      </section>
-    </div>
+        <section className="pane-section">
+          <div className="pane-head">
+            <button className="pane-toggle" onClick={() => setOpen(!open)} aria-expanded={open}>
+              <ChevronIcon open={open} />
+              <span className="pane-title">Changes</span>
+            </button>
+            {files && <span className="count">{files.length}</span>}
+          </div>
+          {open && (
+            <>
+              {view?.status === 'error' && !stopped && <p className="side-note error-text">{view.message}</p>}
+              {!files && view?.status !== 'error' && !stopped && <p className="side-note">Reading changes…</p>}
+              {files?.length === 0 && <p className="side-note">No changes.</p>}
+              <ul className="change-list">
+                {files?.map((file) => (
+                  <li key={file.path}>
+                    <ChangeRow scope={scope} file={file} />
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </section>
+      </div>
+    </>
   )
 }
 

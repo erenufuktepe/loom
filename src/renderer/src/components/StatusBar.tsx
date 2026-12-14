@@ -1,8 +1,9 @@
 import { APPROVAL_MODES, isApprovalMode } from '@shared/models'
 import { compareKey } from '../state/compare'
-import { costVisibleFor } from '../state/hosts'
+import { connectionText, costVisibleFor } from '../state/hosts'
 import { useLoom, workScope } from '../state/store'
 import { BranchIcon } from './Icons'
+import { HostDot } from './StatusDot'
 
 export function StatusBar() {
   const auth = useLoom((s) => s.auth)
@@ -31,6 +32,8 @@ export function StatusBar() {
     return view && view.status !== 'error' ? (view.files?.length ?? null) : null
   })
   const setSideView = useLoom((s) => s.setSideView)
+  const hosts = useLoom((s) => s.hosts)
+  const hostStates = useLoom((s) => s.hostStates)
 
   return (
     <footer className="statusbar">
@@ -51,6 +54,17 @@ export function StatusBar() {
           </span>
         )}
       </span>
+      {hosts.map((host) => {
+        const state = hostStates[host.id]
+        // Idle = no connection open and nothing wrong: not worth a place in the bar.
+        if (!state || state.connection === 'idle') return null
+        return (
+          <span key={host.id} className="status-item" title={state.message ?? host.workspace}>
+            <HostDot connection={state.connection} />
+            {host.label} · {connectionText(state.connection)}
+          </span>
+        )
+      })}
       <span className="spacer" />
       {approvalMode && (
         <label className="approval-mode status-item" title={APPROVAL_MODES.find((entry) => entry.mode === approvalMode)?.hint}>
