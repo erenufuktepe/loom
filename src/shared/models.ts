@@ -58,6 +58,19 @@ export interface CoderWorkspace {
 
 export type HostConnection = 'idle' | 'connecting' | 'connected' | 'stopped' | 'starting' | 'unreachable'
 
+/** A folder on a workspace, for adding a project or linking a folder of repos there. */
+export interface RemoteFolder {
+  hostId: string
+  path: string
+}
+
+/** One folder's subfolders, for picking a folder on a workspace; `parent` is null at the root. */
+export interface FolderListing {
+  path: string
+  parent: string | null
+  folders: string[]
+}
+
 /** Where Loom's connection to a workspace stands; `message` says why for `stopped` and `unreachable`. */
 export interface HostState {
   hostId: string

@@ -21,6 +21,14 @@ const api: LoomApi = {
     changes: invoke('projects.changes'),
   },
   skills: { list: invoke('skills.list') },
+  coder: { status: invoke('coder.status'), workspaces: invoke('coder.workspaces') },
+  hosts: {
+    list: invoke('hosts.list'),
+    add: invoke('hosts.add'),
+    remove: invoke('hosts.remove'),
+    start: invoke('hosts.start'),
+    browse: invoke('hosts.browse'),
+  },
   jobs: {
     list: invoke('jobs.list'),
     create: invoke('jobs.create'),

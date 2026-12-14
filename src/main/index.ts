@@ -5,9 +5,11 @@ import { EVENT_CHANNEL } from '@shared/ipc'
 import type { LoomEvent } from '@shared/models'
 import { LoomServices } from './LoomServices'
 import { LoomDatabase } from './db/LoomDatabase'
-import { Git } from './git/Git'
+import { CoderCli } from './machines/CoderCli'
+import { HostStore } from './machines/HostStore'
 import { LocalMachine } from './machines/LocalMachine'
-import { WorktreeManager } from './git/WorktreeManager'
+import { MachineRegistry, machineTools } from './machines/MachineRegistry'
+import { fakeCoder } from './machines/fakeCoder'
 import { registerHandlers } from './ipc/registerHandlers'
 import { AtlassianMcpClient } from './jira/AtlassianMcpClient'
 import { AtlassianOAuthProvider } from './jira/AtlassianOAuthProvider'
@@ -17,11 +19,14 @@ import { claudeExecutable } from './platform/claudeExecutable'
 
 // Fixed, because the OAuth client is registered with this exact redirect URL.
 const OAUTH_CALLBACK_PORT = 47615
+// The only external links main opens on its own: a workspace folder in VS Code's Coder extension.
+const CODER_VSCODE_PREFIX = 'vscode://coder.coder-remote/'
 
 class LoomApp {
   private window: BrowserWindow | null = null
   private services: LoomServices | null = null
   private database: LoomDatabase | null = null
+  private machines: MachineRegistry | null = null
 
   start(): void {
     // A separate data folder for development or tests, so they don't touch your real jobs.
@@ -39,6 +44,7 @@ class LoomApp {
     })
     app.on('before-quit', () => {
       this.services?.shutdown()
+      this.machines?.closeAll()
       this.database?.close()
     })
     void app.whenReady().then(async () => {
@@ -49,8 +55,18 @@ class LoomApp {
 
   private async createServices(): Promise<void> {
     const userData = app.getPath('userData')
-    const machine = new LocalMachine()
     this.database = new LoomDatabase(join(userData, 'loom.db'))
+    const hosts = new HostStore(this.database)
+    // Development only: a local folder stands in for a Coder workspace.
+    const fake = !app.isPackaged && process.env.LOOM_FAKE_CODER_ROOT ? fakeCoder(process.env.LOOM_FAKE_CODER_ROOT) : null
+    const coder = fake?.cli ?? new CoderCli()
+    this.machines = new MachineRegistry({
+      hosts,
+      cli: coder,
+      local: machineTools(new LocalMachine(), join(userData, 'worktrees')),
+      connectTools: fake?.connectTools,
+      emit: (state) => this.emit({ type: 'host', state }),
+    })
     const secrets = await SecretStore.open(join(userData, 'secrets.bin'), safeStorage)
     const callback = new OAuthCallbackServer(OAUTH_CALLBACK_PORT)
     const oauth = new AtlassianOAuthProvider(secrets, callback.redirectUrl, (url) => void shell.openExternal(url))
@@ -62,10 +78,13 @@ class LoomApp {
         pickFolder: (title) => this.pickFolder(title),
         notify: (title, body) => this.notify(title, body),
         openFolder: (path) => this.openFolder(path),
+        openExternal: (url) => this.openExternal(url),
         confirm: (question) => this.confirm(question),
       },
       atlassian: { mcp: new AtlassianMcpClient(oauth, callback), auth: oauth },
-      worktrees: new WorktreeManager(machine, new Git(machine), join(userData, 'worktrees')),
+      machines: this.machines,
+      hosts,
+      coder,
       claudeExecutable: claudeExecutable(app.isPackaged),
     })
     registerHandlers(ipcMain, this.services.handlers())
@@ -125,6 +144,11 @@ class LoomApp {
   private async openFolder(path: string): Promise<void> {
     const failure = await shell.openPath(path)
     if (failure) throw new Error(failure)
+  }
+
+  private async openExternal(url: string): Promise<void> {
+    if (!url.startsWith(CODER_VSCODE_PREFIX)) throw new Error('Loom only opens workspace folders in VS Code.')
+    await shell.openExternal(url)
   }
 
   private async confirm(question: { message: string; detail: string; confirmLabel: string }): Promise<boolean> {

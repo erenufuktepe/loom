@@ -187,6 +187,7 @@ export function xorEncryptor(options: { available?: boolean; shouldReEncrypt?: b
 export class FakeHost implements ServiceHost {
   readonly events: LoomEvent[] = []
   readonly opened: string[] = []
+  readonly external: string[] = []
   readonly questions: string[] = []
   confirmAnswer = false
   folder: string | null = null
@@ -202,6 +203,10 @@ export class FakeHost implements ServiceHost {
   notify(): void {}
   openFolder(path: string): Promise<void> {
     this.opened.push(path)
+    return Promise.resolve()
+  }
+  openExternal(url: string): Promise<void> {
+    this.external.push(url)
     return Promise.resolve()
   }
   confirm(question: { message: string; detail: string }): Promise<boolean> {

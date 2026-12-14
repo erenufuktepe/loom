@@ -4,12 +4,15 @@ import type {
   CompareSides,
   ApprovalMode,
   FileChange,
+  FolderListing,
+  Host,
   Job,
   LoomEvent,
   NewJobInput,
   Project,
   ProjectLists,
   ProjectRoot,
+  RemoteFolder,
   RepoInfo,
   SaveResult,
 } from '@shared/models'
@@ -17,18 +20,17 @@ import { AgentSession, type QueryFn } from './agent/AgentSession'
 import { ClaudeProbe } from './agent/ClaudeProbe'
 import { PermissionBroker } from './agent/PermissionBroker'
 import type { LoomDatabase } from './db/LoomDatabase'
-import { FileConflictError, FileService } from './files/FileService'
-import { Git } from './git/Git'
-import { LocalMachine } from './machines/LocalMachine'
-import type { WorktreeManager } from './git/WorktreeManager'
+import { FileConflictError } from './files/FileService'
 import { GitHubService } from './github/GitHubService'
 import type { Handlers } from './ipc/registerHandlers'
 import type { ToolCaller } from './jira/AtlassianMcpClient'
 import { JiraService, type JiraAuth } from './jira/JiraService'
 import { JobManager } from './jobs/JobManager'
 import { JobStore } from './jobs/JobStore'
+import type { CoderCli } from './machines/CoderCli'
+import type { HostStore } from './machines/HostStore'
+import type { MachineRegistry, MachineTools } from './machines/MachineRegistry'
 import { ProjectStore } from './projects/ProjectStore'
-import { RepoScanner } from './projects/RepoScanner'
 import { ApprovalModeSetting } from './settings/ApprovalModeSetting'
 import { SettingsStore } from './settings/SettingsStore'
 
@@ -41,6 +43,8 @@ export interface ServiceHost {
   pickFolder(title?: string): Promise<string | null>
   notify(title: string, body: string): void
   openFolder(path: string): Promise<void>
+  /** Opens a URL in the app that handles it (VS Code for a workspace folder). */
+  openExternal(url: string): Promise<void>
   /** Asks a yes/no question in a native dialog. */
   confirm(question: { message: string; detail: string; confirmLabel: string }): Promise<boolean>
 }
@@ -50,11 +54,12 @@ export interface LoomServicesOptions {
   queryFn: QueryFn
   host: ServiceHost
   atlassian: { mcp: ToolCaller; auth: JiraAuth }
-  worktrees: WorktreeManager
+  /** The tools for each project's machine: this computer, or the Coder workspace it lives on. */
+  machines: MachineRegistry
+  hosts: HostStore
+  coder: CoderCli
   github?: GitHubService
-  scanner?: RepoScanner
   now?: () => number
-  files?: FileService
   claudeExecutable?: string
 }
 
@@ -68,23 +73,22 @@ export class LoomServices {
   readonly settings: SettingsStore
   readonly approvalMode: ApprovalModeSetting
   readonly jira: JiraService
-  readonly worktrees: WorktreeManager
   readonly github: GitHubService
-  readonly files: FileService
+  private readonly hosts: HostStore
+  private readonly machines: MachineRegistry
+  private readonly coder: CoderCli
   private readonly host: ServiceHost
-  private readonly scanner: RepoScanner
   private readonly now: () => number
   private lastScanAt: number | null = null
 
   constructor(options: LoomServicesOptions) {
-    const { database, queryFn, host, atlassian, worktrees, github, files, claudeExecutable } = options
+    const { database, queryFn, host, atlassian, github, claudeExecutable } = options
     this.host = host
-    const machine = new LocalMachine()
-    this.scanner = options.scanner ?? new RepoScanner(machine)
+    this.machines = options.machines
+    this.hosts = options.hosts
+    this.coder = options.coder
     this.now = options.now ?? Date.now
-    this.files = files ?? new FileService(machine, new Git(machine))
     this.github = github ?? new GitHubService()
-    this.worktrees = worktrees
     this.settings = new SettingsStore(database)
     this.approvalMode = new ApprovalModeSetting(this.settings)
     this.jira = new JiraService(atlassian.mcp, this.settings, atlassian.auth, (status) =>
@@ -121,9 +125,9 @@ export class LoomServices {
     return {
       'auth.check': () => this.probe.auth(homedir()),
       'projects.list': () => Promise.resolve(this.projectLists()),
-      'projects.add': () => this.addProject(),
+      'projects.add': (target) => this.addProject(target),
       'projects.remove': (projectId) => this.removeProject(projectId),
-      'projects.linkRoot': () => this.linkRoot(),
+      'projects.linkRoot': (target) => this.linkRoot(target),
       'projects.unlinkRoot': (rootId) => this.unlinkRoot(rootId),
       'projects.rescan': async () => {
         await this.rescan(true)
@@ -135,8 +139,18 @@ export class LoomServices {
         return Promise.resolve()
       },
       'projects.repo': (projectId) => this.repoInfo(projectId),
-      'projects.changes': (projectId) => this.worktrees.projectChanges(this.requireProject(projectId).path),
+      'projects.changes': async (projectId) => {
+        const project = this.requireProject(projectId)
+        return (await this.toolsOf(project)).worktrees.projectChanges(project.path)
+      },
       'skills.list': (projectId) => this.probe.skills(this.requireProject(projectId).path),
+      'coder.status': () => this.coder.status(),
+      'coder.workspaces': () => this.coder.workspaces(),
+      'hosts.list': () => Promise.resolve({ hosts: this.hosts.list(), states: this.machines.states() }),
+      'hosts.add': (input) => Promise.resolve(this.hosts.add(input)),
+      'hosts.remove': (hostId) => Promise.resolve(this.hosts.remove(hostId)),
+      'hosts.start': (hostId) => this.machines.start(hostId),
+      'hosts.browse': (hostId, path) => this.browse(hostId, path),
       'jobs.list': () => Promise.resolve(this.jobs.list()),
       'jobs.create': (input) => this.createJob(input),
       'jobs.send': (jobId, text) => Promise.resolve(this.manager.send(jobId, text)),
@@ -145,12 +159,23 @@ export class LoomServices {
       'jobs.transcript': (jobId) => Promise.resolve(this.jobs.transcript(jobId)),
       'jobs.changes': (jobId) => this.changes(jobId),
       'jobs.openFolder': (jobId) => this.openFolder(jobId),
-      'files.list': (scope) => this.files.list(this.filesRoot(scope)),
-      'files.read': (scope, path) => this.files.read(this.filesRoot(scope), path),
-      'files.write': (scope, path, text, baseMtimeMs) => this.saveIn(this.filesRoot(scope), path, text, baseMtimeMs),
+      'files.list': async (scope) => {
+        const { tools, root } = await this.filesRoot(scope)
+        return tools.files.list(root)
+      },
+      'files.read': async (scope, path) => {
+        const { tools, root } = await this.filesRoot(scope)
+        return tools.files.read(root, path)
+      },
+      'files.write': async (scope, path, text, baseMtimeMs) => {
+        const { tools, root } = await this.filesRoot(scope)
+        return this.saveIn(tools, root, path, text, baseMtimeMs)
+      },
       'compare.read': (scope, path, oldPath) => this.compareRead(scope, path, oldPath),
-      'compare.save': async (scope, path, text, baseMtimeMs) =>
-        this.saveIn((await this.compareBase(scope)).root, path, text, baseMtimeMs),
+      'compare.save': async (scope, path, text, baseMtimeMs) => {
+        const { tools, root } = await this.compareBase(scope)
+        return this.saveIn(tools, root, path, text, baseMtimeMs)
+      },
       'permissions.pending': () => Promise.resolve(this.broker.pendingRequests()),
       'permissions.respond': (requestId, decision) => Promise.resolve(this.broker.respond(requestId, decision)),
       'settings.approvalMode': () => Promise.resolve(this.approvalMode.get()),
@@ -173,12 +198,13 @@ export class LoomServices {
   private async createJob(input: NewJobInput): Promise<Job> {
     this.manager.validate(input)
     const project = this.requireProject(input.projectId)
-    const worktree = input.branch?.trim() ? await this.worktrees.create(project.path, input.branch) : null
+    const tools = input.branch?.trim() ? await this.toolsOf(project) : null
+    const worktree = tools && input.branch ? await tools.worktrees.create(project.path, input.branch) : null
     let job: Job
     try {
       job = this.manager.create(input, worktree)
     } catch (error) {
-      if (worktree) await this.worktrees.remove(project.path, worktree, true).catch(() => undefined)
+      if (worktree) await tools?.worktrees.remove(project.path, worktree, true).catch(() => undefined)
       throw error
     }
     if (job.jiraKey) this.jira.rememberFolder(job.jiraKey, job.projectId)
@@ -190,7 +216,8 @@ export class LoomServices {
     const job = this.requireJob(jobId)
     const project = this.projects.get(job.projectId)
     if (job.worktree && project) {
-      const dirty = await this.worktrees.isDirty(job.worktree)
+      const { worktrees } = await this.toolsOf(project)
+      const dirty = await worktrees.isDirty(job.worktree)
       if (dirty) {
         const sure = await this.host.confirm({
           message: `Delete "${job.title}"?`,
@@ -199,7 +226,7 @@ export class LoomServices {
         })
         if (!sure) return
       }
-      await this.worktrees.remove(project.path, job.worktree, dirty)
+      await worktrees.remove(project.path, job.worktree, dirty)
     }
     this.manager.remove(jobId)
   }
@@ -216,10 +243,13 @@ export class LoomServices {
       this.emitProjects()
       return
     }
-    for (const job of this.jobs.list()) {
-      if (job.projectId !== projectId || !job.worktree) continue
-      if (!(await this.worktrees.isDirty(job.worktree).catch(() => true))) {
-        await this.worktrees.remove(project.path, job.worktree, false).catch(() => undefined)
+    const withWorktrees = this.jobs.list().filter((job) => job.projectId === projectId && job.worktree)
+    // A workspace that can't be reached keeps its worktrees, as if they had unsaved work.
+    const tools = withWorktrees.length > 0 ? await this.toolsOf(project).catch(() => null) : null
+    for (const job of withWorktrees) {
+      if (!tools || !job.worktree) continue
+      if (!(await tools.worktrees.isDirty(job.worktree).catch(() => true))) {
+        await tools.worktrees.remove(project.path, job.worktree, false).catch(() => undefined)
       }
     }
     this.manager.removeProject(projectId)
@@ -231,35 +261,50 @@ export class LoomServices {
   }
 
   private async repoInfo(projectId: string): Promise<RepoInfo | null> {
-    return this.worktrees.repoInfo(this.requireProject(projectId).path)
+    const project = this.requireProject(projectId)
+    return (await this.toolsOf(project)).worktrees.repoInfo(project.path)
   }
 
   private async changes(jobId: string): Promise<FileChange[]> {
-    const { worktree } = this.requireJob(jobId)
-    if (!worktree) throw new Error('This job runs in the project folder, not its own worktree')
-    return this.worktrees.changes(worktree)
+    const job = this.requireJob(jobId)
+    if (!job.worktree) throw new Error('This job runs in the project folder, not its own worktree')
+    return (await this.toolsOf(this.requireProject(job.projectId))).worktrees.changes(job.worktree)
+  }
+
+  /** The tools for the machine a project's folder is on; rejects when its workspace is stopped or unreachable. */
+  private toolsOf(project: Project): Promise<MachineTools> {
+    return this.machines.tools(project.hostId)
   }
 
   /** The folder files are shown from: a job's worktree, else its project's folder. */
-  private filesRoot(scope: CompareScope): string {
-    if (scope.kind === 'project') return this.requireProject(scope.id).path
+  private async filesRoot(scope: CompareScope): Promise<{ tools: MachineTools; root: string }> {
+    if (scope.kind === 'project') {
+      const project = this.requireProject(scope.id)
+      return { tools: await this.toolsOf(project), root: project.path }
+    }
     const job = this.requireJob(scope.id)
-    return job.worktree?.root ?? this.requireProject(job.projectId).path
+    const project = this.requireProject(job.projectId)
+    return { tools: await this.toolsOf(project), root: job.worktree?.root ?? project.path }
   }
 
   /** Where a comparison's files live and the commit their "before" side comes from. */
-  private async compareBase(scope: CompareScope): Promise<{ root: string; ref: string }> {
-    if (scope.kind === 'project') return this.worktrees.projectBase(this.requireProject(scope.id).path)
-    const { worktree } = this.requireJob(scope.id)
-    if (!worktree) throw new Error('This job works in the project folder, not on its own branch')
-    return { root: worktree.root, ref: worktree.baseRef }
+  private async compareBase(scope: CompareScope): Promise<{ tools: MachineTools; root: string; ref: string }> {
+    if (scope.kind === 'project') {
+      const project = this.requireProject(scope.id)
+      const tools = await this.toolsOf(project)
+      return { tools, ...(await tools.worktrees.projectBase(project.path)) }
+    }
+    const job = this.requireJob(scope.id)
+    if (!job.worktree) throw new Error('This job works in the project folder, not on its own branch')
+    const tools = await this.toolsOf(this.requireProject(job.projectId))
+    return { tools, root: job.worktree.root, ref: job.worktree.baseRef }
   }
 
   private async compareRead(scope: CompareScope, path: string, oldPath: string | null): Promise<CompareSides> {
-    const { root, ref } = await this.compareBase(scope)
+    const { tools, root, ref } = await this.compareBase(scope)
     const [before, after] = await Promise.all([
-      this.worktrees.original(root, ref, oldPath ?? path),
-      this.files.read(root, path).catch((error: NodeJS.ErrnoException) => {
+      tools.worktrees.original(root, ref, oldPath ?? path),
+      tools.files.read(root, path).catch((error: NodeJS.ErrnoException) => {
         if (error.code === 'ENOENT') return { kind: 'missing' as const }
         throw error
       }),
@@ -267,9 +312,15 @@ export class LoomServices {
     return { before, after }
   }
 
-  private async saveIn(root: string, path: string, text: string, baseMtimeMs: number): Promise<SaveResult> {
+  private async saveIn(
+    tools: MachineTools,
+    root: string,
+    path: string,
+    text: string,
+    baseMtimeMs: number,
+  ): Promise<SaveResult> {
     try {
-      return { ok: true, ...(await this.files.write(root, path, text, baseMtimeMs)) }
+      return { ok: true, ...(await tools.files.write(root, path, text, baseMtimeMs)) }
     } catch (error) {
       // Errors lose their class over IPC, so a conflict is a result the editor can act on.
       if (error instanceof FileConflictError) return { ok: false, reason: 'conflict' }
@@ -277,9 +328,31 @@ export class LoomServices {
     }
   }
 
+  /** A local job's folder opens in the file manager; a workspace's opens in VS Code through the Coder extension. */
   private async openFolder(jobId: string): Promise<void> {
     const job = this.requireJob(jobId)
-    return this.host.openFolder(job.worktree?.path ?? this.requireProject(job.projectId).path)
+    const project = this.requireProject(job.projectId)
+    const folder = job.worktree?.path ?? project.path
+    if (project.hostId === null) return this.host.openFolder(folder)
+    return this.host.openExternal(coderOpenUrl(this.requireHost(project.hostId), folder))
+  }
+
+  /** A workspace folder's subfolders, for picking one to add. */
+  private async browse(hostId: string, path: string | null): Promise<FolderListing> {
+    const { machine } = await this.machines.tools(hostId)
+    const dir = path ?? (await machine.homeDir())
+    const folders = (await machine.readdir(dir))
+      .filter((entry) => entry.kind === 'dir' && !entry.name.startsWith('.'))
+      .map((entry) => entry.name)
+      .sort((a, b) => a.localeCompare(b))
+    const parent = machine.path.dirname(dir)
+    return { path: dir, parent: parent === dir ? null : parent, folders }
+  }
+
+  private requireHost(hostId: string): Host {
+    const host = this.hosts.get(hostId)
+    if (!host) throw new Error('This workspace is no longer in Loom.')
+    return host
   }
 
   private requireJob(jobId: string): Job {
@@ -298,22 +371,26 @@ export class LoomServices {
     this.lastScanAt = startedAt
     let changed = false
     for (const root of this.projects.roots()) {
-      if (await this.syncRoot(root)) changed = true
+      // Focus rescans never connect to a workspace, let alone start one: only already open connections are used.
+      if (!this.machines.connected(root.hostId)) continue
+      // A connection lost meanwhile keeps the root's projects, like a missing folder.
+      if (await this.syncRoot(root).catch(() => false)) changed = true
     }
     if (changed) this.emitProjects()
   }
 
   private async syncRoot(root: ProjectRoot): Promise<boolean> {
-    const repos = await this.scanner.listRepos(root.path)
+    const { scanner } = await this.machines.tools(root.hostId)
+    const repos = await scanner.listRepos(root.path)
     // A folder that isn't there (an unplugged drive) keeps its projects until it's back.
     if (!repos) return false
     return this.projects.sync(root.id, repos, (projectId) => this.hasJobs(projectId))
   }
 
-  private async linkRoot(): Promise<ProjectRoot | null> {
-    const path = await this.host.pickFolder('Link a folder of repos')
+  private async linkRoot(target?: RemoteFolder): Promise<ProjectRoot | null> {
+    const path = target ? await this.requireFolder(target) : await this.host.pickFolder('Link a folder of repos')
     if (!path) return null
-    const root = this.projects.addRoot(path)
+    const root = this.projects.addRoot(path, target?.hostId ?? null)
     await this.syncRoot(root)
     this.emitProjects()
     return this.projects.getRoot(root.id)
@@ -337,9 +414,17 @@ export class LoomServices {
     this.host.emit({ type: 'projects', lists: this.projectLists() })
   }
 
-  private async addProject(): Promise<Project | null> {
+  private async addProject(target?: RemoteFolder): Promise<Project | null> {
+    if (target) return this.projects.add(await this.requireFolder(target), target.hostId)
     const path = await this.host.pickFolder()
     return path ? this.projects.add(path) : null
+  }
+
+  /** Connects to the target's workspace and checks the folder is there. */
+  private async requireFolder(target: RemoteFolder): Promise<string> {
+    const { machine } = await this.machines.tools(target.hostId)
+    if (!(await machine.stat(target.path))?.isDirectory) throw new Error(`${target.path} isn't a folder`)
+    return target.path
   }
 
   private requireProject(projectId: string): Project {
@@ -347,4 +432,16 @@ export class LoomServices {
     if (!project) throw new Error('Project not found')
     return project
   }
+}
+
+/** The VS Code link that opens `folder` in a Coder workspace through the Coder extension. */
+function coderOpenUrl(host: Host, folder: string): string {
+  const slash = host.workspace.indexOf('/')
+  const params = [
+    `owner=${encodeURIComponent(host.workspace.slice(0, slash))}`,
+    `workspace=${encodeURIComponent(host.workspace.slice(slash + 1))}`,
+    `folder=${encodeURIComponent(folder)}`,
+  ]
+  if (host.agent) params.push(`agent=${encodeURIComponent(host.agent)}`)
+  return `vscode://coder.coder-remote/open?${params.join('&')}`
 }

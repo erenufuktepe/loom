@@ -99,6 +99,22 @@ describe('FileService', () => {
       expect(readFileSync(join(path, 'a.ts'), 'utf8')).toBe('changed by Claude')
     })
 
+    it('fails rather than make up a modified time when the saved file cannot be read back', async () => {
+      const path = folder()
+      writeFileSync(join(path, 'a.ts'), 'old')
+      // Stats the file as it was read, then loses sight of it once saved.
+      class VanishingMachine extends LocalMachine {
+        override stat(file: string) {
+          return readFileSync(file, 'utf8') === 'old' ? super.stat(file) : Promise.resolve(null)
+        }
+      }
+      const vanishing = new VanishingMachine()
+      const files = new FileService(vanishing, new Git(vanishing))
+      const read = await files.read(path, 'a.ts')
+      if (read.kind !== 'text') throw new Error('expected text')
+      await expect(files.write(path, 'a.ts', 'new', read.mtimeMs)).rejects.toThrow("Couldn't read a.ts back")
+    })
+
     it('refuses paths outside the folder', async () => {
       const path = folder()
       await expect(service.write(path, '../x.txt', 'x', 0)).rejects.toThrow('outside')

@@ -1,15 +1,67 @@
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { basename, join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { basename, dirname, join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { CoderStatus, CoderWorkspace, Host } from '@shared/models'
 import { LoomServices } from '../../src/main/LoomServices'
-import { Git } from '../../src/main/git/Git'
-import { WorktreeManager } from '../../src/main/git/WorktreeManager'
+import type { LoomDatabase } from '../../src/main/db/LoomDatabase'
+import { CoderCli } from '../../src/main/machines/CoderCli'
+import { HostStore } from '../../src/main/machines/HostStore'
 import { LocalMachine } from '../../src/main/machines/LocalMachine'
+import type { FileInfo } from '../../src/main/machines/Machine'
+import {
+  MachineRegistry,
+  machineTools,
+  type MachineRegistryDeps,
+  type MachineTools,
+} from '../../src/main/machines/MachineRegistry'
 import { RepoScanner } from '../../src/main/projects/RepoScanner'
 import { FakeHost, FakeJiraAuth, FakeToolCaller, fakeQuery, memoryDatabase, tempRepo } from '../fixtures'
 
 const machine = new LocalMachine()
+
+/** A Coder CLI with one made-up workspace, `alice/dev`. */
+class TestCli extends CoderCli {
+  workspaceStatus: CoderWorkspace['status'] = 'running'
+  listCalls = 0
+
+  constructor() {
+    super(() => Promise.reject(new Error('no real CLI in tests')))
+  }
+
+  override status(): Promise<CoderStatus> {
+    return Promise.resolve({ state: 'ready', url: 'https://coder.example.invalid', username: 'alice' })
+  }
+
+  override workspaces(): Promise<CoderWorkspace[]> {
+    this.listCalls++
+    return Promise.resolve([{ workspace: 'alice/dev', status: this.workspaceStatus, agents: ['main'] }])
+  }
+}
+
+/** The machine registry, host store and Coder CLI LoomServices runs on, with `local` as this computer's tools. */
+function machinesFor(database: LoomDatabase, local: MachineTools, deps: Partial<MachineRegistryDeps> = {}) {
+  const hosts = new HostStore(database)
+  const coder = new TestCli()
+  const machines = new MachineRegistry({ hosts, cli: coder, local, emit: () => {}, ...deps })
+  return { hosts, coder, machines }
+}
+
+/** A local folder standing in for a workspace: its own home, and a clock 7 s off this computer's. */
+class StandInMachine extends LocalMachine {
+  constructor(private readonly home: string) {
+    super()
+  }
+
+  override homeDir(): Promise<string> {
+    return Promise.resolve(this.home)
+  }
+
+  override async stat(file: string): Promise<FileInfo | null> {
+    const info = await super.stat(file)
+    return info && { ...info, mtimeMs: info.mtimeMs + 7000 }
+  }
+}
 
 describe('LoomServices with worktrees', () => {
   let repo: ReturnType<typeof tempRepo>
@@ -25,12 +77,13 @@ describe('LoomServices with worktrees', () => {
     host = new FakeHost()
     host.folder = repo.path
     query = fakeQuery()
+    const database = memoryDatabase()
     services = new LoomServices({
-      database: memoryDatabase(),
+      database,
       queryFn: query.queryFn,
       host,
       atlassian: { mcp: new FakeToolCaller(), auth: new FakeJiraAuth() },
-      worktrees: new WorktreeManager(machine, new Git(machine), baseDir),
+      ...machinesFor(database, machineTools(machine, baseDir)),
     })
     handlers = services.handlers()
     await handlers['projects.add']()
@@ -223,13 +276,13 @@ describe('LoomServices with linked project folders', () => {
     scanner = new FakeScanner(machine)
     scanner.repos = [repo.path, '/repos/other']
     clock = 0
+    const database = memoryDatabase()
     services = new LoomServices({
-      database: memoryDatabase(),
+      database,
       queryFn: fakeQuery().queryFn,
       host,
       atlassian: { mcp: new FakeToolCaller(), auth: new FakeJiraAuth() },
-      worktrees: new WorktreeManager(machine, new Git(machine), tmpdir()),
-      scanner,
+      ...machinesFor(database, { ...machineTools(machine, tmpdir()), scanner }),
       now: () => clock,
     })
     handlers = services.handlers()
@@ -307,5 +360,151 @@ describe('LoomServices with linked project folders', () => {
     await handlers['jobs.create']({ projectId: project.id, kind: 'chat', prompt: 'Fix it' })
     await handlers['projects.unlinkRoot'](lists.roots[0]!.id)
     expect(await handlers['projects.list']()).toEqual({ projects: [{ ...project, rootId: null }], roots: [] })
+  })
+})
+
+describe('LoomServices with a remote host', () => {
+  let repo: ReturnType<typeof tempRepo>
+  let home: string
+  let host: FakeHost
+  let remote: Host
+  let coder: TestCli
+  let machines: MachineRegistry
+  let connectTools: ReturnType<typeof vi.fn<(host: Host) => Promise<MachineTools>>>
+  let services: LoomServices
+  let handlers: ReturnType<LoomServices['handlers']>
+
+  beforeEach(() => {
+    repo = tempRepo()
+    home = realpathSync(mkdtempSync(join(tmpdir(), 'loom-home-')))
+    host = new FakeHost()
+    const database = memoryDatabase()
+    const standIn = new StandInMachine(home)
+    connectTools = vi.fn(() => Promise.resolve(machineTools(standIn, join(home, '.loom', 'worktrees'))))
+    const built = machinesFor(database, machineTools(machine, tmpdir()), { connectTools })
+    coder = built.coder
+    machines = built.machines
+    remote = built.hosts.add({ workspace: 'alice/dev', agent: 'main' })
+    services = new LoomServices({
+      database,
+      queryFn: fakeQuery().queryFn,
+      host,
+      atlassian: { mcp: new FakeToolCaller(), auth: new FakeJiraAuth() },
+      ...built,
+    })
+    handlers = services.handlers()
+  })
+
+  afterEach(() => {
+    services.shutdown()
+    machines.closeAll()
+    repo.cleanup()
+    rmSync(home, { recursive: true, force: true, maxRetries: 5 })
+  })
+
+  const addProject = () => handlers['projects.add']({ hostId: remote.id, path: repo.path })
+
+  it('adds a folder in the workspace as a project of that host', async () => {
+    const project = await addProject()
+    expect(project).toMatchObject({ path: repo.path, hostId: remote.id, rootId: null })
+    expect(host.events).toEqual([])
+  })
+
+  it("lists, reads and saves the project's files on the workspace, guarded by the workspace's modified time", async () => {
+    const project = (await addProject())!
+    const scope = { kind: 'project' as const, id: project.id }
+    writeFileSync(join(repo.path, 'notes.md'), 'draft')
+    await expect(handlers['files.list'](scope)).resolves.toEqual({ files: ['README.md', 'notes.md'], truncated: false })
+    const read = await handlers['files.read'](scope, 'notes.md')
+    if (read.kind !== 'text') throw new Error('expected text')
+    expect(read.mtimeMs).toBe(statSync(join(repo.path, 'notes.md')).mtimeMs + 7000)
+    const saved = await handlers['files.write'](scope, 'notes.md', 'final', read.mtimeMs)
+    expect(saved).toEqual({ ok: true, mtimeMs: statSync(join(repo.path, 'notes.md')).mtimeMs + 7000 })
+    expect(readFileSync(join(repo.path, 'notes.md'), 'utf8')).toBe('final')
+    expect(connectTools).toHaveBeenCalledTimes(1)
+  })
+
+  it("reports a save as a conflict when the workspace's modified time differs", async () => {
+    const project = (await addProject())!
+    const scope = { kind: 'project' as const, id: project.id }
+    const localClock = statSync(join(repo.path, 'README.md')).mtimeMs
+    await expect(handlers['files.write'](scope, 'README.md', 'mine', localClock)).resolves.toEqual({
+      ok: false,
+      reason: 'conflict',
+    })
+    expect(readFileSync(join(repo.path, 'README.md'), 'utf8')).toBe('hello\n')
+  })
+
+  it("shows the workspace repository's uncommitted changes", async () => {
+    const project = (await addProject())!
+    writeFileSync(join(repo.path, 'README.md'), 'hello\nmore\n')
+    const changes = await handlers['projects.changes'](project.id)
+    expect(changes.map((c) => [c.path, c.status])).toEqual([['README.md', 'modified']])
+    await expect(handlers['projects.repo'](project.id)).resolves.toEqual({ branch: 'main' })
+  })
+
+  it("puts a job's worktree under the workspace's home", async () => {
+    const project = (await addProject())!
+    const job = await handlers['jobs.create']({ projectId: project.id, kind: 'chat', prompt: 'Fix it', branch: 'app-2' })
+    expect(job.worktree!.root).toBe(join(home, '.loom', 'worktrees', basename(repo.path), 'app-2'))
+    expect(existsSync(job.worktree!.root)).toBe(true)
+    await handlers['jobs.remove'](job.id)
+    expect(existsSync(job.worktree!.root)).toBe(false)
+  })
+
+  it('rejects file access with the stopped message when the workspace is stopped', async () => {
+    const project = (await addProject())!
+    machines.closeAll()
+    coder.workspaceStatus = 'stopped'
+    await expect(handlers['files.list']({ kind: 'project', id: project.id })).rejects.toThrow('alice/dev is stopped.')
+  })
+
+  it("rescans skip a workspace's linked folder while it isn't connected", async () => {
+    const root = await handlers['projects.linkRoot']({ hostId: remote.id, path: home })
+    expect(root).toMatchObject({ path: home, hostId: remote.id })
+    machines.closeAll()
+    const [connects, lists] = [connectTools.mock.calls.length, coder.listCalls]
+    await services.rescan(true)
+    expect(connectTools.mock.calls.length).toBe(connects)
+    expect(coder.listCalls).toBe(lists)
+  })
+
+  it('opens a remote job in VS Code through the Coder extension', async () => {
+    const project = (await addProject())!
+    const job = await handlers['jobs.create']({ projectId: project.id, kind: 'chat', prompt: 'Fix it' })
+    await handlers['jobs.openFolder'](job.id)
+    expect(host.opened).toEqual([])
+    expect(host.external).toEqual([
+      `vscode://coder.coder-remote/open?owner=alice&workspace=dev&folder=${encodeURIComponent(repo.path)}&agent=main`,
+    ])
+  })
+
+  it('browses folders in the workspace from its home, hiding dot folders', async () => {
+    for (const name of ['b', 'a', '.cache']) mkdirSync(join(home, name))
+    writeFileSync(join(home, 'file.txt'), 'x')
+    await expect(handlers['hosts.browse'](remote.id, null)).resolves.toEqual({
+      path: home,
+      parent: dirname(home),
+      folders: ['a', 'b'],
+    })
+    await expect(handlers['hosts.browse'](remote.id, join(home, 'a'))).resolves.toEqual({
+      path: join(home, 'a'),
+      parent: home,
+      folders: [],
+    })
+  })
+
+  it('lists, adds and removes workspaces and passes the Coder CLI through', async () => {
+    await expect(handlers['coder.status']()).resolves.toMatchObject({ state: 'ready' })
+    await expect(handlers['coder.workspaces']()).resolves.toEqual([
+      { workspace: 'alice/dev', status: 'running', agents: ['main'] },
+    ])
+    const added = await handlers['hosts.add']({ workspace: 'alice/other', agent: null })
+    await addProject()
+    const { hosts, states } = await handlers['hosts.list']()
+    expect(hosts.map((h) => h.workspace).sort()).toEqual(['alice/dev', 'alice/other'])
+    expect(states).toEqual([{ hostId: remote.id, connection: 'connected', message: null }])
+    await handlers['hosts.remove'](added.id)
+    expect((await handlers['hosts.list']()).hosts.map((h) => h.id)).toEqual([remote.id])
   })
 })

@@ -42,6 +42,18 @@ export interface Timers {
   clearTimeout(handle: unknown): void
 }
 
+/** Git, files, worktrees and repo scanning, all on `machine`; worktrees go under `worktreesDir`. */
+export function machineTools(machine: Machine, worktreesDir: string): MachineTools {
+  const git = new Git(machine)
+  return {
+    machine,
+    git,
+    files: new FileService(machine, git),
+    worktrees: new WorktreeManager(machine, git, worktreesDir),
+    scanner: new RepoScanner(machine),
+  }
+}
+
 const realTimers: Timers = {
   setTimeout: (fn, ms) => setTimeout(fn, ms),
   clearTimeout: (handle) => clearTimeout(handle as NodeJS.Timeout),
@@ -251,14 +263,7 @@ export class MachineRegistry {
     session.onClose(() => this.lost(connection))
     const machine = new CoderMachine(host, session)
     const home = await machine.homeDir()
-    const git = new Git(machine)
-    return {
-      machine,
-      git,
-      files: new FileService(machine, git),
-      worktrees: new WorktreeManager(machine, git, machine.path.join(home, '.loom', 'worktrees')),
-      scanner: new RepoScanner(machine),
-    }
+    return machineTools(machine, machine.path.join(home, '.loom', 'worktrees'))
   }
 
   /** The SSH session closed on its own (network, workspace stopped): forget it so the next call reconnects. */

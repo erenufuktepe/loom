@@ -3,6 +3,11 @@ import type {
   AuthState,
   CompareScope,
   CompareSides,
+  CoderStatus,
+  CoderWorkspace,
+  FolderListing,
+  Host,
+  HostState,
   Job,
   JiraCard,
   JiraStatus,
@@ -14,6 +19,7 @@ import type {
   ProjectLists,
   ProjectRoot,
   RepoInfo,
+  RemoteFolder,
   SkillInfo,
   FileChange,
   FileContent,
@@ -29,11 +35,12 @@ export interface LoomApi {
   }
   projects: {
     list(): Promise<ProjectLists>
-    add(): Promise<Project | null>
+    /** Adds a folder in a workspace, or, with no target, one picked on this computer. */
+    add(target?: RemoteFolder): Promise<Project | null>
     /** Deletes a project added on its own; hides a repo of a linked folder. */
     remove(projectId: string): Promise<void>
     /** Picks a folder and makes each git repo directly inside it a project. */
-    linkRoot(): Promise<ProjectRoot | null>
+    linkRoot(target?: RemoteFolder): Promise<ProjectRoot | null>
     unlinkRoot(rootId: string): Promise<void>
     /** Looks for new or deleted repos in every linked folder now. */
     rescan(): Promise<void>
@@ -45,6 +52,22 @@ export interface LoomApi {
   }
   skills: {
     list(projectId: string): Promise<SkillInfo[]>
+  }
+  coder: {
+    /** Whether the Coder CLI is installed and logged in. */
+    status(): Promise<CoderStatus>
+    workspaces(): Promise<CoderWorkspace[]>
+  }
+  hosts: {
+    list(): Promise<{ hosts: Host[]; states: HostState[] }>
+    /** Adding a workspace already in Loom returns it. */
+    add(input: { workspace: string; agent: string | null }): Promise<Host>
+    /** Refused while projects or linked folders still live on it. */
+    remove(hostId: string): Promise<void>
+    /** Starts a stopped workspace and waits until it runs. */
+    start(hostId: string): Promise<void>
+    /** The folders in `path` (null = the workspace's home), sorted, without dot folders. */
+    browse(hostId: string, path: string | null): Promise<FolderListing>
   }
   jobs: {
     list(): Promise<Job[]>
@@ -112,6 +135,13 @@ export const INVOKE_CHANNELS: readonly InvokeChannel[] = [
   'projects.repo',
   'projects.changes',
   'skills.list',
+  'coder.status',
+  'coder.workspaces',
+  'hosts.list',
+  'hosts.add',
+  'hosts.remove',
+  'hosts.start',
+  'hosts.browse',
   'jobs.list',
   'jobs.create',
   'jobs.send',

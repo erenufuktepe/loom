@@ -48,7 +48,10 @@ export class FileService {
     const current = await this.machine.stat(file)
     if (!current || current.mtimeMs !== baseMtimeMs) throw new FileConflictError(path)
     await this.machine.writeFile(file, text)
-    return { mtimeMs: (await this.machine.stat(file))?.mtimeMs ?? Date.now() }
+    // The next save is guarded by this time, so it must be the machine's own, never this computer's clock.
+    const saved = await this.machine.stat(file)
+    if (!saved) throw new Error(`Couldn't read ${path} back after saving it`)
+    return { mtimeMs: saved.mtimeMs }
   }
 
   private resolve(root: string, path: string): string {
