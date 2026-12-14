@@ -22,7 +22,7 @@ export function JobView({ jobId }: { jobId: string }) {
     () => Object.values(allPermissions).filter((request) => request.jobId === jobId),
     [allPermissions, jobId],
   )
-  const costVisible = useCostVisible()
+  const costVisible = useCostVisible(project?.hostId ?? null)
   const activity = useLoom((s) => s.activities[jobId])
   const openFolder = useLoom((s) => s.openFolder)
   const setSideView = useLoom((s) => s.setSideView)

@@ -1,12 +1,14 @@
 import { create } from 'zustand'
 import type {
   ApprovalMode,
-  AuthState,
+  CoderStatus,
   CompareScope,
   FileChange,
   FileContent,
   FileList,
   GitHubPullRequests,
+  Host,
+  HostState,
   Job,
   JobActivity,
   JiraCard,
@@ -21,10 +23,10 @@ import type {
   SkillInfo,
   TranscriptEntry,
 } from '@shared/models'
+import { costVisibleFor, type AuthView } from './hosts'
 import { compareKey, isDirty, toCompareFile, type ChangeRef, type CompareFile } from './compare'
 import { closeTabs, closesWithProject, openTab, pinTab, sameScope, tabKey, tabScope, type EditorTab } from './editors'
 
-type AuthView = AuthState | { status: 'checking' }
 export interface JobDraft {
   prompt: string
   title?: string
@@ -63,8 +65,14 @@ export type DiffLayout = 'split' | 'inline'
 type SkillsView = { status: 'loading' } | { status: 'ready'; skills: SkillInfo[] } | { status: 'error'; message: string }
 
 export interface LoomState {
+  /** The local machine's login, for the login screen. */
   auth: AuthView
+  /** Login per machine: a host id, or 'local'. */
+  auths: Record<string, AuthView>
   authBypassed: boolean
+  hosts: Host[]
+  hostStates: Record<string, HostState>
+  coder: CoderStatus | null
   projects: Project[]
   /** Linked folders: every git repo directly inside is a project. */
   roots: ProjectRoot[]
@@ -106,6 +114,10 @@ export interface LoomState {
 
   init(): Promise<void>
   checkAuth(): Promise<void>
+  loadHosts(): Promise<void>
+  checkHostAuth(hostId: string): Promise<void>
+  startHost(hostId: string): Promise<void>
+  removeHost(hostId: string): Promise<void>
   bypassAuth(): void
   setApprovalMode(mode: ApprovalMode): Promise<void>
   addProject(): Promise<void>
@@ -177,11 +189,16 @@ export function jobScope(job: Job): CompareScope {
 }
 
 /** Dollar figures are hidden on a Claude subscription, where they are API-price estimates, not charges. */
-export const useCostVisible = () => useLoom((s) => !(s.auth.status === 'ok' && s.auth.subscription))
+export const useCostVisible = (hostId: string | null) =>
+  useLoom((s) => costVisibleFor(s.auths[hostId ?? 'local']))
 
 export const useLoom = create<LoomState>()((set, get) => ({
   auth: { status: 'checking' },
+  auths: { local: { status: 'checking' } },
   authBypassed: false,
+  hosts: [],
+  hostStates: {},
+  coder: null,
   projects: [],
   roots: [],
   jobs: {},
@@ -229,6 +246,7 @@ export const useLoom = create<LoomState>()((set, get) => ({
       permissions: Object.fromEntries(pending.map((request) => [request.id, request])),
     })
     void get().loadPullRequests()
+    void get().loadHosts()
     void api()
       .jira.status()
       .then((jira) => {
@@ -239,8 +257,38 @@ export const useLoom = create<LoomState>()((set, get) => ({
   },
 
   async checkAuth() {
-    set({ auth: { status: 'checking' } })
-    set({ auth: await api().auth.check() })
+    set((state) => ({ auth: { status: 'checking' }, auths: { ...state.auths, local: { status: 'checking' } } }))
+    const auth = await api().auth.check()
+    set((state) => ({ auth, auths: { ...state.auths, local: auth } }))
+  },
+
+  async loadHosts() {
+    const [{ hosts, states }, coder] = await Promise.all([api().hosts.list(), api().coder.status()])
+    set({ hosts, coder, hostStates: Object.fromEntries(states.map((state) => [state.hostId, state])) })
+  },
+
+  async checkHostAuth(hostId) {
+    set((state) => ({ auths: { ...state.auths, [hostId]: { status: 'checking' } } }))
+    let auth: AuthView
+    try {
+      auth = await api().auth.check(hostId)
+    } catch (error) {
+      auth = { status: 'error', message: error instanceof Error ? error.message : String(error) }
+    }
+    set((state) => ({ auths: { ...state.auths, [hostId]: auth } }))
+  },
+
+  async startHost(hostId) {
+    await api().hosts.start(hostId)
+  },
+
+  async removeHost(hostId) {
+    await api().hosts.remove(hostId)
+    set((state) => {
+      const { [hostId]: _state, ...hostStates } = state.hostStates
+      const { [hostId]: _auth, ...auths } = state.auths
+      return { hosts: state.hosts.filter((host) => host.id !== hostId), hostStates, auths }
+    })
   },
 
   bypassAuth() {
@@ -602,6 +650,10 @@ export const useLoom = create<LoomState>()((set, get) => ({
           const { [event.requestId]: _resolved, ...permissions } = state.permissions
           return { permissions }
         })
+        return
+      case 'host':
+        set((state) => ({ hostStates: { ...state.hostStates, [event.state.hostId]: event.state } }))
+        if (!get().hosts.some((host) => host.id === event.state.hostId)) void get().loadHosts()
         return
       case 'projects':
         putProjectLists(set, event.lists)

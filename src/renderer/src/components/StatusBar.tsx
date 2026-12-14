@@ -1,18 +1,24 @@
 import { APPROVAL_MODES, isApprovalMode } from '@shared/models'
 import { compareKey } from '../state/compare'
-import { useCostVisible, useLoom, workScope } from '../state/store'
+import { costVisibleFor } from '../state/hosts'
+import { useLoom, workScope } from '../state/store'
 import { BranchIcon } from './Icons'
 
 export function StatusBar() {
   const auth = useLoom((s) => s.auth)
   const jobs = useLoom((s) => s.jobs)
   const approvalMode = useLoom((s) => s.approvalMode)
-  const costVisible = useCostVisible()
+  const auths = useLoom((s) => s.auths)
+  const projects = useLoom((s) => s.projects)
   const setApprovalMode = useLoom((s) => s.setApprovalMode)
   const all = Object.values(jobs)
   const running = all.filter((job) => job.status === 'running' || job.status === 'needs-approval').length
   const queued = all.filter((job) => job.status === 'queued').length
-  const cost = all.reduce((sum, job) => sum + job.costUsd, 0)
+  // Only jobs on machines whose login shows dollars count: plan usage isn't a charge.
+  const hostOf = new Map(projects.map((project) => [project.id, project.hostId]))
+  const countedJobs = all.filter((job) => costVisibleFor(auths[hostOf.get(job.projectId) ?? 'local']))
+  const cost = countedJobs.reduce((sum, job) => sum + job.costUsd, 0)
+  const costVisible = countedJobs.length > 0 || costVisibleFor(auths.local)
   const where = useLoom((s) => {
     const job = s.activeJobId ? s.jobs[s.activeJobId] : undefined
     if (job?.worktree) return job.worktree.branch
