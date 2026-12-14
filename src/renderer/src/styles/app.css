@@ -1464,6 +1464,14 @@ button.status-item:hover:not(:disabled) {
 .site .muted {
   font-size: 12px;
 }
+.card-group + .card-group {
+  margin-top: 6px;
+}
+.card-group-title {
+  padding: 4px 20px 2px;
+  font-size: 11px;
+  color: var(--text);
+}
 .card-list {
   list-style: none;
   margin: 0;

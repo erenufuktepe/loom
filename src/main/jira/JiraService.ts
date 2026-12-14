@@ -7,7 +7,7 @@ import { JiraResultParser } from './JiraResultParser'
 
 const SITE_KEY = 'jira.site'
 const FOLDERS_KEY = 'jira.folders'
-const IN_PROGRESS_JQL = 'assignee = currentUser() AND statusCategory = "In Progress" ORDER BY updated DESC'
+const MY_CARDS_JQL = 'assignee = currentUser() AND statusCategory in ("To Do", "In Progress") ORDER BY updated DESC'
 const FIELDS = ['summary', 'status', 'priority', 'issuetype', 'updated', 'project']
 
 export interface JiraAuth {
@@ -21,7 +21,7 @@ type Phase =
   | { state: 'choose-site'; sites: JiraSite[] }
 
 /**
- * The Jira panel's data: one Jira site, the signed-in user's in-progress cards,
+ * The Jira panel's data: one Jira site, the signed-in user's to-do and in-progress cards,
  * and which Loom project each Jira project was last worked in.
  */
 export class JiraService {
@@ -102,9 +102,9 @@ export class JiraService {
       try {
         const result = await this.mcp.callTool('searchJiraIssuesUsingJql', {
           cloudId: site.id,
-          jql: IN_PROGRESS_JQL,
+          jql: MY_CARDS_JQL,
           fields: FIELDS,
-          maxResults: 50,
+          maxResults: 100,
         })
         this.cache = { at: this.now(), siteId: site.id, cards: this.parser.cards(result, site) }
       } catch (error) {

@@ -30,7 +30,7 @@ function JiraHeader({ open, onToggle }: { open: boolean; onToggle: () => void })
     <div className="section-head">
       <button className="section-toggle" onClick={onToggle} aria-expanded={open}>
         <ChevronIcon open={open} />
-        Jira{site ? ' · in progress' : ''}
+        Jira
         {cards.status === 'ready' && <span className="count">{cards.cards.length}</span>}
       </button>
       {site && (
@@ -77,7 +77,7 @@ function JiraBody() {
     case 'disconnected':
       return (
         <div className="jira-note">
-          <p className="muted">See the cards assigned to you that are in progress, and start jobs from them.</p>
+          <p className="muted">See the cards assigned to you, to do and in progress, and start jobs from them.</p>
           {jira.message && <p className="error-text">{jira.message}</p>}
           <button onClick={() => void connectJira()}>Connect Jira</button>
         </div>
@@ -106,15 +106,31 @@ function JiraBody() {
     case 'connected':
       if (cards.status === 'idle' || cards.status === 'loading') return <p className="jira-note muted">Loading cards…</p>
       if (cards.status === 'error') return <p className="jira-note error-text">{cards.message}</p>
-      if (cards.cards.length === 0) return <p className="jira-note muted">Nothing in progress.</p>
+      if (cards.cards.length === 0) return <p className="jira-note muted">Nothing to do or in progress.</p>
       return (
-        <ul className="card-list">
-          {cards.cards.map((card) => (
-            <CardRow key={card.key} card={card} />
-          ))}
-        </ul>
+        <>
+          <CardGroup title="In progress" cards={cards.cards.filter((card) => card.stage === 'in-progress')} />
+          <CardGroup title="To do" cards={cards.cards.filter((card) => card.stage === 'todo')} />
+        </>
       )
   }
+}
+
+/** One list of cards under a small heading; left out when it has none. */
+function CardGroup({ title, cards }: { title: string; cards: JiraCard[] }) {
+  if (cards.length === 0) return null
+  return (
+    <div className="card-group">
+      <div className="card-group-title">
+        {title} <span className="muted">{cards.length}</span>
+      </div>
+      <ul className="card-list">
+        {cards.map((card) => (
+          <CardRow key={card.key} card={card} />
+        ))}
+      </ul>
+    </div>
+  )
 }
 
 function CardRow({ card }: { card: JiraCard }) {

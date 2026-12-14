@@ -59,15 +59,15 @@ describe('JiraService', () => {
     await expect(connectTo()).resolves.toMatchObject({ state: 'disconnected', message: expect.stringContaining('no Jira site') })
   })
 
-  it('searches the chosen site for my in-progress cards', async () => {
+  it('searches the chosen site for my to-do and in-progress cards', async () => {
     await connectTo(acme)
     mcp.responses.set('searchJiraIssuesUsingJql', { issues: [issue('APP-1')] })
     const cards = await service.cards()
     expect(cards.map((c) => c.key)).toEqual(['APP-1'])
     const search = mcp.calls.find((c) => c.name === 'searchJiraIssuesUsingJql')!
-    expect(search.args).toMatchObject({ cloudId: 'c1', maxResults: 50 })
+    expect(search.args).toMatchObject({ cloudId: 'c1', maxResults: 100 })
     expect(search.args.jql).toContain('assignee = currentUser()')
-    expect(search.args.jql).toContain('statusCategory = "In Progress"')
+    expect(search.args.jql).toContain('statusCategory in ("To Do", "In Progress")')
   })
 
   it('serves from cache until it is stale or a refresh is asked for', async () => {

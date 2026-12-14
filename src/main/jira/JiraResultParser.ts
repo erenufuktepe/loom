@@ -28,6 +28,8 @@ export class JiraResultParser {
         projectKey: str(field(fields.project, 'key')) ?? key.split('-')[0]!,
         summary: str(fields.summary) ?? '',
         status: str(field(fields.status, 'name')) ?? '',
+        // Jira's category keys: 'new' is To Do, 'indeterminate' is In Progress.
+        stage: str(field(field(fields.status, 'statusCategory'), 'key')) === 'new' ? 'todo' : 'in-progress',
         type: str(field(fields.issuetype, 'name')),
         priority: str(field(fields.priority, 'name')),
         updated: str(fields.updated),

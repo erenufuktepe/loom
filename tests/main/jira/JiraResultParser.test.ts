@@ -46,6 +46,7 @@ describe('JiraResultParser', () => {
         projectKey: 'APP',
         summary: 'Fix login',
         status: 'In Review',
+        stage: 'in-progress',
         type: 'Bug',
         priority: 'High',
         updated: '2026-12-01T10:00:00.000+0000',
@@ -63,5 +64,18 @@ describe('JiraResultParser', () => {
   it('returns nothing for results it does not recognise', () => {
     expect(parser.cards('No issues found', site)).toEqual([])
     expect(parser.cards({ issues: [] }, site)).toEqual([])
+  })
+
+  it("sorts cards by Jira's status category, so custom status names land in the right list", () => {
+    const withCategory = (key: string, category?: string) => ({
+      key,
+      fields: { summary: key, status: { name: 'Whatever', ...(category ? { statusCategory: { key: category } } : {}) } },
+    })
+    const cards = parser.cards([withCategory('A-1', 'new'), withCategory('A-2', 'indeterminate'), withCategory('A-3')], site)
+    expect(cards.map((card) => [card.key, card.stage])).toEqual([
+      ['A-1', 'todo'],
+      ['A-2', 'in-progress'],
+      ['A-3', 'in-progress'],
+    ])
   })
 })

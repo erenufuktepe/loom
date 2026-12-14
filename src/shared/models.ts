@@ -202,6 +202,8 @@ export interface JiraCard {
   projectKey: string
   summary: string
   status: string
+  /** Which list it goes in, from Jira's status category (custom status names vary). */
+  stage: 'todo' | 'in-progress'
   type: string | null
   priority: string | null
   updated: string | null

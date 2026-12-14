@@ -21,6 +21,7 @@ describe('cardPrompt', () => {
       projectKey: 'APP',
       summary: 'Fix login',
       status: 'In Progress',
+      stage: 'in-progress',
       type: 'Bug',
       priority: null,
       updated: null,
