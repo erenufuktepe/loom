@@ -56,6 +56,15 @@ export interface CoderWorkspace {
   agents: string[]
 }
 
+export type HostConnection = 'idle' | 'connecting' | 'connected' | 'stopped' | 'starting' | 'unreachable'
+
+/** Where Loom's connection to a workspace stands; `message` says why for `stopped` and `unreachable`. */
+export interface HostState {
+  hostId: string
+  connection: HostConnection
+  message: string | null
+}
+
 export interface ProjectLists {
   projects: Project[]
   roots: ProjectRoot[]
@@ -198,6 +207,7 @@ export type LoomEvent =
   | { type: 'permission-resolved'; requestId: string }
   | { type: 'jira'; status: JiraStatus }
   | { type: 'projects'; lists: ProjectLists }
+  | { type: 'host'; state: HostState }
 
 export interface PullRequest {
   /** owner/name */

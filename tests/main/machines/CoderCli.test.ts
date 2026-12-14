@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { CoderCli, parseWorkspaces } from '../../../src/main/machines/CoderCli'
+import { CoderCli, explainCliFailure, parseWorkspaces } from '../../../src/main/machines/CoderCli'
 import { CommandError } from '../../../src/main/platform/runCommand'
 
 const listJson = JSON.stringify([
@@ -83,5 +83,21 @@ describe('CoderCli other calls', () => {
     const host = { id: 'h', kind: 'coder' as const, workspace: 'alice/dev', agent: null, label: 'dev' }
     expect(cli.stdioTarget(host)).toBe('alice/dev')
     expect(cli.stdioTarget({ ...host, agent: 'gpu' })).toBe('alice/dev.gpu')
+  })
+})
+
+describe('CoderCli binary', () => {
+  it('runs commands with the binary it was given', async () => {
+    await expect(new CoderCli(undefined, 'loom-test-no-such-coder').workspaces()).rejects.toThrow(
+      'loom-test-no-such-coder is not installed or not on PATH',
+    )
+  })
+})
+
+describe('explainCliFailure', () => {
+  it('maps network and login failures to the user copy and leaves others alone', () => {
+    expect(explainCliFailure('dial tcp: timeout')).toBe("Can't reach Coder. Are you connected to the VPN? dial tcp: timeout")
+    expect(explainCliFailure('not logged in')).toBe('Run `coder login <your Coder URL>` in a terminal, then try again.')
+    expect(explainCliFailure('workspace agent is not connected')).toBe('workspace agent is not connected')
   })
 })

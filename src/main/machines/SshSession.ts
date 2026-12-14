@@ -59,6 +59,25 @@ function adaptSftp(wrapper: SFTPWrapper): SftpLike {
   }
 }
 
+/**
+ * Opens one channel on demand and hands the same one to every caller. A channel that failed to open or has
+ * closed is dropped, so the next call opens a new one. `open` calls `onClosed` when its channel closes.
+ */
+export function reuseChannel<T>(open: (onClosed: () => void) => Promise<T>): () => Promise<T> {
+  let current: Promise<T> | null = null
+  return () => {
+    if (current) return current
+    const opening = open(() => {
+      if (current === opening) current = null
+    })
+    current = opening
+    opening.catch(() => {
+      if (current === opening) current = null
+    })
+    return opening
+  }
+}
+
 /** Adapts an ssh2 `Client` running over `sock` (the stdio of `coder ssh --stdio`). */
 export function connectSsh(sock: Duplex): Promise<SshSession> {
   return new Promise((resolve, reject) => {
@@ -73,7 +92,16 @@ export function connectSsh(sock: Duplex): Promise<SshSession> {
     })
     client.on('ready', () => {
       ready = true
-      let sftp: Promise<SftpLike> | null = null
+      const sftp = reuseChannel(
+        (onClosed) =>
+          new Promise<SftpLike>((resolveSftp, rejectSftp) => {
+            client.sftp((error, wrapper) => {
+              if (error) return rejectSftp(error)
+              wrapper.on('close', onClosed)
+              resolveSftp(adaptSftp(wrapper))
+            })
+          }),
+      )
       resolve({
         exec: (command) =>
           new Promise((resolveExec, rejectExec) => {
@@ -87,12 +115,7 @@ export function connectSsh(sock: Duplex): Promise<SshSession> {
               resolveExec({ stdout: stream, stderr: stream.stderr, stdin: stream, exit, close: () => stream.close() })
             })
           }),
-        sftp: () => {
-          sftp ??= new Promise<SftpLike>((resolveSftp, rejectSftp) => {
-            client.sftp((error, wrapper) => (error ? rejectSftp(error) : resolveSftp(adaptSftp(wrapper))))
-          })
-          return sftp
-        },
+        sftp,
         close: () => client.end(),
         onClose: (listener) => {
           closeListeners.push(listener)

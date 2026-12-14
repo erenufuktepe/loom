@@ -27,12 +27,24 @@ export function parseWorkspaces(json: string): CoderWorkspace[] {
   })
 }
 
+/** A failed `coder` call's message as the user should read it: the VPN or login copy when it is one of those. */
+export function explainCliFailure(message: string): string {
+  if (LOGGED_OUT.test(message)) return LOGIN_COPY
+  if (UNREACHABLE.test(message)) return `${VPN_COPY} ${message}`
+  return message
+}
+
 /** The `coder` CLI: login state, workspaces, starting one, and the stdio tunnel SSH rides on. */
 export class CoderCli {
+  private readonly run: (args: string[]) => Promise<string>
+
+  /** `run` replaces running the binary (tests); `openStdio` always spawns `binary`. */
   constructor(
-    private readonly run: (args: string[]) => Promise<string> = (args) => runCommand('coder', args),
+    run?: (args: string[]) => Promise<string>,
     private readonly binary = 'coder',
-  ) {}
+  ) {
+    this.run = run ?? ((args) => runCommand(this.binary, args))
+  }
 
   async status(): Promise<CoderStatus> {
     try {
@@ -68,9 +80,9 @@ export class CoderCli {
       return await this.run(args)
     } catch (error) {
       if (!(error instanceof CommandError) || error.missing) throw error
-      if (LOGGED_OUT.test(error.message)) throw new CommandError(LOGIN_COPY, error.exitCode)
-      if (UNREACHABLE.test(error.message)) throw new CommandError(`${VPN_COPY} ${error.message}`, error.exitCode)
-      throw error
+      const message = explainCliFailure(error.message)
+      if (message === error.message) throw error
+      throw new CommandError(message, error.exitCode)
     }
   }
 }
