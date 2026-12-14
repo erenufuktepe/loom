@@ -31,7 +31,8 @@ import type {
 
 export interface LoomApi {
   auth: {
-    check(): Promise<AuthState>
+    /** On this computer, or with a host id inside that Coder workspace. */
+    check(hostId?: string | null): Promise<AuthState>
   }
   projects: {
     list(): Promise<ProjectLists>

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { homedir } from 'node:os'
 import type {
   CompareScope,
@@ -15,9 +16,11 @@ import type {
   RemoteFolder,
   RepoInfo,
   SaveResult,
+  AuthState,
+  SkillInfo,
 } from '@shared/models'
-import { AgentSession, type QueryFn } from './agent/AgentSession'
-import { ClaudeProbe } from './agent/ClaudeProbe'
+import { AgentSession, errorMessage, type QueryFn } from './agent/AgentSession'
+import { ClaudeProbe, type ProbeHost } from './agent/ClaudeProbe'
 import { PermissionBroker } from './agent/PermissionBroker'
 import type { LoomDatabase } from './db/LoomDatabase'
 import { FileConflictError } from './files/FileService'
@@ -25,11 +28,13 @@ import { GitHubService } from './github/GitHubService'
 import type { Handlers } from './ipc/registerHandlers'
 import type { ToolCaller } from './jira/AtlassianMcpClient'
 import { JiraService, type JiraAuth } from './jira/JiraService'
-import { JobManager } from './jobs/JobManager'
+import { JobManager, type SessionContext } from './jobs/JobManager'
 import { JobStore } from './jobs/JobStore'
 import type { CoderCli } from './machines/CoderCli'
 import type { HostStore } from './machines/HostStore'
+import type { Machine, ProcessMachine } from './machines/Machine'
 import type { MachineRegistry, MachineTools } from './machines/MachineRegistry'
+import { checkRemoteClaude, killStale, remoteSpawner, type RemoteClaude } from './machines/remoteClaude'
 import { ProjectStore } from './projects/ProjectStore'
 import { ApprovalModeSetting } from './settings/ApprovalModeSetting'
 import { SettingsStore } from './settings/SettingsStore'
@@ -80,6 +85,8 @@ export class LoomServices {
   private readonly host: ServiceHost
   private readonly now: () => number
   private lastScanAt: number | null = null
+  /** Each workspace's Claude Code, checked once per run of Loom (a failed check is tried again). */
+  private readonly remoteClaude = new Map<string, Promise<RemoteClaude>>()
 
   constructor(options: LoomServicesOptions) {
     const { database, queryFn, host, atlassian, github, claudeExecutable } = options
@@ -117,13 +124,17 @@ export class LoomServices {
       approvalMode: () => this.approvalMode.get(),
       emit: (event) => host.emit(event),
       createSession: (config, onEvent) => new AgentSession(config, onEvent, queryFn),
+      sessionContext: (job, project) => this.sessionContext(job, project),
       onTurnEnd: (job) => host.notify(job.title, job.status === 'failed' ? 'Job failed' : 'Job finished'),
     })
+    this.machines.onConnectionLost((hostId) =>
+      this.manager.connectionLost(hostId, this.hosts.get(hostId)?.workspace ?? 'the workspace'),
+    )
   }
 
   handlers(): Handlers {
     return {
-      'auth.check': () => this.probe.auth(homedir()),
+      'auth.check': (hostId) => this.checkAuth(hostId ?? null),
       'projects.list': () => Promise.resolve(this.projectLists()),
       'projects.add': (target) => this.addProject(target),
       'projects.remove': (projectId) => this.removeProject(projectId),
@@ -143,7 +154,7 @@ export class LoomServices {
         const project = this.requireProject(projectId)
         return (await this.toolsOf(project)).worktrees.projectChanges(project.path)
       },
-      'skills.list': (projectId) => this.probe.skills(this.requireProject(projectId).path),
+      'skills.list': (projectId) => this.skills(projectId),
       'coder.status': () => this.coder.status(),
       'coder.workspaces': () => this.coder.workspaces(),
       'hosts.list': () => Promise.resolve({ hosts: this.hosts.list(), states: this.machines.states() }),
@@ -193,6 +204,62 @@ export class LoomServices {
   shutdown(): void {
     this.manager.shutdown()
     void this.jira.disconnectQuietly()
+  }
+
+  /** A local job runs in its folder here; a workspace job runs Claude Code in the workspace, holding its connection. */
+  private sessionContext(job: Job, project: Project): SessionContext | Promise<SessionContext> {
+    const cwd = job.worktree?.path ?? project.path
+    if (project.hostId === null) return { cwd }
+    return this.remoteSessionContext(project.hostId, job.id, cwd)
+  }
+
+  private async remoteSessionContext(hostId: string, jobId: string, cwd: string): Promise<SessionContext> {
+    const { machine, claude } = await this.remoteLaunch(hostId)
+    // A process left by a connection that dropped mid-turn would still be editing the same files.
+    await killStale(machine, jobId)
+    return { cwd, spawn: remoteSpawner(machine, jobId, claude.path), release: this.machines.hold(hostId) }
+  }
+
+  /** The workspace's machine and its checked Claude Code. */
+  private async remoteLaunch(hostId: string): Promise<{ machine: ProcessMachine; claude: RemoteClaude }> {
+    const label = this.requireHost(hostId).workspace
+    const { machine } = await this.machines.tools(hostId)
+    if (!canSpawn(machine)) throw new Error(`Loom can't start Claude Code in ${label}.`)
+    let claude = this.remoteClaude.get(hostId)
+    if (!claude) {
+      const checking = checkRemoteClaude(machine, label)
+      this.remoteClaude.set(hostId, checking)
+      checking.catch(() => {
+        if (this.remoteClaude.get(hostId) === checking) this.remoteClaude.delete(hostId)
+      })
+      claude = checking
+    }
+    return { machine, claude: await claude }
+  }
+
+  /** A probe on a workspace; each probe has its own pid file, so it never touches a job's. */
+  private async probeHost(hostId: string): Promise<{ on: ProbeHost; machine: ProcessMachine }> {
+    const { machine, claude } = await this.remoteLaunch(hostId)
+    return { machine, on: { hostId, spawn: remoteSpawner(machine, `probe-${randomUUID()}`, claude.path) } }
+  }
+
+  /** Who Claude Code is logged in as, on this computer or in a workspace. */
+  private async checkAuth(hostId: string | null): Promise<AuthState> {
+    if (hostId === null) return this.probe.auth(homedir())
+    try {
+      const { machine, on } = await this.probeHost(hostId)
+      // This computer's environment says nothing about the workspace's.
+      return await this.probe.auth(await machine.homeDir(), {}, on)
+    } catch (error) {
+      return { status: 'error', message: errorMessage(error) }
+    }
+  }
+
+  /** The skills Claude Code sees in a project's folder, on the project's machine. */
+  private async skills(projectId: string): Promise<SkillInfo[]> {
+    const project = this.requireProject(projectId)
+    if (project.hostId === null) return this.probe.skills(project.path)
+    return this.probe.skills(project.path, (await this.probeHost(project.hostId)).on)
   }
 
   private async createJob(input: NewJobInput): Promise<Job> {
@@ -433,6 +500,10 @@ export class LoomServices {
     if (!project) throw new Error('Project not found')
     return project
   }
+}
+
+function canSpawn(machine: Machine): machine is ProcessMachine {
+  return typeof (machine as Partial<ProcessMachine>).spawn === 'function'
 }
 
 /** The VS Code link that opens `folder` in a Coder workspace through the Coder extension. */

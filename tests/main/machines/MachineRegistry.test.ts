@@ -220,6 +220,19 @@ describe('MachineRegistry', () => {
     expect(connect).toHaveBeenCalledTimes(2)
   })
 
+  it('tells listeners when a connection drops, but not when it closes for being idle', async () => {
+    const { registry, clock, sessions } = setup()
+    const lost: string[] = []
+    registry.onConnectionLost((hostId) => lost.push(hostId))
+    await registry.tools(host.id)
+    await clock.advance(600_000)
+    expect(sessions[0]!.close).toHaveBeenCalled()
+    expect(lost).toEqual([])
+    await registry.tools(host.id)
+    sessions[1]!.close()
+    expect(lost).toEqual([host.id])
+  })
+
   it('starts a workspace and polls every 3 seconds until it runs', async () => {
     const { registry, cli, clock, states } = setup()
     cli.statuses = ['starting', 'starting', 'running']

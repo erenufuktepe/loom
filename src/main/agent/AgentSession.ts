@@ -1,4 +1,12 @@
-import type { CanUseTool, Options, Query, SDKUserMessage, query } from '@anthropic-ai/claude-agent-sdk'
+import type {
+  CanUseTool,
+  Options,
+  Query,
+  SDKUserMessage,
+  SpawnedProcess,
+  SpawnOptions,
+  query,
+} from '@anthropic-ai/claude-agent-sdk'
 import type { ApprovalMode } from '@shared/models'
 import { MessageNormalizer, type NormalizedMessage } from './MessageNormalizer'
 import { MessageQueue } from './MessageQueue'
@@ -13,6 +21,8 @@ export interface SessionConfig {
   canUseTool: CanUseTool
   permissionMode: ApprovalMode
   claudeExecutable?: string
+  /** Starts Claude Code somewhere else (a Coder workspace) instead of the local CLI. */
+  spawn?: (options: SpawnOptions) => SpawnedProcess
 }
 
 /** What JobManager needs from a session; AgentSession is the real one, tests use fakes. */
@@ -46,6 +56,9 @@ export class AgentSession implements Session {
   }
 
   static options(config: SessionConfig, abortController: AbortController): Options {
+    const start: Partial<Options> = config.spawn
+      ? { spawnClaudeCodeProcess: config.spawn }
+      : { pathToClaudeCodeExecutable: config.claudeExecutable }
     return {
       cwd: config.cwd,
       resume: config.resume ?? undefined,
@@ -55,7 +68,7 @@ export class AgentSession implements Session {
       settingSources: ['user', 'project', 'local'],
       systemPrompt: { type: 'preset', preset: 'claude_code' },
       includePartialMessages: true,
-      pathToClaudeCodeExecutable: config.claudeExecutable,
+      ...start,
     }
   }
 

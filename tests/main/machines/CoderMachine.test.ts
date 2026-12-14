@@ -15,8 +15,32 @@ function fakeExec(out: string, err: string, code: number | null): SshExec {
   const stderr = new PassThrough()
   stdout.end(out)
   stderr.end(err)
-  return { stdout, stderr, stdin: new PassThrough(), exit: Promise.resolve({ code, signal: null }), close: vi.fn() }
+  return {
+    stdout,
+    stderr,
+    stdin: new PassThrough(),
+    exit: Promise.resolve({ code, signal: null }),
+    close: vi.fn(),
+    signal: vi.fn(),
+  }
 }
+
+/** A channel that stays open until the test ends it. */
+function liveExec() {
+  let finish: (exit: { code: number | null; signal: string | null }) => void = () => {}
+  const exit = new Promise<{ code: number | null; signal: string | null }>((resolve) => (finish = resolve))
+  const channel = {
+    stdout: new PassThrough(),
+    stderr: new PassThrough(),
+    stdin: new PassThrough(),
+    exit,
+    close: vi.fn(() => finish({ code: null, signal: null })),
+    signal: vi.fn(),
+  } satisfies SshExec
+  return { channel, finish }
+}
+
+const flush = () => new Promise((resolve) => setImmediate(resolve))
 
 function fakeSession(sftp: Partial<SftpLike> = {}, exec: SshSession['exec'] = vi.fn()) {
   const session: SshSession = {
@@ -103,5 +127,75 @@ describe('CoderMachine', () => {
     const machine = new CoderMachine(host, fakeSession())
     expect(machine.hostId).toBe('h1')
     expect(machine.path.join('/a', 'b')).toBe('/a/b')
+  })
+
+  describe('spawn', () => {
+    it('runs the command in the cwd with the given environment, quoted', () => {
+      const exec = vi.fn().mockResolvedValue(liveExec().channel)
+      new CoderMachine(host, fakeSession({}, exec)).spawn('bash', ['-lc', "echo it's"], {
+        cwd: '/home/alice/my app',
+        env: { CLAUDE_CODE_ENTRYPOINT: 'sdk-ts', CLAUDE_CODE_UNSET: undefined },
+      })
+      expect(exec).toHaveBeenCalledWith(
+        "cd '/home/alice/my app' && env 'CLAUDE_CODE_ENTRYPOINT=sdk-ts' 'bash' '-lc' 'echo it'\\''s'",
+      )
+    })
+
+    it('pipes stdin, stdout and stderr through the channel and reports the exit', async () => {
+      const { channel, finish } = liveExec()
+      const process = new CoderMachine(host, fakeSession({}, vi.fn().mockResolvedValue(channel))).spawn('claude', [], {
+        env: {},
+      })
+      const exits: unknown[][] = []
+      process.on('exit', (...args) => exits.push(args))
+      const written: string[] = []
+      channel.stdin.on('data', (chunk: Buffer) => written.push(chunk.toString()))
+      const read: string[] = []
+      process.stdout.on('data', (chunk: Buffer) => read.push(chunk.toString()))
+      process.stdin.write('{"type":"user"}\n')
+      await flush()
+      channel.stdout.write('{"type":"result"}\n')
+      await flush()
+      expect(written).toEqual(['{"type":"user"}\n'])
+      expect(read).toEqual(['{"type":"result"}\n'])
+      expect(process.exitCode).toBeNull()
+      finish({ code: 0, signal: null })
+      await flush()
+      expect(exits).toEqual([[0, null]])
+      expect(process.exitCode).toBe(0)
+    })
+
+    it('kill sends the signal on the channel, then closes it', async () => {
+      const { channel } = liveExec()
+      const process = new CoderMachine(host, fakeSession({}, vi.fn().mockResolvedValue(channel))).spawn('claude', [], {
+        env: {},
+      })
+      await flush()
+      expect(process.kill('SIGTERM')).toBe(true)
+      expect(process.killed).toBe(true)
+      expect(channel.signal).toHaveBeenCalledWith('TERM')
+      expect(channel.close).toHaveBeenCalled()
+    })
+
+    it('closes a channel that opens after the process was killed', async () => {
+      const { channel } = liveExec()
+      const process = new CoderMachine(host, fakeSession({}, vi.fn().mockResolvedValue(channel))).spawn('claude', [], {
+        env: {},
+      })
+      process.kill('SIGTERM')
+      await flush()
+      expect(channel.close).toHaveBeenCalled()
+    })
+
+    it('reports a channel that fails to open as an error', async () => {
+      const process = new CoderMachine(
+        host,
+        fakeSession({}, vi.fn().mockRejectedValue(new Error('Channel open failure'))),
+      ).spawn('claude', [], { env: {} })
+      const errors: Error[] = []
+      process.on('error', (error) => errors.push(error))
+      await flush()
+      expect(errors.map((error) => error.message)).toEqual(['Channel open failure'])
+    })
   })
 })

@@ -1,10 +1,13 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { LoomEvent } from '@shared/models'
 import { PermissionBroker } from '../../../src/main/agent/PermissionBroker'
-import { JobManager } from '../../../src/main/jobs/JobManager'
+import { JobManager, type SessionContext } from '../../../src/main/jobs/JobManager'
 import { JobStore } from '../../../src/main/jobs/JobStore'
+import { HostStore } from '../../../src/main/machines/HostStore'
 import { ProjectStore } from '../../../src/main/projects/ProjectStore'
 import { FakeSessions, ManualTimers, memoryDatabase } from '../../fixtures'
+
+const flush = () => new Promise((resolve) => setImmediate(resolve))
 
 describe('JobManager', () => {
   let jobs: JobStore
@@ -15,9 +18,11 @@ describe('JobManager', () => {
   let manager: JobManager
   let broker: PermissionBroker
   let projectId: string
+  let hostId: string
 
   beforeEach(() => {
     const database = memoryDatabase()
+    hostId = new HostStore(database).add({ workspace: 'alice/dev', agent: null }).id
     jobs = new JobStore(database)
     projects = new ProjectStore(database)
     sessions = new FakeSessions()
@@ -387,5 +392,104 @@ describe('JobManager', () => {
     chat('b')
     manager.shutdown()
     expect(sessions.all.every((session) => session.closed)).toBe(true)
+  })
+
+  describe('session context', () => {
+    let remoteId: string
+    let contexts: { job: string; resolve: (context: SessionContext) => void; reject: (error: Error) => void }[]
+    let released: number
+    let remote: JobManager
+
+    beforeEach(() => {
+      remoteId = projects.add('/home/alice/app', hostId).id
+      contexts = []
+      released = 0
+      remote = new JobManager({
+        jobs,
+        projects,
+        broker,
+        createSession: sessions.factory,
+        emit: (event) => events.push(event),
+        timers,
+        sessionContext: (job, project) =>
+          project.hostId === null
+            ? { cwd: project.path }
+            : new Promise<SessionContext>((resolve, reject) => contexts.push({ job: job.id, resolve, reject })),
+      })
+    })
+
+    const remoteChat = (prompt: string) => remote.create({ projectId: remoteId, kind: 'chat', prompt })
+    const spawn = vi.fn()
+    const ready = (index = 0) => {
+      contexts[index]!.resolve({ cwd: '/home/alice/app', spawn, release: () => released++ })
+      return flush()
+    }
+
+    it('opens a local session at once, without waiting', () => {
+      remote.create({ projectId, kind: 'chat', prompt: 'local' })
+      expect(sessions.last().config.cwd).toBe('/work/app')
+      expect(sessions.last().config.spawn).toBeUndefined()
+    })
+
+    it('waits for the context, queueing messages, then opens the session with its cwd and spawner', async () => {
+      const job = remoteChat('first')
+      remote.send(job.id, 'second')
+      expect(sessions.all).toHaveLength(0)
+      expect(status(job.id)).toBe('running')
+      await ready()
+      expect(sessions.last().config).toMatchObject({ cwd: '/home/alice/app', spawn, resume: null })
+      expect(sessions.last().sent).toEqual(['first', 'second'])
+    })
+
+    it('fails the job with the message when the context cannot be made', async () => {
+      const job = remoteChat('go')
+      contexts[0]!.reject(new Error("Claude Code isn't installed in alice/dev."))
+      await flush()
+      expect(sessions.all).toHaveLength(0)
+      expect(jobs.get(job.id)).toMatchObject({ status: 'failed', lastOutcome: 'failed' })
+      expect(jobs.transcript(job.id).at(-1)?.item).toEqual({
+        kind: 'error',
+        message: "Claude Code isn't installed in alice/dev.",
+      })
+    })
+
+    it('releases the context when its session closes', async () => {
+      remoteChat('go')
+      await ready()
+      sessions.last().finishTurn()
+      expect(released).toBe(0)
+      timers.fireAll()
+      expect(released).toBe(1)
+    })
+
+    it('stops a job whose session is still opening, and releases the context when it arrives', async () => {
+      const job = remoteChat('go')
+      await remote.stop(job.id)
+      expect(jobs.get(job.id)).toMatchObject({ status: 'idle', lastOutcome: 'stopped' })
+      await ready()
+      expect(sessions.all).toHaveLength(0)
+      expect(released).toBe(1)
+    })
+
+    it('fails open sessions on a lost connection, then resumes the conversation on the next message', async () => {
+      const job = remoteChat('go')
+      remote.create({ projectId, kind: 'chat', prompt: 'local' })
+      const local = sessions.last()
+      await ready()
+      const first = sessions.last()
+      first.emit({ type: 'session', sessionId: 'sess-7' })
+      remote.connectionLost(hostId, 'alice/dev')
+      expect(first.closed).toBe(true)
+      expect(local.closed).toBe(false)
+      expect(released).toBe(1)
+      expect(jobs.get(job.id)).toMatchObject({ status: 'failed', lastOutcome: 'failed' })
+      expect(jobs.transcript(job.id).at(-1)?.item).toEqual({ kind: 'error', message: 'Lost the connection to alice/dev' })
+
+      remote.send(job.id, 'try again')
+      await ready(1)
+      expect(sessions.last()).not.toBe(first)
+      expect(sessions.last().config.resume).toBe('sess-7')
+      expect(sessions.last().sent).toEqual(['try again'])
+    })
   })
 })

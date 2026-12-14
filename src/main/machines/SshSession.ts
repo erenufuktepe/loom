@@ -8,6 +8,8 @@ export interface SshExec {
   stderr: Readable
   stdin: Writable
   exit: Promise<{ code: number | null; signal: string | null }>
+  /** Sends a signal (`TERM`, no `SIG` prefix) to the remote process; servers may ignore it. */
+  signal(name: string): void
   close(): void
 }
 
@@ -112,7 +114,14 @@ export function connectSsh(sock: Duplex): Promise<SshSession> {
                   done({ code: code ?? null, signal: signal ?? null }),
                 )
               })
-              resolveExec({ stdout: stream, stderr: stream.stderr, stdin: stream, exit, close: () => stream.close() })
+              resolveExec({
+                stdout: stream,
+                stderr: stream.stderr,
+                stdin: stream,
+                exit,
+                signal: (name) => stream.signal(name),
+                close: () => stream.close(),
+              })
             })
           }),
         sftp,

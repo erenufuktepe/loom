@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import { AgentSession, type SessionEvent } from '../../../src/main/agent/AgentSession'
 import { fakeQuery } from '../../fixtures'
@@ -23,6 +23,21 @@ describe('AgentSession', () => {
       canUseTool: allow,
       permissionMode: 'auto',
     })
+  })
+
+  it('starts the bundled CLI at the given path when there is no spawner', () => {
+    const { queryFn, calls } = fakeQuery()
+    new AgentSession({ ...config, claudeExecutable: '/app/claude' }, () => {}, queryFn)
+    expect(calls[0]?.options?.pathToClaudeCodeExecutable).toBe('/app/claude')
+    expect(calls[0]?.options?.spawnClaudeCodeProcess).toBeUndefined()
+  })
+
+  it('starts Claude Code through the spawner, never the local CLI path, when one is given', () => {
+    const { queryFn, calls } = fakeQuery()
+    const spawn = vi.fn()
+    new AgentSession({ ...config, claudeExecutable: '/app/claude', spawn }, () => {}, queryFn)
+    expect(calls[0]?.options?.spawnClaudeCodeProcess).toBe(spawn)
+    expect(calls[0]?.options).not.toHaveProperty('pathToClaudeCodeExecutable')
   })
 
   it('switches the running process to another permission mode', async () => {

@@ -5,11 +5,12 @@ import type {
   JobStatus,
   LoomEvent,
   NewJobInput,
+  Project,
   TranscriptItem,
   TurnOutcome,
   Worktree,
 } from '@shared/models'
-import type { Session, SessionEvent, SessionFactory } from '../agent/AgentSession'
+import { errorMessage, type Session, type SessionConfig, type SessionEvent, type SessionFactory } from '../agent/AgentSession'
 import type { PermissionBroker } from '../agent/PermissionBroker'
 import type { ProjectStore } from '../projects/ProjectStore'
 import type { JobPatch, JobStore } from './JobStore'
@@ -19,6 +20,13 @@ export interface Timers {
   clear(handle: unknown): void
 }
 
+/** Where and how a job's session runs; `release` is called once the session closes. */
+export interface SessionContext {
+  cwd: string
+  spawn?: SessionConfig['spawn']
+  release?: () => void
+}
+
 export interface JobManagerDeps {
   jobs: JobStore
   projects: ProjectStore
@@ -26,6 +34,11 @@ export interface JobManagerDeps {
   createSession: SessionFactory
   emit: (event: LoomEvent) => void
   onTurnEnd?: (job: Job) => void
+  /**
+   * Prepares a session before it opens. A promise (a workspace to connect to) delays the session, with messages
+   * queued meanwhile; a plain value opens it at once. Defaults to the job's folder on this computer.
+   */
+  sessionContext?: (job: Job, project: Project) => SessionContext | Promise<SessionContext>
   claudeExecutable?: string
   /** Read each time a session opens. Defaults to auto. */
   approvalMode?: () => ApprovalMode
@@ -52,6 +65,9 @@ export class JobManager {
   private readonly active = new Set<string>()
   private readonly stopping = new Set<string>()
   private readonly activities = new Map<string, JobActivity>()
+  /** Messages for sessions whose context is still being prepared, by job. */
+  private readonly opening = new Map<string, string[]>()
+  private readonly releases = new Map<Session, () => void>()
   private waiting: { jobId: string; text: string }[] = []
   private readonly maxConcurrent: number
   private readonly idleCloseMs: number
@@ -96,7 +112,7 @@ export class JobManager {
     if (!this.deps.jobs.get(jobId)) throw new Error('Job not found')
     this.addItem(jobId, { kind: 'user', text })
     if (this.active.has(jobId)) {
-      this.sessions.get(jobId)?.send(text)
+      this.deliver(jobId, text)
     } else if (this.active.size >= this.maxConcurrent) {
       this.waiting.push({ jobId, text })
       // The wait counts as part of the turn; startTurn restarts the clock when it runs.
@@ -113,8 +129,12 @@ export class JobManager {
       if (wasQueued) this.updateJob(jobId, { status: 'idle', lastOutcome: 'stopped' })
       return
     }
-    this.stopping.add(jobId)
     this.deps.broker.forgetJob(jobId)
+    if (this.opening.delete(jobId)) {
+      this.finishTurn(jobId, 'stopped')
+      return
+    }
+    this.stopping.add(jobId)
     try {
       await this.sessions.get(jobId)?.interrupt()
     } catch {
@@ -126,6 +146,7 @@ export class JobManager {
   remove(jobId: string): void {
     this.waiting = this.waiting.filter((entry) => entry.jobId !== jobId)
     this.deps.broker.forgetJob(jobId)
+    this.opening.delete(jobId)
     this.closeSession(jobId)
     this.active.delete(jobId)
     this.stopping.delete(jobId)
@@ -159,7 +180,22 @@ export class JobManager {
     this.setStatus(jobId, this.deps.broker.hasPending(jobId) ? 'needs-approval' : 'running')
   }
 
+  /**
+   * A workspace's connection dropped: every open session on it fails with that message and closes. The next
+   * message opens a new session, which resumes the conversation.
+   */
+  connectionLost(hostId: string, label: string): void {
+    for (const [jobId, session] of [...this.sessions]) {
+      const job = this.deps.jobs.get(jobId)
+      if (!job || this.deps.projects.get(job.projectId)?.hostId !== hostId) continue
+      this.onSessionEvent(jobId, session, { type: 'error', message: `Lost the connection to ${label}` })
+      this.onSessionEvent(jobId, session, { type: 'closed' })
+      session.close()
+    }
+  }
+
   shutdown(): void {
+    this.opening.clear()
     for (const jobId of [...this.sessions.keys()]) this.closeSession(jobId)
   }
 
@@ -168,23 +204,60 @@ export class JobManager {
     this.clearIdleTimer(jobId)
     const session = this.sessions.get(jobId) ?? this.openSession(jobId)
     this.updateJob(jobId, { status: 'running', turnStartedAt: this.now(), lastOutcome: null })
-    session.send(text)
+    if (session) session.send(text)
+    else this.opening.get(jobId)?.push(text)
   }
 
-  private openSession(jobId: string): Session {
+  /** Sends to the job's session, or queues the text while that session is still being prepared. */
+  private deliver(jobId: string, text: string): void {
+    const queued = this.opening.get(jobId)
+    if (queued) queued.push(text)
+    else this.sessions.get(jobId)?.send(text)
+  }
+
+  /** Opens the job's session now, or returns null while its context is prepared (see `opening`). */
+  private openSession(jobId: string): Session | null {
     const job = this.deps.jobs.get(jobId)
     const project = job && this.deps.projects.get(job.projectId)
     if (!job || !project) throw new Error('Job or project not found')
+    const context = this.deps.sessionContext?.(job, project) ?? { cwd: job.worktree?.path ?? project.path }
+    if (!(context instanceof Promise)) return this.createSession(jobId, job, context)
 
+    const queued: string[] = []
+    this.opening.set(jobId, queued)
+    // Stopped, removed or shut down meanwhile: the entry is gone or replaced.
+    const current = () => this.opening.get(jobId) === queued
+    const fail = (error: unknown) => {
+      if (!current()) return
+      this.opening.delete(jobId)
+      this.addItem(jobId, { kind: 'error', message: errorMessage(error) })
+      if (this.active.has(jobId)) this.finishTurn(jobId, 'failed')
+    }
+    void context.then((ready) => {
+      if (!current()) return ready.release?.()
+      try {
+        const session = this.createSession(jobId, this.deps.jobs.get(jobId) ?? job, ready)
+        this.opening.delete(jobId)
+        for (const text of queued) session.send(text)
+      } catch (error) {
+        ready.release?.()
+        fail(error)
+      }
+    }, fail)
+    return null
+  }
+
+  private createSession(jobId: string, job: Job, context: SessionContext): Session {
     // The callback can fire before createSession returns, so it reads the session through a ref.
     const ref: { session?: Session } = {}
     const session = this.deps.createSession(
       {
-        cwd: job.worktree?.path ?? project.path,
+        cwd: context.cwd,
         resume: job.sessionId,
         canUseTool: this.deps.broker.handlerFor(jobId),
         permissionMode: this.deps.approvalMode?.() ?? 'auto',
         claudeExecutable: this.deps.claudeExecutable,
+        ...(context.spawn ? { spawn: context.spawn } : {}),
       },
       (event) => {
         // Events from a session we already replaced or closed are stale.
@@ -193,6 +266,7 @@ export class JobManager {
     )
     ref.session = session
     this.sessions.set(jobId, session)
+    if (context.release) this.releases.set(session, context.release)
     return session
   }
 
@@ -221,6 +295,7 @@ export class JobManager {
       case 'closed':
         this.sessions.delete(jobId)
         this.reportedCost.delete(session)
+        this.release(session)
         this.deps.broker.forgetJob(jobId)
         if (this.active.has(jobId)) this.finishTurn(jobId, this.stopping.has(jobId) ? 'stopped' : 'failed')
         return
@@ -242,7 +317,7 @@ export class JobManager {
       const next = this.waiting[0]!
       if (this.active.has(next.jobId)) {
         this.waiting.shift()
-        this.sessions.get(next.jobId)?.send(next.text)
+        this.deliver(next.jobId, next.text)
         continue
       }
       if (this.active.size >= this.maxConcurrent) return
@@ -311,7 +386,14 @@ export class JobManager {
     if (!session) return
     this.sessions.delete(jobId)
     this.reportedCost.delete(session)
+    this.release(session)
     session.close()
+  }
+
+  private release(session: Session): void {
+    const release = this.releases.get(session)
+    this.releases.delete(session)
+    release?.()
   }
 }
 

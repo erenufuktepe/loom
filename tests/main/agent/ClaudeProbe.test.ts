@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { ClaudeProbe, describeAccount } from '../../../src/main/agent/ClaudeProbe'
 import { fakeQuery } from '../../fixtures'
 
@@ -75,5 +75,27 @@ describe('ClaudeProbe', () => {
       throw new Error('spawn ENOENT')
     })
     await expect(probe.auth('/a', {})).resolves.toEqual({ status: 'error', message: 'spawn ENOENT' })
+  })
+
+  it('probes a workspace folder through its spawner, cached apart from the same path on this computer', async () => {
+    const { queryFn, calls } = fakeQuery({ commands: [{ name: 'deploy', description: 'Deploy', argumentHint: '' }] })
+    const probe = new ClaudeProbe(queryFn, '/app/claude')
+    const spawn = vi.fn()
+    await probe.skills('/home/alice/app')
+    await probe.skills('/home/alice/app', { hostId: 'h1', spawn })
+    await probe.skills('/home/alice/app', { hostId: 'h1', spawn })
+    expect(calls).toHaveLength(2)
+    expect(calls[0]?.options?.pathToClaudeCodeExecutable).toBe('/app/claude')
+    expect(calls[1]?.options?.spawnClaudeCodeProcess).toBe(spawn)
+    expect(calls[1]?.options).not.toHaveProperty('pathToClaudeCodeExecutable')
+    expect(calls[1]?.options?.cwd).toBe('/home/alice/app')
+  })
+
+  it('checks the login inside a workspace through its spawner', async () => {
+    const { queryFn, calls } = fakeQuery({ account: { email: 'me@example.com', subscriptionType: 'max' } })
+    const spawn = vi.fn()
+    const state = await new ClaudeProbe(queryFn).auth('/home/alice', {}, { hostId: 'h1', spawn })
+    expect(state).toMatchObject({ status: 'ok', label: 'me@example.com · max' })
+    expect(calls[0]?.options?.spawnClaudeCodeProcess).toBe(spawn)
   })
 })

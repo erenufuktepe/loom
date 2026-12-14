@@ -1,7 +1,13 @@
-import type { AccountInfo, SDKUserMessage, SlashCommand } from '@anthropic-ai/claude-agent-sdk'
+import type { AccountInfo, Options, SDKUserMessage, SlashCommand } from '@anthropic-ai/claude-agent-sdk'
 import type { AuthState, SkillInfo } from '@shared/models'
-import { errorMessage, type QueryFn } from './AgentSession'
+import { errorMessage, type QueryFn, type SessionConfig } from './AgentSession'
 import { MessageQueue } from './MessageQueue'
+
+/** A Coder workspace to probe on: its host id (for the cache) and how to start Claude Code there. */
+export interface ProbeHost {
+  hostId: string
+  spawn: NonNullable<SessionConfig['spawn']>
+}
 
 export interface ProbeResult {
   account: AccountInfo
@@ -20,38 +26,42 @@ export class ClaudeProbe {
     private readonly claudeExecutable?: string,
   ) {}
 
-  probe(cwd: string, { fresh = false } = {}): Promise<ProbeResult> {
-    const cached = this.cache.get(cwd)
+  /** Results are cached per machine and folder; `on` runs it on a workspace, else on this computer. */
+  probe(cwd: string, { fresh = false, on }: { fresh?: boolean; on?: ProbeHost } = {}): Promise<ProbeResult> {
+    const key = `${on?.hostId ?? 'local'}:${cwd}`
+    const cached = this.cache.get(key)
     if (cached && !fresh) return cached
-    const result = this.run(cwd)
-    this.cache.set(cwd, result)
-    result.catch(() => this.cache.delete(cwd))
+    const result = this.run(cwd, on)
+    this.cache.set(key, result)
+    result.catch(() => {
+      if (this.cache.get(key) === result) this.cache.delete(key)
+    })
     return result
   }
 
-  async auth(cwd: string, env: NodeJS.ProcessEnv = process.env): Promise<AuthState> {
+  async auth(cwd: string, env: NodeJS.ProcessEnv = process.env, on?: ProbeHost): Promise<AuthState> {
     try {
-      const { account } = await this.probe(cwd, { fresh: true })
+      const { account } = await this.probe(cwd, { fresh: true, on })
       return describeAccount(account, env)
     } catch (error) {
       return { status: 'error', message: errorMessage(error) }
     }
   }
 
-  async skills(cwd: string): Promise<SkillInfo[]> {
-    const { commands } = await this.probe(cwd)
+  async skills(cwd: string, on?: ProbeHost): Promise<SkillInfo[]> {
+    const { commands } = await this.probe(cwd, { on })
     return commands
       .filter((command) => !command.builtin)
       .map((command) => ({ name: command.name, description: command.description, argumentHint: command.argumentHint }))
       .sort((a, b) => a.name.localeCompare(b.name))
   }
 
-  private async run(cwd: string): Promise<ProbeResult> {
+  private async run(cwd: string, on?: ProbeHost): Promise<ProbeResult> {
     const input = new MessageQueue<SDKUserMessage>()
-    const query = this.queryFn({
-      prompt: input,
-      options: { cwd, settingSources: ['user', 'project', 'local'], pathToClaudeCodeExecutable: this.claudeExecutable },
-    })
+    const start: Partial<Options> = on
+      ? { spawnClaudeCodeProcess: on.spawn }
+      : { pathToClaudeCodeExecutable: this.claudeExecutable }
+    const query = this.queryFn({ prompt: input, options: { cwd, settingSources: ['user', 'project', 'local'], ...start } })
     try {
       const [account, commands] = await Promise.all([query.accountInfo(), query.supportedCommands()])
       return { account, commands }

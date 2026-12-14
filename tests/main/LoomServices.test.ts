@@ -1,6 +1,8 @@
+import { EventEmitter } from 'node:events'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
+import type { SpawnedProcess, SpawnOptions } from '@anthropic-ai/claude-agent-sdk'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { CoderStatus, CoderWorkspace, Host } from '@shared/models'
 import { LoomServices } from '../../src/main/LoomServices'
@@ -8,14 +10,16 @@ import type { LoomDatabase } from '../../src/main/db/LoomDatabase'
 import { CoderCli } from '../../src/main/machines/CoderCli'
 import { HostStore } from '../../src/main/machines/HostStore'
 import { LocalMachine } from '../../src/main/machines/LocalMachine'
-import type { FileInfo } from '../../src/main/machines/Machine'
+import type { FileInfo, MachineSpawnOptions } from '../../src/main/machines/Machine'
 import {
   MachineRegistry,
   machineTools,
   type MachineRegistryDeps,
   type MachineTools,
 } from '../../src/main/machines/MachineRegistry'
+import { CommandError } from '../../src/main/platform/runCommand'
 import { RepoScanner } from '../../src/main/projects/RepoScanner'
+import type { SftpLike, SshSession } from '../../src/main/machines/SshSession'
 import { FakeHost, FakeJiraAuth, FakeToolCaller, fakeQuery, memoryDatabase, tempRepo } from '../fixtures'
 
 const machine = new LocalMachine()
@@ -60,6 +64,25 @@ class StandInMachine extends LocalMachine {
   override async stat(file: string): Promise<FileInfo | null> {
     const info = await super.stat(file)
     return info && { ...info, mtimeMs: info.mtimeMs + 7000 }
+  }
+
+  /** Claude Code, as the workspace's login shell would find it. */
+  readonly claudeChecks: string[] = []
+  readonly spawned: { command: string; args: string[]; options: MachineSpawnOptions }[] = []
+
+  override exec(command: string, args: string[], cwd?: string): Promise<string> {
+    if (command === 'bash' && args[1] === 'command -v claude') {
+      this.claudeChecks.push(command)
+      return Promise.resolve('/opt/claude/bin/claude\n')
+    }
+    if (command === '/opt/claude/bin/claude') return Promise.resolve('2.1.340 (Claude Code)\n')
+    if (command === 'bash' && args[0] === '-c' && args[1]?.includes('.loom/run')) return Promise.resolve('')
+    return super.exec(command, args, cwd)
+  }
+
+  override spawn(command: string, args: string[], options: MachineSpawnOptions): SpawnedProcess {
+    this.spawned.push({ command, args, options })
+    return new EventEmitter() as unknown as SpawnedProcess
   }
 }
 
@@ -380,13 +403,16 @@ describe('LoomServices with a remote host', () => {
   let connectTools: ReturnType<typeof vi.fn<(host: Host) => Promise<MachineTools>>>
   let services: LoomServices
   let handlers: ReturnType<LoomServices['handlers']>
+  let standIn: StandInMachine
+  let query: ReturnType<typeof fakeQuery>
 
   beforeEach(() => {
     repo = tempRepo()
     home = realpathSync(mkdtempSync(join(tmpdir(), 'loom-home-')))
     host = new FakeHost()
     const database = memoryDatabase()
-    const standIn = new StandInMachine(home)
+    standIn = new StandInMachine(home)
+    query = fakeQuery({ commands: [{ name: 'deploy', description: 'Deploy', argumentHint: '' }] })
     connectTools = vi.fn(() => Promise.resolve(machineTools(standIn, join(home, '.loom', 'worktrees'))))
     const built = machinesFor(database, machineTools(machine, tmpdir()), { connectTools })
     coder = built.coder
@@ -394,9 +420,10 @@ describe('LoomServices with a remote host', () => {
     remote = built.hosts.add({ workspace: 'alice/dev', agent: 'main' })
     services = new LoomServices({
       database,
-      queryFn: fakeQuery().queryFn,
+      queryFn: query.queryFn,
       host,
       atlassian: { mcp: new FakeToolCaller(), auth: new FakeJiraAuth() },
+      claudeExecutable: '/local/claude',
       ...built,
     })
     handlers = services.handlers()
@@ -493,6 +520,73 @@ describe('LoomServices with a remote host', () => {
     ])
   })
 
+  const flush = () => new Promise((resolve) => setImmediate(resolve))
+  const spawnOptions = (args: string[]): SpawnOptions => ({
+    command: '/local/claude',
+    args,
+    cwd: repo.path,
+    env: { CLAUDE_CODE_ENTRYPOINT: 'sdk-ts', ANTHROPIC_API_KEY: 'secret' },
+    signal: new AbortController().signal,
+  })
+
+  it("runs a job without a branch on the workspace, in the project's folder there, never with the local CLI", async () => {
+    const project = (await addProject())!
+    const job = await handlers['jobs.create']({ projectId: project.id, kind: 'chat', prompt: 'Fix it' })
+    await flush()
+    const options = query.calls.at(-1)!.options!
+    expect(options.cwd).toBe(repo.path)
+    expect(options).not.toHaveProperty('pathToClaudeCodeExecutable')
+    options.spawnClaudeCodeProcess!(spawnOptions(['--foo']))
+    expect(standIn.spawned).toHaveLength(1)
+    const [spawned] = standIn.spawned
+    expect(spawned!.command).toBe('bash')
+    expect(spawned!.args[0]).toBe('-lc')
+    expect(spawned!.args[1]).toContain(`'/opt/claude/bin/claude' "$@"`)
+    expect(spawned!.args[1]).toContain(`'${job.id}.pid'`)
+    expect(spawned!.args.slice(2)).toEqual(['claude', '--foo'])
+    expect(spawned!.args.join(' ')).not.toContain('/local/claude')
+    expect(spawned!.options).toMatchObject({ cwd: repo.path, env: { CLAUDE_CODE_ENTRYPOINT: 'sdk-ts' } })
+  })
+
+  it('checks Claude Code in a workspace once and reuses the answer', async () => {
+    const project = (await addProject())!
+    await handlers['jobs.create']({ projectId: project.id, kind: 'chat', prompt: 'one' })
+    await handlers['jobs.create']({ projectId: project.id, kind: 'chat', prompt: 'two' })
+    await flush()
+    expect(standIn.claudeChecks).toHaveLength(1)
+  })
+
+  it('fails a remote job with the reason when Claude Code is missing there', async () => {
+    const project = (await addProject())!
+    vi.spyOn(standIn, 'exec').mockRejectedValue(new CommandError('not found', 127))
+    const job = await handlers['jobs.create']({ projectId: project.id, kind: 'chat', prompt: 'Fix it' })
+    await flush()
+    expect(jobs(services, job.id)).toMatchObject({ status: 'failed', lastOutcome: 'failed' })
+    expect(services.jobs.transcript(job.id).at(-1)?.item).toMatchObject({
+      kind: 'error',
+      message: expect.stringContaining("Claude Code isn't installed in alice/dev."),
+    })
+  })
+
+  it("lists the skills Claude Code sees inside the workspace", async () => {
+    const project = (await addProject())!
+    const skills = await handlers['skills.list'](project.id)
+    expect(skills.map((skill) => skill.name)).toEqual(['deploy'])
+    const options = query.calls.at(-1)!.options!
+    expect(options.cwd).toBe(repo.path)
+    expect(options).not.toHaveProperty('pathToClaudeCodeExecutable')
+    options.spawnClaudeCodeProcess!(spawnOptions(['--bar']))
+    expect(standIn.spawned.at(-1)!.args.slice(2)).toEqual(['claude', '--bar'])
+  })
+
+  it('checks the login inside a workspace when asked for that host', async () => {
+    await expect(handlers['auth.check'](remote.id)).resolves.toMatchObject({ status: 'not-logged-in' })
+    expect(query.calls.at(-1)!.options!.cwd).toBe(home)
+    expect(query.calls.at(-1)!.options!.spawnClaudeCodeProcess).toBeDefined()
+    await expect(handlers['auth.check']()).resolves.toMatchObject({ status: 'not-logged-in' })
+    expect(query.calls.at(-1)!.options!.pathToClaudeCodeExecutable).toBe('/local/claude')
+  })
+
   it('browses folders in the workspace from its home, hiding dot folders', async () => {
     for (const name of ['b', 'a', '.cache']) mkdirSync(join(home, name))
     writeFileSync(join(home, 'file.txt'), 'x')
@@ -520,5 +614,34 @@ describe('LoomServices with a remote host', () => {
     expect(states).toEqual([{ hostId: remote.id, connection: 'connected', message: null }])
     await handlers['hosts.remove'](added.id)
     expect((await handlers['hosts.list']()).hosts.map((h) => h.id)).toEqual([remote.id])
+  })
+})
+
+const jobs = (services: LoomServices, jobId: string) => services.jobs.get(jobId)
+
+describe('LoomServices when a workspace connection drops', () => {
+  it('tells the job manager, with the workspace name', async () => {
+    const database = memoryDatabase()
+    const closeListeners: (() => void)[] = []
+    const session = {
+      exec: vi.fn(),
+      sftp: () => Promise.resolve({ realpath: () => Promise.resolve('/home/alice') } as unknown as SftpLike),
+      close: vi.fn(),
+      onClose: (listener: () => void) => void closeListeners.push(listener),
+    } satisfies SshSession
+    const built = machinesFor(database, machineTools(machine, tmpdir()), { connect: () => Promise.resolve(session) })
+    const remote = built.hosts.add({ workspace: 'alice/dev', agent: null })
+    const services = new LoomServices({
+      database,
+      queryFn: fakeQuery().queryFn,
+      host: new FakeHost(),
+      atlassian: { mcp: new FakeToolCaller(), auth: new FakeJiraAuth() },
+      ...built,
+    })
+    const lost = vi.spyOn(services.manager, 'connectionLost')
+    await built.machines.tools(remote.id)
+    closeListeners.forEach((listener) => listener())
+    expect(lost).toHaveBeenCalledWith(remote.id, 'alice/dev')
+    services.shutdown()
   })
 })

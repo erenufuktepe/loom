@@ -1,9 +1,12 @@
+import { EventEmitter } from 'node:events'
 import path from 'node:path'
+import { PassThrough } from 'node:stream'
+import type { SpawnedProcess } from '@anthropic-ai/claude-agent-sdk'
 import type { Host } from '../../shared/models'
 import { CommandError } from '../platform/runCommand'
-import type { DirEntry, FileInfo, Machine } from './Machine'
+import type { DirEntry, FileInfo, MachineSpawnOptions, ProcessMachine } from './Machine'
 import { shellQuote } from './shellQuote'
-import type { SshSession } from './SshSession'
+import type { SshExec, SshSession } from './SshSession'
 
 const SFTP_NO_SUCH_FILE = 2
 
@@ -16,8 +19,70 @@ function collect(stream: NodeJS.ReadableStream): Promise<string> {
   })
 }
 
+/** `cd <cwd> && env K=V… <command> <args…>`, every part quoted. */
+function commandLine(command: string, args: string[], cwd?: string, env: Record<string, string | undefined> = {}): string {
+  const vars = Object.entries(env).flatMap(([name, value]) => (value === undefined ? [] : [`${name}=${value}`]))
+  const line = (vars.length > 0 ? `env ${shellQuote(vars)} ` : '') + shellQuote([command, ...args])
+  return cwd === undefined ? line : `cd ${shellQuote([cwd])} && ${line}`
+}
+
+/**
+ * A process on the workspace, over one exec channel. The channel opens asynchronously, so the streams are
+ * pass-throughs that are joined to it once it is open.
+ */
+class ChannelProcess extends EventEmitter implements SpawnedProcess {
+  readonly stdin = new PassThrough()
+  readonly stdout = new PassThrough()
+  readonly stderr = new PassThrough()
+  killed = false
+  exitCode: number | null = null
+  signalCode: NodeJS.Signals | null = null
+  private channel: SshExec | null = null
+
+  constructor(opening: Promise<SshExec>) {
+    super()
+    opening.then(
+      (channel) => this.attach(channel),
+      (error: unknown) => this.fail(error instanceof Error ? error : new Error(String(error))),
+    )
+  }
+
+  kill(signal: NodeJS.Signals = 'SIGTERM'): boolean {
+    if (this.killed) return false
+    this.killed = true
+    if (this.channel) this.closeChannel(this.channel, signal)
+    return true
+  }
+
+  private attach(channel: SshExec): void {
+    this.channel = channel
+    // Writes after the channel closed are dropped; the exit tells the SDK what happened.
+    channel.stdin.on('error', () => {})
+    this.stdin.pipe(channel.stdin)
+    channel.stdout.pipe(this.stdout)
+    channel.stderr.pipe(this.stderr)
+    void channel.exit.then(({ code, signal }) => {
+      this.exitCode = code
+      this.signalCode = signal as NodeJS.Signals | null
+      this.emit('exit', code, signal)
+    })
+    if (this.killed) this.closeChannel(channel, 'SIGTERM')
+  }
+
+  private closeChannel(channel: SshExec, signal: NodeJS.Signals): void {
+    channel.signal(signal.replace(/^SIG/, ''))
+    channel.close()
+  }
+
+  private fail(error: Error): void {
+    this.stdout.end()
+    this.stderr.end()
+    if (this.listenerCount('error') > 0) this.emit('error', error)
+  }
+}
+
 /** A Coder workspace reached over one SSH connection: commands through exec, files through SFTP. */
-export class CoderMachine implements Machine {
+export class CoderMachine implements ProcessMachine {
   readonly path = path.posix
   private home: Promise<string> | null = null
 
@@ -31,8 +96,7 @@ export class CoderMachine implements Machine {
   }
 
   async exec(command: string, args: string[], cwd?: string): Promise<string> {
-    const line = shellQuote([command, ...args])
-    const running = await this.session.exec(cwd === undefined ? line : `cd ${shellQuote([cwd])} && ${line}`)
+    const running = await this.session.exec(commandLine(command, args, cwd))
     running.stdin.end()
     const [stdout, stderr, exit] = await Promise.all([collect(running.stdout), collect(running.stderr), running.exit])
     if (exit.code === 0) return stdout
@@ -68,6 +132,11 @@ export class CoderMachine implements Machine {
       name: entry.filename,
       kind: entry.attrs.isDirectory() ? 'dir' : entry.attrs.isFile() ? 'file' : 'other',
     }))
+  }
+
+  /** `options.env` is added to the remote login's environment; `options.signal` is not used (kill instead). */
+  spawn(command: string, args: string[], options: MachineSpawnOptions): SpawnedProcess {
+    return new ChannelProcess(this.session.exec(commandLine(command, args, options.cwd, options.env)))
   }
 
   homeDir(): Promise<string> {

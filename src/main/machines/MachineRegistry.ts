@@ -125,6 +125,7 @@ export class MachineRegistry {
   private readonly connections = new Map<string, Connection>()
   private readonly holds = new Map<string, number>()
   private readonly current = new Map<string, HostState>()
+  private readonly lostListeners: ((hostId: string) => void)[] = []
   private readonly now: () => number
   private readonly idleMs: number
   private readonly timers: Timers
@@ -213,6 +214,11 @@ export class MachineRegistry {
     }
   }
 
+  /** Called when a workspace's connection drops on its own (not when Loom closes it). */
+  onConnectionLost(listener: (hostId: string) => void): void {
+    this.lostListeners.push(listener)
+  }
+
   states(): HostState[] {
     return [...this.current.values()]
   }
@@ -272,6 +278,7 @@ export class MachineRegistry {
     this.connections.delete(connection.host.id)
     this.timers.clearTimeout(connection.idleTimer)
     this.setState(connection.host.id, 'unreachable', `Lost the connection to ${connection.host.workspace}`)
+    for (const listener of this.lostListeners) listener(connection.host.id)
   }
 
   /** (Re)starts the idle clock; a held host has none. */
