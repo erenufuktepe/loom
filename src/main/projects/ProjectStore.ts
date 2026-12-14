@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { basename } from 'node:path'
-import type { Project } from '@shared/models'
+import type { Project, ProjectRoot } from '@shared/models'
 import type { LoomDatabase } from '../db/LoomDatabase'
 
 interface ProjectRow {
@@ -8,7 +8,18 @@ interface ProjectRow {
   name: string
   path: string
   created_at: number
+  root_id: string | null
+  hidden: number
 }
+
+interface RootRow {
+  id: string
+  name: string
+  path: string
+  hidden_count: number
+}
+
+type HasJobs = (projectId: string) => boolean
 
 export class ProjectStore {
   constructor(
@@ -16,9 +27,9 @@ export class ProjectStore {
     private readonly now: () => number = Date.now,
   ) {}
 
+  /** Visible projects; hidden repos of linked folders are left out. */
   list(): Project[] {
-    const rows = this.database.db.prepare('SELECT * FROM projects ORDER BY name COLLATE NOCASE').all()
-    return (rows as unknown as ProjectRow[]).map(toProject)
+    return this.rows('SELECT * FROM projects WHERE hidden = 0 ORDER BY name COLLATE NOCASE').map(toProject)
   }
 
   get(id: string): Project | null {
@@ -30,19 +41,103 @@ export class ProjectStore {
   add(path: string): Project {
     const existing = this.database.db.prepare('SELECT * FROM projects WHERE path = ?').get(path)
     if (existing) return toProject(existing as unknown as ProjectRow)
-
-    const project: Project = { id: randomUUID(), name: basename(path) || path, path, createdAt: this.now() }
-    this.database.db
-      .prepare('INSERT INTO projects (id, name, path, created_at) VALUES (?, ?, ?, ?)')
-      .run(project.id, project.name, project.path, project.createdAt)
-    return project
+    return this.insert(path, null)
   }
 
   remove(id: string): void {
     this.database.db.prepare('DELETE FROM projects WHERE id = ?').run(id)
   }
+
+  roots(): ProjectRoot[] {
+    const rows = this.database.db
+      .prepare(
+        `SELECT r.id, r.name, r.path, (SELECT COUNT(*) FROM projects p WHERE p.root_id = r.id AND p.hidden = 1) AS hidden_count
+         FROM project_roots r ORDER BY r.name COLLATE NOCASE`,
+      )
+      .all() as unknown as RootRow[]
+    return rows.map((row) => ({ id: row.id, name: row.name, path: row.path, hiddenCount: Number(row.hidden_count) }))
+  }
+
+  getRoot(id: string): ProjectRoot | null {
+    return this.roots().find((root) => root.id === id) ?? null
+  }
+
+  /** Linking a folder that is already linked returns the existing root. */
+  addRoot(path: string): ProjectRoot {
+    const existing = this.roots().find((root) => root.path === path)
+    if (existing) return existing
+    const id = randomUUID()
+    this.database.db
+      .prepare('INSERT INTO project_roots (id, name, path, created_at) VALUES (?, ?, ?, ?)')
+      .run(id, basename(path) || path, path, this.now())
+    return { id, name: basename(path) || path, path, hiddenCount: 0 }
+  }
+
+  /**
+   * Makes a root's projects match the repos found in it: new repos are added, a project with the same path (added
+   * by hand, or under another root) joins this root, and repos that are gone are deleted unless they have jobs.
+   * Returns whether the visible list changed.
+   */
+  sync(rootId: string, repoPaths: string[], hasJobs: HasJobs): boolean {
+    return this.database.transaction(() => {
+      let changed = false
+      const found = new Set(repoPaths)
+      for (const path of repoPaths) {
+        const row = this.database.db.prepare('SELECT * FROM projects WHERE path = ?').get(path) as unknown as
+          | ProjectRow
+          | undefined
+        if (!row) {
+          this.insert(path, rootId)
+          changed = true
+        } else if (row.root_id !== rootId) {
+          this.database.db.prepare('UPDATE projects SET root_id = ? WHERE id = ?').run(rootId, row.id)
+          if (!row.hidden) changed = true
+        }
+      }
+      for (const row of this.rows('SELECT * FROM projects WHERE root_id = ?', rootId)) {
+        if (found.has(row.path) || hasJobs(row.id)) continue
+        this.remove(row.id)
+        if (!row.hidden) changed = true
+      }
+      return changed
+    })
+  }
+
+  hide(id: string): void {
+    this.database.db.prepare('UPDATE projects SET hidden = 1 WHERE id = ?').run(id)
+  }
+
+  showHidden(rootId: string): void {
+    this.database.db.prepare('UPDATE projects SET hidden = 0 WHERE root_id = ?').run(rootId)
+  }
+
+  /** Unlinks a folder: its projects without jobs go, the others stay as visible projects of their own. */
+  removeRoot(rootId: string, hasJobs: HasJobs): void {
+    this.database.transaction(() => {
+      for (const row of this.rows('SELECT * FROM projects WHERE root_id = ?', rootId)) {
+        if (hasJobs(row.id)) {
+          this.database.db.prepare('UPDATE projects SET root_id = NULL, hidden = 0 WHERE id = ?').run(row.id)
+        } else {
+          this.remove(row.id)
+        }
+      }
+      this.database.db.prepare('DELETE FROM project_roots WHERE id = ?').run(rootId)
+    })
+  }
+
+  private insert(path: string, rootId: string | null): Project {
+    const project: Project = { id: randomUUID(), name: basename(path) || path, path, createdAt: this.now(), rootId }
+    this.database.db
+      .prepare('INSERT INTO projects (id, name, path, created_at, root_id) VALUES (?, ?, ?, ?, ?)')
+      .run(project.id, project.name, project.path, project.createdAt, rootId)
+    return project
+  }
+
+  private rows(sql: string, ...params: string[]): ProjectRow[] {
+    return this.database.db.prepare(sql).all(...params) as unknown as ProjectRow[]
+  }
 }
 
 function toProject(row: ProjectRow): Project {
-  return { id: row.id, name: row.name, path: row.path, createdAt: row.created_at }
+  return { id: row.id, name: row.name, path: row.path, createdAt: row.created_at, rootId: row.root_id }
 }

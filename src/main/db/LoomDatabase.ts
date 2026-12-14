@@ -41,6 +41,16 @@ const MIGRATIONS: readonly string[] = [
   ALTER TABLE jobs ADD COLUMN turn_started_at INTEGER;
   ALTER TABLE jobs ADD COLUMN last_outcome TEXT;
   `,
+  `
+  CREATE TABLE project_roots (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    path TEXT NOT NULL UNIQUE,
+    created_at INTEGER NOT NULL
+  );
+  ALTER TABLE projects ADD COLUMN root_id TEXT REFERENCES project_roots(id) ON DELETE SET NULL;
+  ALTER TABLE projects ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0;
+  `,
 ]
 
 export class LoomDatabase {

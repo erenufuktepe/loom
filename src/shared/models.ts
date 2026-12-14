@@ -18,6 +18,22 @@ export interface Project {
   name: string
   path: string
   createdAt: number
+  /** The linked folder this repo was found in; null for a project added on its own. */
+  rootId: string | null
+}
+
+/** A folder whose git repos are all projects, rescanned at startup and on window focus. */
+export interface ProjectRoot {
+  id: string
+  name: string
+  path: string
+  /** Repos you removed from the list; they stay hidden through rescans. */
+  hiddenCount: number
+}
+
+export interface ProjectLists {
+  projects: Project[]
+  roots: ProjectRoot[]
 }
 
 export interface Job {
