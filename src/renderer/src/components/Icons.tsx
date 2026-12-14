@@ -1,0 +1,143 @@
+import type { ReactNode } from 'react'
+
+/** Line icons in the style of VS Code's codicons, drawn on a 24px grid. */
+function Icon({ size = 16, children }: { size?: number; children: ReactNode }) {
+  return (
+    <svg
+      className="icon"
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.6}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+    >
+      {children}
+    </svg>
+  )
+}
+
+type Props = { size?: number }
+
+export const FilesIcon = (p: Props) => (
+  <Icon {...p}>
+    <path d="M14 3H7a2 2 0 0 0-2 2v12" />
+    <path d="M9 7h7l4 4v9a1 1 0 0 1-1 1H10a1 1 0 0 1-1-1V7z" />
+    <path d="M16 7v4h4" />
+  </Icon>
+)
+
+export const SourceControlIcon = (p: Props) => (
+  <Icon {...p}>
+    <circle cx="6" cy="5" r="2" />
+    <circle cx="6" cy="19" r="2" />
+    <circle cx="18" cy="7" r="2" />
+    <path d="M6 7v10" />
+    <path d="M18 9c0 5-6 4-11.2 8.6" />
+  </Icon>
+)
+
+export const JobsIcon = (p: Props) => (
+  <Icon {...p}>
+    <path d="M4 5h11a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1H9l-4 3v-3H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z" />
+    <path d="M16 9h4a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1h-1v3l-4-3h-4a1 1 0 0 1-1-1v-1" />
+  </Icon>
+)
+
+export const PanelRightIcon = (p: Props) => (
+  <Icon {...p}>
+    <rect x="3" y="4" width="18" height="16" rx="1.5" />
+    <path d="M15 4v16" />
+  </Icon>
+)
+
+export const SideBarIcon = (p: Props) => (
+  <Icon {...p}>
+    <rect x="3" y="4" width="18" height="16" rx="1.5" />
+    <path d="M9 4v16" />
+  </Icon>
+)
+
+export const RefreshIcon = (p: Props) => (
+  <Icon {...p}>
+    <path d="M20 12a8 8 0 1 1-2.3-5.6" />
+    <path d="M20 4v5h-5" />
+  </Icon>
+)
+
+export const CloseIcon = (p: Props) => (
+  <Icon {...p}>
+    <path d="M6 6l12 12M18 6L6 18" />
+  </Icon>
+)
+
+export const PlusIcon = (p: Props) => (
+  <Icon {...p}>
+    <path d="M12 5v14M5 12h14" />
+  </Icon>
+)
+
+export const ChevronIcon = ({ open, size = 16 }: Props & { open: boolean }) => (
+  <Icon size={size}>
+    <path d={open ? 'M7 10l5 5 5-5' : 'M10 7l5 5-5 5'} />
+  </Icon>
+)
+
+export const SplitIcon = (p: Props) => (
+  <Icon {...p}>
+    <rect x="3" y="4" width="18" height="16" rx="1.5" />
+    <path d="M12 4v16" />
+  </Icon>
+)
+
+export const InlineIcon = (p: Props) => (
+  <Icon {...p}>
+    <rect x="3" y="4" width="18" height="16" rx="1.5" />
+    <path d="M3 12h18" />
+  </Icon>
+)
+
+export const FolderOpenIcon = (p: Props) => (
+  <Icon {...p}>
+    <path d="M3 19V6a1 1 0 0 1 1-1h5l2 2h8a1 1 0 0 1 1 1v2" />
+    <path d="M3 19l3-8h16l-3 8z" />
+  </Icon>
+)
+
+export const CollapseIcon = (p: Props) => (
+  <Icon {...p}>
+    <rect x="4" y="4" width="16" height="16" rx="1.5" />
+    <path d="M8 12h8" />
+  </Icon>
+)
+
+export const SaveIcon = (p: Props) => (
+  <Icon {...p}>
+    <path d="M5 4h11l3 3v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4z" />
+    <path d="M8 4v5h7V4M8 20v-6h8v6" />
+  </Icon>
+)
+
+export const BranchIcon = (p: Props) => (
+  <Icon {...p}>
+    <circle cx="6" cy="5" r="2" />
+    <circle cx="6" cy="19" r="2" />
+    <circle cx="18" cy="8" r="2" />
+    <path d="M6 7v10M18 10c0 4-6 4-11 7" />
+  </Icon>
+)
+
+export const ArrowUpIcon = (p: Props) => (
+  <Icon {...p}>
+    <path d="M12 19V5M6 11l6-6 6 6" />
+  </Icon>
+)
+
+export const ArrowDownIcon = (p: Props) => (
+  <Icon {...p}>
+    <path d="M12 5v14M6 13l6 6 6-6" />
+  </Icon>
+)

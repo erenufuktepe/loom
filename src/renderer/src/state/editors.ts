@@ -1,0 +1,81 @@
+import type { CompareScope } from '@shared/models'
+import { compareKey } from './compare'
+
+/**
+ * A tab in the editor area. File and diff tabs open as a preview (single click), which the next preview replaces,
+ * like VS Code; editing or double-clicking keeps them.
+ */
+export type EditorTab =
+  | { kind: 'job'; jobId: string }
+  | { kind: 'new-job' }
+  | { kind: 'file'; scope: CompareScope; path: string; preview: boolean }
+  | { kind: 'diff'; scope: CompareScope; path: string; oldPath: string | null; preview: boolean }
+
+export function tabKey(tab: EditorTab): string {
+  switch (tab.kind) {
+    case 'job':
+      return `job:${tab.jobId}`
+    case 'new-job':
+      return 'new-job'
+    case 'file':
+      return `file:${compareKey(tab.scope)}:${tab.path}`
+    case 'diff':
+      return `diff:${compareKey(tab.scope)}:${tab.path}`
+  }
+}
+
+export function isPreview(tab: EditorTab): boolean {
+  return (tab.kind === 'file' || tab.kind === 'diff') && tab.preview
+}
+
+export function tabScope(tab: EditorTab): CompareScope | null {
+  if (tab.kind === 'job') return { kind: 'job', id: tab.jobId }
+  return tab.kind === 'file' || tab.kind === 'diff' ? tab.scope : null
+}
+
+export function sameScope(a: CompareScope | null, b: CompareScope | null): boolean {
+  return a !== null && b !== null && a.kind === b.kind && a.id === b.id
+}
+
+/**
+ * Adds `tab` after the active one, or keeps it where it is if it's open (opening it for good keeps a preview).
+ * A preview replaces the open preview unless `keep(key)` says that one must stay (it has unsaved edits).
+ */
+export function openTab(tabs: EditorTab[], active: string | null, tab: EditorTab, keep: (key: string) => boolean): EditorTab[] {
+  const key = tabKey(tab)
+  const existing = tabs.find((open) => tabKey(open) === key)
+  if (existing) return isPreview(existing) && !isPreview(tab) ? pinTab(tabs, key) : tabs
+  if (isPreview(tab)) {
+    const previewIndex = tabs.findIndex((open) => isPreview(open) && !keep(tabKey(open)))
+    if (previewIndex >= 0) return tabs.map((open, i) => (i === previewIndex ? tab : open))
+  }
+  const activeIndex = tabs.findIndex((open) => tabKey(open) === active)
+  const at = activeIndex >= 0 ? activeIndex + 1 : tabs.length
+  return [...tabs.slice(0, at), tab, ...tabs.slice(at)]
+}
+
+export function pinTab(tabs: EditorTab[], key: string): EditorTab[] {
+  if (!tabs.some((tab) => isPreview(tab) && tabKey(tab) === key)) return tabs
+  return tabs.map((tab) => ((tab.kind === 'file' || tab.kind === 'diff') && tabKey(tab) === key ? { ...tab, preview: false } : tab))
+}
+
+/** Removes the tabs `drop` picks; a closed active tab hands over to its right neighbour, else its left one. */
+export function closeTabs(
+  tabs: EditorTab[],
+  active: string | null,
+  drop: (tab: EditorTab) => boolean,
+): { tabs: EditorTab[]; active: string | null } {
+  const kept = tabs.filter((tab) => !drop(tab))
+  if (active === null || kept.some((tab) => tabKey(tab) === active)) return { tabs: kept, active }
+  const activeIndex = tabs.findIndex((tab) => tabKey(tab) === active)
+  const after = tabs.slice(activeIndex + 1).find((tab) => !drop(tab))
+  const before = tabs.slice(0, Math.max(activeIndex, 0)).reverse().find((tab) => !drop(tab))
+  const next = after ?? before
+  return { tabs: kept, active: next ? tabKey(next) : null }
+}
+
+/** A path's last part, and the folder it's in. */
+export function fileName(path: string): { name: string; folder: string } {
+  const slash = path.lastIndexOf('/')
+  return { name: path.slice(slash + 1), folder: slash > 0 ? path.slice(0, slash) : '' }
+}

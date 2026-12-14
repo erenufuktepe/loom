@@ -1,12 +1,14 @@
 import { existsSync } from 'node:fs'
 import { readFile, stat } from 'node:fs/promises'
 import { basename, join } from 'node:path'
-import type { FileChange, RepoInfo, Worktree } from '@shared/models'
+import type { FileChange, FileSide, RepoInfo, Worktree } from '@shared/models'
 import { DiffParser } from './DiffParser'
 import type { Git } from './Git'
 
 const MAX_UNTRACKED_FILES = 300
 const MAX_UNTRACKED_BYTES = 1024 * 1024
+/** git's empty tree: the base for a repository with no commits yet. */
+const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904'
 
 /**
  * One git worktree per isolated job, on its own branch, in Loom's data folder,
@@ -18,6 +20,8 @@ export class WorktreeManager {
   constructor(
     private readonly git: Git,
     private readonly baseDir: string,
+    /** Larger old versions aren't shown as text. */
+    private readonly maxOriginalBytes = 2 * 1024 * 1024,
   ) {}
 
   async repoInfo(path: string): Promise<RepoInfo | null> {
@@ -69,8 +73,36 @@ export class WorktreeManager {
   /** Everything that differs from where the branch started: commits, edits and new files. */
   async changes(worktree: Worktree): Promise<FileChange[]> {
     if (!existsSync(worktree.root)) throw new Error(`The worktree folder is gone: ${worktree.root}`)
-    const cwd = worktree.root
-    const diff = await this.git.run(cwd, ['diff', '--no-color', '--no-ext-diff', '--find-renames', worktree.baseRef, '--'])
+    return this.diffAgainst(worktree.root, worktree.baseRef)
+  }
+
+  /** What isn't committed yet in the project's repository: edits, staged changes and new files, against HEAD. */
+  async projectChanges(projectPath: string): Promise<FileChange[]> {
+    const { root, ref } = await this.projectBase(projectPath)
+    return this.diffAgainst(root, ref)
+  }
+
+  /** The repository root a project's changes are read from, and the commit they're against. */
+  async projectBase(projectPath: string): Promise<{ root: string; ref: string }> {
+    if (!(await this.repoInfo(projectPath))) throw new Error('This project is not in a git repository')
+    const root = (await this.git.run(projectPath, ['rev-parse', '--show-toplevel'])).trim()
+    const head = await this.git.tryRun(root, ['rev-parse', '--verify', '-q', 'HEAD'])
+    return { root, ref: head?.trim() || EMPTY_TREE }
+  }
+
+  /** A file as it was at `ref` in the repository at `root`: the "before" side of a comparison. */
+  async original(root: string, ref: string, path: string): Promise<FileSide> {
+    const object = `${ref}:${path}`
+    const size = await this.git.tryRun(root, ['cat-file', '-s', object])
+    if (size === null) return { kind: 'missing' }
+    if (Number(size.trim()) > this.maxOriginalBytes) return { kind: 'too-large' }
+    const text = await this.git.run(root, ['cat-file', 'blob', object])
+    return text.includes('\0') ? { kind: 'binary' } : { kind: 'text', text }
+  }
+
+  /** The working tree of `cwd` against `ref`, plus untracked files read directly. */
+  private async diffAgainst(cwd: string, ref: string): Promise<FileChange[]> {
+    const diff = await this.git.run(cwd, ['diff', '--no-color', '--no-ext-diff', '--find-renames', ref, '--'])
     const tracked = this.parser.parse(diff)
     const untrackedPaths = (await this.git.run(cwd, ['ls-files', '--others', '--exclude-standard', '-z']))
       .split('\0')

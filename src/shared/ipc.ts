@@ -1,6 +1,8 @@
 import type {
   ApprovalMode,
   AuthState,
+  CompareScope,
+  CompareSides,
   Job,
   JiraCard,
   JiraStatus,
@@ -12,6 +14,9 @@ import type {
   RepoInfo,
   SkillInfo,
   FileChange,
+  FileContent,
+  FileList,
+  SaveResult,
   GitHubPullRequests,
   TranscriptEntry,
 } from './models'
@@ -26,6 +31,8 @@ export interface LoomApi {
     remove(projectId: string): Promise<void>
     /** Null when the folder isn't in a git repository. */
     repo(projectId: string): Promise<RepoInfo | null>
+    /** What isn't committed yet in the project's repository, against HEAD. */
+    changes(projectId: string): Promise<FileChange[]>
   }
   skills: {
     list(projectId: string): Promise<SkillInfo[]>
@@ -39,6 +46,19 @@ export interface LoomApi {
     transcript(jobId: string): Promise<TranscriptEntry[]>
     changes(jobId: string): Promise<FileChange[]>
     openFolder(jobId: string): Promise<void>
+  }
+  compare: {
+    /** A changed file before and after; `oldPath` is where a renamed file used to be. */
+    read(scope: CompareScope, path: string, oldPath: string | null): Promise<CompareSides>
+    /** Saves the "after" side, only if the file still has `baseMtimeMs`. */
+    save(scope: CompareScope, path: string, text: string, baseMtimeMs: number): Promise<SaveResult>
+  }
+  files: {
+    /** A job's files (its worktree, or the project folder for a job without one), or a project's folder. */
+    list(scope: CompareScope): Promise<FileList>
+    read(scope: CompareScope, path: string): Promise<FileContent>
+    /** Saves only if the file still has `baseMtimeMs`; otherwise reports a conflict and writes nothing. */
+    write(scope: CompareScope, path: string, text: string, baseMtimeMs: number): Promise<SaveResult>
   }
   permissions: {
     pending(): Promise<PermissionRequest[]>
@@ -77,6 +97,7 @@ export const INVOKE_CHANNELS: readonly InvokeChannel[] = [
   'projects.add',
   'projects.remove',
   'projects.repo',
+  'projects.changes',
   'skills.list',
   'jobs.list',
   'jobs.create',
@@ -86,6 +107,11 @@ export const INVOKE_CHANNELS: readonly InvokeChannel[] = [
   'jobs.transcript',
   'jobs.changes',
   'jobs.openFolder',
+  'compare.read',
+  'compare.save',
+  'files.list',
+  'files.read',
+  'files.write',
   'permissions.pending',
   'permissions.respond',
   'settings.approvalMode',

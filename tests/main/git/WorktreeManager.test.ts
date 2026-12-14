@@ -93,4 +93,73 @@ describe('WorktreeManager', () => {
     expect(repo.git('worktree', 'list')).not.toContain('gone')
     await expect(manager.changes(worktree)).rejects.toThrow('worktree folder is gone')
   })
+
+  describe('original', () => {
+    it('reads a file as it was at a commit, whatever is on disk now', async () => {
+      writeFileSync(join(repo.path, 'README.md'), 'changed\n')
+      await expect(manager.original(repo.path, 'HEAD', 'README.md')).resolves.toEqual({ kind: 'text', text: 'hello\n' })
+    })
+
+    it('reads files in subfolders', async () => {
+      await expect(manager.original(repo.path, 'HEAD', 'app/main.ts')).resolves.toEqual({
+        kind: 'text',
+        text: 'export const a = 1\n',
+      })
+    })
+
+    it('says missing for a file the commit does not have', async () => {
+      await expect(manager.original(repo.path, 'HEAD', 'new.txt')).resolves.toEqual({ kind: 'missing' })
+    })
+
+    it('does not return binary or large files as text', async () => {
+      const small = new WorktreeManager(new Git(), baseDir, 16)
+      writeFileSync(join(repo.path, 'big.txt'), 'x'.repeat(17))
+      writeFileSync(join(repo.path, 'bin.dat'), Buffer.from([1, 0, 2]))
+      repo.git('add', '-A')
+      repo.git('-c', 'user.name=T', '-c', 'user.email=t@example.invalid', 'commit', '-qm', 'more')
+      await expect(small.original(repo.path, 'HEAD', 'big.txt')).resolves.toEqual({ kind: 'too-large' })
+      await expect(small.original(repo.path, 'HEAD', 'bin.dat')).resolves.toEqual({ kind: 'binary' })
+    })
+  })
+
+  describe('projectChanges', () => {
+    it('lists uncommitted edits, staged changes and new files in the project folder', async () => {
+      writeFileSync(join(repo.path, 'README.md'), 'hello\nagain\n')
+      writeFileSync(join(repo.path, 'app/main.ts'), 'export const a = 2\n')
+      repo.git('add', 'app/main.ts')
+      writeFileSync(join(repo.path, 'new.txt'), 'new\n')
+      const changes = await manager.projectChanges(repo.path)
+      expect(changes.map((c) => [c.path, c.status])).toEqual([
+        ['app/main.ts', 'modified'],
+        ['new.txt', 'added'],
+        ['README.md', 'modified'],
+      ])
+    })
+
+    it('is empty when everything is committed', async () => {
+      await expect(manager.projectChanges(repo.path)).resolves.toEqual([])
+    })
+
+    it('uses paths from the repository root for a project in a subfolder', async () => {
+      writeFileSync(join(repo.path, 'app/main.ts'), 'export const a = 3\n')
+      const changes = await manager.projectChanges(join(repo.path, 'app'))
+      expect(changes.map((c) => c.path)).toEqual(['app/main.ts'])
+    })
+
+    it('shows every file as new in a repository with no commits', async () => {
+      const fresh = realpathSync(mkdtempSync(join(tmpdir(), 'loom-fresh-')))
+      try {
+        await new Git().run(fresh, ['init', '-q'])
+        writeFileSync(join(fresh, 'a.txt'), 'a\n')
+        const changes = await manager.projectChanges(fresh)
+        expect(changes.map((c) => [c.path, c.status])).toEqual([['a.txt', 'added']])
+      } finally {
+        rmSync(fresh, { recursive: true, force: true, maxRetries: 5 })
+      }
+    })
+
+    it('refuses a folder that is not a repository', async () => {
+      await expect(manager.projectChanges(baseDir)).rejects.toThrow('not in a git repository')
+    })
+  })
 })

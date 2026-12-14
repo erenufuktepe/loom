@@ -1,5 +1,7 @@
 import { APPROVAL_MODES, isApprovalMode } from '@shared/models'
-import { useCostVisible, useLoom } from '../state/store'
+import { compareKey } from '../state/compare'
+import { useCostVisible, useLoom, workScope } from '../state/store'
+import { BranchIcon } from './Icons'
 
 export function StatusBar() {
   const auth = useLoom((s) => s.auth)
@@ -11,10 +13,30 @@ export function StatusBar() {
   const running = all.filter((job) => job.status === 'running' || job.status === 'needs-approval').length
   const queued = all.filter((job) => job.status === 'queued').length
   const cost = all.reduce((sum, job) => sum + job.costUsd, 0)
+  const where = useLoom((s) => {
+    const job = s.activeJobId ? s.jobs[s.activeJobId] : undefined
+    if (job?.worktree) return job.worktree.branch
+    const projectId = job?.projectId ?? s.activeProjectId
+    return s.projects.find((p) => p.id === projectId)?.name ?? null
+  })
+  const changed = useLoom((s) => {
+    const scope = workScope(s)
+    const view = scope ? s.changes[compareKey(scope)] : undefined
+    return view && view.status !== 'error' ? (view.files?.length ?? null) : null
+  })
+  const setSideView = useLoom((s) => s.setSideView)
 
   return (
     <footer className="statusbar">
-      <span>
+      <span className="status-brand">Loom</span>
+      {where && (
+        <button className="status-item" onClick={() => setSideView('scm')} title="Show Source Control">
+          <BranchIcon size={13} />
+          {where}
+          {changed ? ` · ${changed} changed` : ''}
+        </button>
+      )}
+      <span className="status-item">
         {auth.status === 'ok' ? auth.label : 'Not logged in'}
         {auth.status === 'ok' && auth.apiKeyOverride && (
           <span className="warn" title="ANTHROPIC_API_KEY is set, so usage goes to that API key">
@@ -25,7 +47,7 @@ export function StatusBar() {
       </span>
       <span className="spacer" />
       {approvalMode && (
-        <label className="approval-mode" title={APPROVAL_MODES.find((entry) => entry.mode === approvalMode)?.hint}>
+        <label className="approval-mode status-item" title={APPROVAL_MODES.find((entry) => entry.mode === approvalMode)?.hint}>
           Approvals
           <select
             value={approvalMode}
@@ -41,10 +63,14 @@ export function StatusBar() {
           </select>
         </label>
       )}
-      <span>
+      <span className="status-item">
         {running} running · {queued} queued
       </span>
-      {costVisible && <span title="Cost reported by Claude Code across all jobs">${cost.toFixed(2)}</span>}
+      {costVisible && (
+        <span className="status-item" title="Cost reported by Claude Code across all jobs">
+          ${cost.toFixed(2)}
+        </span>
+      )}
     </footer>
   )
 }

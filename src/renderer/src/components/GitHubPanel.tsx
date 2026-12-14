@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import type { PullRequest, ReviewPullRequest } from '@shared/models'
 import { useLoom } from '../state/store'
 import { timeAgo } from '../state/timeAgo'
+import { ChevronIcon } from './Icons'
 
 const REFRESH_MS = 3 * 60_000
 
@@ -43,7 +44,7 @@ function PrSection({ title, count, children }: { title: string; count?: number; 
     <section className="panel">
       <div className="section-head">
         <button className="section-toggle" onClick={() => setOpen(!open)} aria-expanded={open}>
-          <span className="chevron">{open ? '▾' : '▸'}</span>
+          <ChevronIcon open={open} />
           {title}
           {count !== undefined && <span className="count">{count}</span>}
         </button>

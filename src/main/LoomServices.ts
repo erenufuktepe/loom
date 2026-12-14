@@ -1,9 +1,22 @@
 import { homedir } from 'node:os'
-import type { ApprovalMode, FileChange, Job, LoomEvent, NewJobInput, Project, RepoInfo } from '@shared/models'
+import type {
+  CompareScope,
+  CompareSides,
+  ApprovalMode,
+  FileChange,
+  Job,
+  LoomEvent,
+  NewJobInput,
+  Project,
+  RepoInfo,
+  SaveResult,
+} from '@shared/models'
 import { AgentSession, type QueryFn } from './agent/AgentSession'
 import { ClaudeProbe } from './agent/ClaudeProbe'
 import { PermissionBroker } from './agent/PermissionBroker'
 import type { LoomDatabase } from './db/LoomDatabase'
+import { FileConflictError, FileService } from './files/FileService'
+import { Git } from './git/Git'
 import type { WorktreeManager } from './git/WorktreeManager'
 import { GitHubService } from './github/GitHubService'
 import type { Handlers } from './ipc/registerHandlers'
@@ -31,6 +44,7 @@ export interface LoomServicesOptions {
   atlassian: { mcp: ToolCaller; auth: JiraAuth }
   worktrees: WorktreeManager
   github?: GitHubService
+  files?: FileService
   claudeExecutable?: string
 }
 
@@ -46,10 +60,12 @@ export class LoomServices {
   readonly jira: JiraService
   readonly worktrees: WorktreeManager
   readonly github: GitHubService
+  readonly files: FileService
   private readonly host: ServiceHost
 
-  constructor({ database, queryFn, host, atlassian, worktrees, github, claudeExecutable }: LoomServicesOptions) {
+  constructor({ database, queryFn, host, atlassian, worktrees, github, files, claudeExecutable }: LoomServicesOptions) {
     this.host = host
+    this.files = files ?? new FileService(new Git())
     this.github = github ?? new GitHubService()
     this.worktrees = worktrees
     this.settings = new SettingsStore(database)
@@ -91,6 +107,7 @@ export class LoomServices {
       'projects.add': () => this.addProject(),
       'projects.remove': (projectId) => this.removeProject(projectId),
       'projects.repo': (projectId) => this.repoInfo(projectId),
+      'projects.changes': (projectId) => this.worktrees.projectChanges(this.requireProject(projectId).path),
       'skills.list': (projectId) => this.probe.skills(this.requireProject(projectId).path),
       'jobs.list': () => Promise.resolve(this.jobs.list()),
       'jobs.create': (input) => this.createJob(input),
@@ -100,6 +117,12 @@ export class LoomServices {
       'jobs.transcript': (jobId) => Promise.resolve(this.jobs.transcript(jobId)),
       'jobs.changes': (jobId) => this.changes(jobId),
       'jobs.openFolder': (jobId) => this.openFolder(jobId),
+      'files.list': (scope) => this.files.list(this.filesRoot(scope)),
+      'files.read': (scope, path) => this.files.read(this.filesRoot(scope), path),
+      'files.write': (scope, path, text, baseMtimeMs) => this.saveIn(this.filesRoot(scope), path, text, baseMtimeMs),
+      'compare.read': (scope, path, oldPath) => this.compareRead(scope, path, oldPath),
+      'compare.save': async (scope, path, text, baseMtimeMs) =>
+        this.saveIn((await this.compareBase(scope)).root, path, text, baseMtimeMs),
       'permissions.pending': () => Promise.resolve(this.broker.pendingRequests()),
       'permissions.respond': (requestId, decision) => Promise.resolve(this.broker.respond(requestId, decision)),
       'settings.approvalMode': () => Promise.resolve(this.approvalMode.get()),
@@ -178,6 +201,43 @@ export class LoomServices {
     const { worktree } = this.requireJob(jobId)
     if (!worktree) throw new Error('This job runs in the project folder, not its own worktree')
     return this.worktrees.changes(worktree)
+  }
+
+  /** The folder files are shown from: a job's worktree, else its project's folder. */
+  private filesRoot(scope: CompareScope): string {
+    if (scope.kind === 'project') return this.requireProject(scope.id).path
+    const job = this.requireJob(scope.id)
+    return job.worktree?.root ?? this.requireProject(job.projectId).path
+  }
+
+  /** Where a comparison's files live and the commit their "before" side comes from. */
+  private async compareBase(scope: CompareScope): Promise<{ root: string; ref: string }> {
+    if (scope.kind === 'project') return this.worktrees.projectBase(this.requireProject(scope.id).path)
+    const { worktree } = this.requireJob(scope.id)
+    if (!worktree) throw new Error('This job works in the project folder, not on its own branch')
+    return { root: worktree.root, ref: worktree.baseRef }
+  }
+
+  private async compareRead(scope: CompareScope, path: string, oldPath: string | null): Promise<CompareSides> {
+    const { root, ref } = await this.compareBase(scope)
+    const [before, after] = await Promise.all([
+      this.worktrees.original(root, ref, oldPath ?? path),
+      this.files.read(root, path).catch((error: NodeJS.ErrnoException) => {
+        if (error.code === 'ENOENT') return { kind: 'missing' as const }
+        throw error
+      }),
+    ])
+    return { before, after }
+  }
+
+  private async saveIn(root: string, path: string, text: string, baseMtimeMs: number): Promise<SaveResult> {
+    try {
+      return { ok: true, ...(await this.files.write(root, path, text, baseMtimeMs)) }
+    } catch (error) {
+      // Errors lose their class over IPC, so a conflict is a result the editor can act on.
+      if (error instanceof FileConflictError) return { ok: false, reason: 'conflict' }
+      throw error
+    }
   }
 
   private async openFolder(jobId: string): Promise<void> {

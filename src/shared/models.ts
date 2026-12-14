@@ -176,3 +176,29 @@ export interface ReviewPullRequest extends PullRequest {
 export type GitHubPullRequests =
   | { state: 'ok'; mine: PullRequest[]; reviewing: ReviewPullRequest[] }
   | { state: 'unavailable'; reason: 'gh-missing' | 'not-logged-in' | 'error'; message: string }
+
+/** A folder's files as relative paths with forward slashes, sorted. */
+export interface FileList {
+  files: string[]
+  /** More files exist than Loom lists. */
+  truncated: boolean
+}
+
+/** One side of a before/after comparison. */
+export type FileSide = { kind: 'text'; text: string } | { kind: 'missing' } | { kind: 'binary' } | { kind: 'too-large' }
+
+/** What a comparison is of: a job's worktree against its branch's start, or a project's folder against HEAD. */
+export type CompareScope = { kind: 'job'; id: string } | { kind: 'project'; id: string }
+
+/** Both sides of one changed file. `after` is the file on disk, editable when it's text. */
+export interface CompareSides {
+  before: FileSide
+  after: FileContent | { kind: 'missing' }
+}
+
+export type SaveResult = { ok: true; mtimeMs: number } | { ok: false; reason: 'conflict' }
+
+export type FileContent =
+  | { kind: 'text'; text: string; mtimeMs: number }
+  | { kind: 'binary' }
+  | { kind: 'too-large'; size: number }

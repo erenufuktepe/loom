@@ -1,59 +1,68 @@
+import { useEffect } from 'react'
 import { useLoom } from '../state/store'
+import { ActivityBar } from './ActivityBar'
 import { AuthScreen } from './AuthScreen'
+import { EditorArea } from './EditorArea'
 import { ErrorBoundary } from './ErrorBoundary'
-import { JobTabs } from './JobTabs'
-import { JobView } from './JobView'
-import { NewJob } from './NewJob'
-import { Sidebar } from './Sidebar'
+import { PrimarySideBar } from './PrimarySideBar'
+import { RightPanel } from './RightPanel'
+import { Sash } from './Sash'
 import { StatusBar } from './StatusBar'
 
+/** VS Code's layout: activity bar, side bar, editor tabs, a secondary side bar on the right, status bar. */
 export function App() {
   const auth = useLoom((s) => s.auth)
   const bypassed = useLoom((s) => s.authBypassed)
+  const sideBarOpen = useLoom((s) => s.sideBarOpen)
+  const rightPanelOpen = useLoom((s) => s.rightPanelOpen)
+  useShortcuts()
   if (auth.status !== 'ok' && !bypassed) return <AuthScreen />
   return (
-    <div className="shell">
-      <Sidebar />
-      <main className="workspace">
-        <JobTabs />
-        <ErrorBoundary>
-          <Workspace />
-        </ErrorBoundary>
-      </main>
+    <div className="workbench">
+      <div className="workbench-main">
+        <ActivityBar />
+        {sideBarOpen && (
+          <>
+            <PrimarySideBar />
+            <Sash side="left" />
+          </>
+        )}
+        <main className="editor-area">
+          <ErrorBoundary>
+            <EditorArea />
+          </ErrorBoundary>
+        </main>
+        {rightPanelOpen && (
+          <>
+            <Sash side="right" />
+            <RightPanel />
+          </>
+        )}
+      </div>
       <StatusBar />
     </div>
   )
 }
 
-function Workspace() {
-  const activeJobId = useLoom((s) => s.activeJobId)
-  const newJobProjectId = useLoom((s) => s.newJobProjectId)
-  const newJobDraft = useLoom((s) => s.newJobDraft)
-  const hasProjects = useLoom((s) => s.projects.length > 0)
-  const addProject = useLoom((s) => s.addProject)
-  const showNewJob = useLoom((s) => s.showNewJob)
-
-  if (activeJobId) return <JobView key={activeJobId} jobId={activeJobId} />
-  if (newJobProjectId) {
-    return <NewJob key={`${newJobProjectId}:${newJobDraft?.jiraKey ?? ''}`} projectId={newJobProjectId} draft={newJobDraft} />
-  }
-  return (
-    <div className="empty">
-      {hasProjects ? (
-        <>
-          <p>Pick a job on the left, or start a new one.</p>
-          <button className="primary" onClick={() => showNewJob(null)}>
-            New job
-          </button>
-        </>
-      ) : (
-        <>
-          <p>Add a project folder to start.</p>
-          <button className="primary" onClick={() => void addProject()}>
-            Add project
-          </button>
-        </>
-      )}
-    </div>
-  )
+/** VS Code's keys: Ctrl/Cmd+B side bar, Ctrl/Cmd+Alt+B right side bar, Ctrl/Cmd+Shift+E/G views, Ctrl/Cmd+W close tab. */
+function useShortcuts() {
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey)) return
+      const state = useLoom.getState()
+      const key = event.key.toLowerCase()
+      const run = (action: () => void) => {
+        event.preventDefault()
+        action()
+      }
+      if (key === 'b' && event.altKey) run(state.toggleRightPanel)
+      else if (key === 'b' && !event.shiftKey) run(state.toggleSideBar)
+      else if (key === 'e' && event.shiftKey) run(() => state.setSideView('explorer'))
+      else if (key === 'g' && event.shiftKey) run(() => state.setSideView('scm'))
+      else if (key === 'j' && event.shiftKey) run(() => state.setSideView('jobs'))
+      else if (key === 'w' && state.activeTab) run(() => state.closeTab(state.activeTab!))
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [])
 }

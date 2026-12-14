@@ -2,7 +2,10 @@ import { create } from 'zustand'
 import type {
   ApprovalMode,
   AuthState,
+  CompareScope,
   FileChange,
+  FileContent,
+  FileList,
   GitHubPullRequests,
   Job,
   JobActivity,
@@ -16,6 +19,8 @@ import type {
   SkillInfo,
   TranscriptEntry,
 } from '@shared/models'
+import { compareKey, isDirty, toCompareFile, type ChangeRef, type CompareFile } from './compare'
+import { closeTabs, openTab, pinTab, sameScope, tabKey, tabScope, type EditorTab } from './editors'
 
 type AuthView = AuthState | { status: 'checking' }
 export interface JobDraft {
@@ -37,9 +42,25 @@ type ChangesView =
   | { status: 'ready'; files: FileChange[] }
   | { status: 'error'; message: string }
 
+type FilesView =
+  | { status: 'loading'; list?: FileList }
+  | { status: 'ready'; list: FileList }
+  | { status: 'error'; message: string }
+
+/** A file open in an editor tab. `version` changes whenever the text is replaced from disk. */
+export type OpenFile =
+  | { path: string; status: 'loading' }
+  | { path: string; status: 'text'; text: string; saved: string; mtimeMs: number; version: number; conflict: boolean }
+  | { path: string; status: 'binary' }
+  | { path: string; status: 'too-large'; size: number }
+  | { path: string; status: 'error'; message: string }
+
+export type SideView = 'jobs' | 'explorer' | 'scm'
+export type DiffLayout = 'split' | 'inline'
+
 type SkillsView = { status: 'loading' } | { status: 'ready'; skills: SkillInfo[] } | { status: 'error'; message: string }
 
-interface LoomState {
+export interface LoomState {
   auth: AuthView
   authBypassed: boolean
   projects: Project[]
@@ -51,9 +72,23 @@ interface LoomState {
   permissions: Record<string, PermissionRequest>
   skills: Record<string, SkillsView>
   repos: Record<string, RepoView>
+  /** Changed files by `compareKey`: a job's worktree against where its branch started, a project's folder against `HEAD`. */
   changes: Record<string, ChangesView>
-  openJobIds: string[]
+  /** File lists by `compareKey`. */
+  files: Record<string, FilesView>
+  /** Open file tabs by `tabKey`. */
+  openFiles: Record<string, OpenFile>
+  /** Open diff tabs by `tabKey`. */
+  compares: Record<string, CompareFile>
+  tabs: EditorTab[]
+  activeTab: string | null
+  /** The job the side bar's Explorer and Source Control show; else `activeProjectId`. */
   activeJobId: string | null
+  activeProjectId: string | null
+  sideView: SideView
+  sideBarOpen: boolean
+  rightPanelOpen: boolean
+  diffLayout: DiffLayout
   newJobProjectId: string | null
   newJobDraft: JobDraft | null
   jira: JiraStatus | null
@@ -73,10 +108,34 @@ interface LoomState {
   removeProject(projectId: string): Promise<void>
   loadSkills(projectId: string): Promise<void>
   loadRepo(projectId: string): Promise<void>
-  loadChanges(jobId: string): Promise<void>
+  loadChanges(scope: CompareScope): Promise<void>
+  /** Opens a diff tab, as a preview unless `keep`. */
+  openCompare(scope: CompareScope, change: ChangeRef, keep?: boolean): Promise<void>
+  editCompare(key: string, text: string): void
+  saveCompare(key: string): Promise<void>
+  /** Reads both sides again, dropping unsaved edits. */
+  reloadCompare(key: string): Promise<void>
+  /** Shows a project in the side bar's Source Control, with no job chosen. */
+  openProject(projectId: string): void
+  loadFiles(scope: CompareScope): Promise<void>
+  /** Opens a file tab, as a preview unless `keep`. */
+  openFile(scope: CompareScope, path: string, keep?: boolean): Promise<void>
+  editFile(key: string, text: string): void
+  saveFile(key: string): Promise<void>
+  /** Re-reads the file from disk, dropping unsaved edits. */
+  reloadFile(key: string): Promise<void>
   openFolder(jobId: string): Promise<void>
   openJob(jobId: string): Promise<void>
-  closeTab(jobId: string): void
+  activateTab(key: string): void
+  /** Keeps a preview tab open. */
+  pinTab(key: string): void
+  /** Closes a tab; one with unsaved edits asks first. */
+  closeTab(key: string): void
+  /** Shows a side bar view; `toggle` hides the side bar when that view is already showing. */
+  setSideView(view: SideView, toggle?: boolean): void
+  toggleSideBar(): void
+  toggleRightPanel(): void
+  setDiffLayout(layout: DiffLayout): void
   showNewJob(projectId: string | null, draft?: JobDraft): void
   createJob(input: Parameters<typeof window.loom.jobs.create>[0]): Promise<void>
   send(jobId: string, text: string): Promise<void>
@@ -95,6 +154,19 @@ interface LoomState {
 
 const api = () => window.loom
 
+const DIFF_LAYOUT_KEY = 'loom.diffLayout'
+
+/** Explorer and Source Control's folder: a job's worktree, the project folder for a job without one, or a project. */
+export function workScope(state: Pick<LoomState, 'activeJobId' | 'activeProjectId' | 'jobs'>): CompareScope | null {
+  const job = state.activeJobId ? state.jobs[state.activeJobId] : undefined
+  if (job) return jobScope(job)
+  return state.activeProjectId ? { kind: 'project', id: state.activeProjectId } : null
+}
+
+export function jobScope(job: Job): CompareScope {
+  return job.worktree ? { kind: 'job', id: job.id } : { kind: 'project', id: job.projectId }
+}
+
 /** Dollar figures are hidden on a Claude subscription, where they are API-price estimates, not charges. */
 export const useCostVisible = () => useLoom((s) => !(s.auth.status === 'ok' && s.auth.subscription))
 
@@ -110,8 +182,18 @@ export const useLoom = create<LoomState>()((set, get) => ({
   skills: {},
   repos: {},
   changes: {},
-  openJobIds: [],
+  files: {},
+  openFiles: {},
+  compares: {},
+  tabs: [],
+  activeTab: null,
   activeJobId: null,
+  activeProjectId: null,
+  sideView: 'jobs',
+  sideBarOpen: true,
+  rightPanelOpen: true,
+  // Absent in unit tests, which import the store's helpers.
+  diffLayout: globalThis.localStorage?.getItem(DIFF_LAYOUT_KEY) === 'inline' ? 'inline' : 'split',
   newJobProjectId: null,
   newJobDraft: null,
   jira: null,
@@ -177,7 +259,16 @@ export const useLoom = create<LoomState>()((set, get) => ({
 
   async removeProject(projectId) {
     await api().projects.remove(projectId)
-    set((state) => ({ projects: state.projects.filter((p) => p.id !== projectId) }))
+    set((state) => {
+      const gone = (scope: CompareScope | null) => scope?.kind === 'project' && scope.id === projectId
+      const closed = closeTabs(state.tabs, state.activeTab, (tab) => gone(tabScope(tab)))
+      return {
+        projects: state.projects.filter((p) => p.id !== projectId),
+        activeProjectId: state.activeProjectId === projectId ? null : state.activeProjectId,
+        tabs: closed.tabs,
+        activeTab: closed.active,
+      }
+    })
   },
 
   async loadRepo(projectId) {
@@ -190,18 +281,132 @@ export const useLoom = create<LoomState>()((set, get) => ({
     set((state) => ({ repos: { ...state.repos, [projectId]: { status: 'ready', repo } } }))
   },
 
-  async loadChanges(jobId) {
-    const current = get().changes[jobId]
+  async loadChanges(scope) {
+    const key = compareKey(scope)
+    const current = get().changes[key]
     if (current?.status === 'loading') return
-    // Keep showing the last list while it refreshes.
     const files = current?.status === 'ready' ? current.files : undefined
-    set((state) => ({ changes: { ...state.changes, [jobId]: { status: 'loading', files } } }))
+    const put = (view: ChangesView) => set((state) => ({ changes: { ...state.changes, [key]: view } }))
+    put({ status: 'loading', files })
     try {
-      const fresh = await api().jobs.changes(jobId)
-      set((state) => ({ changes: { ...state.changes, [jobId]: { status: 'ready', files: fresh } } }))
+      put({ status: 'ready', files: await (scope.kind === 'job' ? api().jobs.changes(scope.id) : api().projects.changes(scope.id)) })
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error)
-      set((state) => ({ changes: { ...state.changes, [jobId]: { status: 'error', message } } }))
+      put({ status: 'error', message: messageOf(error) })
+      return
+    }
+    // Open diffs show the latest version too, unless that would drop unsaved edits.
+    for (const tab of get().tabs) {
+      if (tab.kind !== 'diff' || !sameScope(tab.scope, scope)) continue
+      const file = get().compares[tabKey(tab)]
+      if (file && file.status !== 'loading' && !isDirty(file)) void get().reloadCompare(tabKey(tab))
+    }
+  },
+
+  async openCompare(scope, change, keep = false) {
+    const tab: EditorTab = { kind: 'diff', scope, ...change, preview: !keep }
+    const key = tabKey(tab)
+    showTab(set, get, tab)
+    const current = get().compares[key]
+    if (current && current.status !== 'error') return
+    putCompare(set, key, { ...change, status: 'loading' })
+    await readCompare(set, key, scope, change, 0)
+  },
+
+  editCompare(key, text) {
+    const file = get().compares[key]
+    if (file?.status !== 'ready') return
+    putCompare(set, key, { ...file, text })
+    get().pinTab(key)
+  },
+
+  async saveCompare(key) {
+    const file = get().compares[key]
+    const scope = scopeOfTab(get(), key)
+    if (!scope || file?.status !== 'ready' || file.mtimeMs === null || !isDirty(file)) return
+    const result = await api().compare.save(scope, file.path, file.text, file.mtimeMs)
+    const latest = get().compares[key]
+    if (latest?.status !== 'ready') return
+    putCompare(
+      set,
+      key,
+      result.ok ? { ...latest, saved: file.text, mtimeMs: result.mtimeMs, conflict: false } : { ...latest, conflict: true },
+    )
+    // The change list's line counts now include the saved edit.
+    if (result.ok) void get().loadChanges(scope)
+  },
+
+  async reloadCompare(key) {
+    const file = get().compares[key]
+    const scope = scopeOfTab(get(), key)
+    if (!file || !scope) return
+    const change = { path: file.path, oldPath: file.oldPath }
+    await readCompare(set, key, scope, change, file.status === 'ready' ? file.version + 1 : 0)
+  },
+
+  openProject(projectId) {
+    set({ activeProjectId: projectId, activeJobId: null, sideView: 'scm', sideBarOpen: true })
+    loadSideBar(get, true)
+  },
+
+  async loadFiles(scope) {
+    const key = compareKey(scope)
+    const current = get().files[key]
+    if (current?.status === 'loading') return
+    const list = current?.status === 'ready' ? current.list : undefined
+    const put = (view: FilesView) => set((state) => ({ files: { ...state.files, [key]: view } }))
+    put({ status: 'loading', list })
+    try {
+      put({ status: 'ready', list: await api().files.list(scope) })
+    } catch (error) {
+      put({ status: 'error', message: messageOf(error) })
+    }
+  },
+
+  async openFile(scope, path, keep = false) {
+    const tab: EditorTab = { kind: 'file', scope, path, preview: !keep }
+    const key = tabKey(tab)
+    showTab(set, get, tab)
+    const current = get().openFiles[key]
+    if (current && current.status !== 'error') return
+    putFile(set, key, { path, status: 'loading' })
+    try {
+      putFile(set, key, fromDisk(path, await api().files.read(scope, path), 0))
+    } catch (error) {
+      putFile(set, key, { path, status: 'error', message: messageOf(error) })
+    }
+  },
+
+  editFile(key, text) {
+    const file = get().openFiles[key]
+    if (file?.status !== 'text') return
+    putFile(set, key, { ...file, text })
+    get().pinTab(key)
+  },
+
+  async saveFile(key) {
+    const file = get().openFiles[key]
+    const scope = scopeOfTab(get(), key)
+    if (!scope || file?.status !== 'text' || file.text === file.saved) return
+    const result = await api().files.write(scope, file.path, file.text, file.mtimeMs)
+    const latest = get().openFiles[key]
+    if (latest?.status !== 'text') return
+    putFile(
+      set,
+      key,
+      result.ok ? { ...latest, saved: file.text, mtimeMs: result.mtimeMs, conflict: false } : { ...latest, conflict: true },
+    )
+    if (result.ok && get().changes[compareKey(scope)]) void get().loadChanges(scope)
+  },
+
+  async reloadFile(key) {
+    const file = get().openFiles[key]
+    const scope = scopeOfTab(get(), key)
+    if (!file || !scope) return
+    const version = file.status === 'text' ? file.version + 1 : 0
+    try {
+      putFile(set, key, fromDisk(file.path, await api().files.read(scope, file.path), version))
+    } catch (error) {
+      putFile(set, key, { path: file.path, status: 'error', message: messageOf(error) })
     }
   },
 
@@ -224,13 +429,11 @@ export const useLoom = create<LoomState>()((set, get) => ({
 
   async openJob(jobId) {
     const alreadyLoaded = Boolean(get().transcripts[jobId])
-    set((state) => ({
-      activeJobId: jobId,
-      newJobProjectId: null,
-      openJobIds: state.openJobIds.includes(jobId) ? state.openJobIds : [...state.openJobIds, jobId],
+    showTab(set, get, { kind: 'job', jobId })
+    if (!alreadyLoaded) {
       // An empty list marks the job as loading, so live events start collecting now.
-      transcripts: alreadyLoaded ? state.transcripts : { ...state.transcripts, [jobId]: [] },
-    }))
+      set((state) => ({ transcripts: { ...state.transcripts, [jobId]: [] } }))
+    }
     if (alreadyLoaded) return
     const entries = await api().jobs.transcript(jobId)
     set((state) => {
@@ -239,23 +442,62 @@ export const useLoom = create<LoomState>()((set, get) => ({
     })
   },
 
-  closeTab(jobId) {
+  activateTab(key) {
+    const tab = get().tabs.find((open) => tabKey(open) === key)
+    if (tab) showTab(set, get, tab)
+  },
+
+  pinTab(key) {
+    set((state) => ({ tabs: pinTab(state.tabs, key) }))
+  },
+
+  closeTab(key) {
+    const unsaved = isDirty(get().compares[key]) || isOpenFileDirty(get().openFiles[key])
+    if (unsaved && !window.confirm('This file has unsaved changes. Close it anyway and lose them?')) return
     set((state) => {
-      const openJobIds = state.openJobIds.filter((id) => id !== jobId)
-      const activeJobId = state.activeJobId === jobId ? (openJobIds.at(-1) ?? null) : state.activeJobId
-      return { openJobIds, activeJobId }
+      const closed = closeTabs(state.tabs, state.activeTab, (tab) => tabKey(tab) === key)
+      const { [key]: _file, ...openFiles } = state.openFiles
+      const { [key]: _compare, ...compares } = state.compares
+      return { tabs: closed.tabs, activeTab: closed.active, openFiles, compares }
     })
+    const next = get().activeTab
+    if (next) get().activateTab(next)
+  },
+
+  setSideView(view, toggle = false) {
+    const { sideView, sideBarOpen } = get()
+    if (toggle && view === sideView && sideBarOpen) return set({ sideBarOpen: false })
+    set({ sideView: view, sideBarOpen: true })
+    loadSideBar(get, false)
+  },
+
+  toggleSideBar() {
+    set((state) => ({ sideBarOpen: !state.sideBarOpen }))
+    loadSideBar(get, false)
+  },
+
+  toggleRightPanel() {
+    set((state) => ({ rightPanelOpen: !state.rightPanelOpen }))
+  },
+
+  setDiffLayout(layout) {
+    localStorage.setItem(DIFF_LAYOUT_KEY, layout)
+    set({ diffLayout: layout })
   },
 
   showNewJob(projectId, draft) {
     const newJobProjectId = projectId ?? get().projects[0]?.id ?? null
-    set({ newJobProjectId, newJobDraft: draft ?? null, activeJobId: null })
+    set({ newJobProjectId, newJobDraft: draft ?? null })
+    showTab(set, get, { kind: 'new-job' })
     if (newJobProjectId) void get().loadRepo(newJobProjectId)
   },
 
   async createJob(input) {
     const job = await api().jobs.create(input)
-    set((state) => ({ jobs: { ...state.jobs, [job.id]: job } }))
+    set((state) => {
+      const closed = closeTabs(state.tabs, state.activeTab, (tab) => tab.kind === 'new-job')
+      return { jobs: { ...state.jobs, [job.id]: job }, tabs: closed.tabs, activeTab: closed.active, newJobProjectId: null }
+    })
     await get().openJob(job.id)
   },
 
@@ -280,20 +522,36 @@ export const useLoom = create<LoomState>()((set, get) => ({
       case 'job': {
         const before = get().jobs[event.job.id]
         set((state) => ({ jobs: { ...state.jobs, [event.job.id]: event.job } }))
-        if (before && turnEnded(before.status, event.job.status) && get().changes[event.job.id]) {
-          void get().loadChanges(event.job.id)
+        if (before && turnEnded(before.status, event.job.status)) {
+          // A job without its own worktree edits the project folder itself.
+          const scope = jobScope(event.job)
+          const key = compareKey(scope)
+          if (get().changes[key]) void get().loadChanges(scope)
+          if (get().files[key]) void get().loadFiles(scope)
+          // Claude may have edited open files; take its version unless you have unsaved edits.
+          for (const tab of get().tabs) {
+            if (tab.kind !== 'file' || !sameScope(tab.scope, scope)) continue
+            const open = get().openFiles[tabKey(tab)]
+            if (open?.status === 'text' && open.text === open.saved) void get().reloadFile(tabKey(tab))
+          }
         }
         return
       }
       case 'job-removed':
         set((state) => {
+          const scope: CompareScope = { kind: 'job', id: event.jobId }
+          const scopeKey = compareKey(scope)
           const { [event.jobId]: _job, ...jobs } = state.jobs
           const { [event.jobId]: _transcript, ...transcripts } = state.transcripts
-          const { [event.jobId]: _changes, ...changes } = state.changes
+          const { [scopeKey]: _changes, ...changes } = state.changes
           const { [event.jobId]: _activity, ...activities } = state.activities
-          const openJobIds = state.openJobIds.filter((id) => id !== event.jobId)
-          const activeJobId = state.activeJobId === event.jobId ? (openJobIds.at(-1) ?? null) : state.activeJobId
-          return { jobs, transcripts, changes, activities, openJobIds, activeJobId }
+          const { [scopeKey]: _files, ...files } = state.files
+          const closed = closeTabs(state.tabs, state.activeTab, (tab) => sameScope(tabScope(tab), scope))
+          const openKeys = new Set(closed.tabs.map(tabKey))
+          const openFiles = Object.fromEntries(Object.entries(state.openFiles).filter(([key]) => openKeys.has(key)))
+          const compares = Object.fromEntries(Object.entries(state.compares).filter(([key]) => openKeys.has(key)))
+          const activeJobId = state.activeJobId === event.jobId ? null : state.activeJobId
+          return { jobs, transcripts, changes, activities, files, openFiles, compares, tabs: closed.tabs, activeTab: closed.active, activeJobId }
         })
         return
       case 'item':
@@ -394,6 +652,79 @@ export const useLoom = create<LoomState>()((set, get) => ({
     })
   },
 }))
+
+type Setter = (update: (state: LoomState) => Partial<LoomState>) => void
+
+function putCompare(set: Setter, key: string, file: CompareFile): void {
+  set((state) => ({ compares: { ...state.compares, [key]: file } }))
+}
+
+function putFile(set: Setter, key: string, file: OpenFile): void {
+  set((state) => ({ openFiles: { ...state.openFiles, [key]: file } }))
+}
+
+function isOpenFileDirty(file: OpenFile | undefined): boolean {
+  return file?.status === 'text' && file.text !== file.saved
+}
+
+function scopeOfTab(state: LoomState, key: string): CompareScope | null {
+  const tab = state.tabs.find((open) => tabKey(open) === key)
+  return tab ? tabScope(tab) : null
+}
+
+/** Opens or focuses a tab, and points the side bar at its job or project. */
+function showTab(set: Setter, get: () => LoomState, tab: EditorTab): void {
+  const before = workScope(get())
+  set((state) => {
+    const keep = (key: string) => isDirty(state.compares[key]) || isOpenFileDirty(state.openFiles[key])
+    const tabs = openTab(state.tabs, state.activeTab, tab, keep)
+    // The tab a preview replaced loses its contents.
+    const openKeys = new Set(tabs.map(tabKey))
+    const openFiles = Object.fromEntries(Object.entries(state.openFiles).filter(([key]) => openKeys.has(key)))
+    const compares = Object.fromEntries(Object.entries(state.compares).filter(([key]) => openKeys.has(key)))
+    return { tabs, activeTab: tabKey(tab), openFiles, compares, ...contextOf(state, tab) }
+  })
+  loadSideBar(get, !sameScope(before, workScope(get())))
+}
+
+/** The job or project a tab belongs to, unless the side bar already shows that folder. */
+function contextOf(state: LoomState, tab: EditorTab): Partial<LoomState> {
+  if (tab.kind === 'job') return { activeJobId: tab.jobId, activeProjectId: null }
+  const scope = tabScope(tab)
+  if (!scope || sameScope(scope, workScope(state))) return {}
+  return scope.kind === 'job' ? { activeJobId: scope.id, activeProjectId: null } : { activeJobId: null, activeProjectId: scope.id }
+}
+
+/** Loads what the side bar shows for the current folder; `fresh` re-reads the change list even if it's loaded. */
+function loadSideBar(get: () => LoomState, fresh: boolean): void {
+  const state = get()
+  const scope = workScope(state)
+  if (!scope) return
+  const key = compareKey(scope)
+  // Source Control's count shows on the activity bar, so changes load whichever view is open.
+  if (fresh || !state.changes[key]) void state.loadChanges(scope)
+  if (state.sideBarOpen && state.sideView === 'explorer' && !state.files[key]) void state.loadFiles(scope)
+}
+
+async function readCompare(set: Setter, key: string, scope: CompareScope, change: ChangeRef, version: number) {
+  try {
+    const sides = await api().compare.read(scope, change.path, change.oldPath)
+    putCompare(set, key, toCompareFile(change, sides, version))
+  } catch (error) {
+    putCompare(set, key, { ...change, status: 'error', message: messageOf(error) })
+  }
+}
+
+function fromDisk(path: string, content: FileContent, version: number): OpenFile {
+  if (content.kind === 'text') {
+    return { path, status: 'text', text: content.text, saved: content.text, mtimeMs: content.mtimeMs, version, conflict: false }
+  }
+  return content.kind === 'binary' ? { path, status: 'binary' } : { path, status: 'too-large', size: content.size }
+}
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
 
 function turnEnded(before: Job['status'], after: Job['status']): boolean {
   const working = (status: Job['status']) => status === 'running' || status === 'needs-approval'

@@ -14,6 +14,7 @@ const api: LoomApi = {
     add: invoke('projects.add'),
     remove: invoke('projects.remove'),
     repo: invoke('projects.repo'),
+    changes: invoke('projects.changes'),
   },
   skills: { list: invoke('skills.list') },
   jobs: {
@@ -26,6 +27,8 @@ const api: LoomApi = {
     changes: invoke('jobs.changes'),
     openFolder: invoke('jobs.openFolder'),
   },
+  compare: { read: invoke('compare.read'), save: invoke('compare.save') },
+  files: { list: invoke('files.list'), read: invoke('files.read'), write: invoke('files.write') },
   permissions: {
     pending: invoke('permissions.pending'),
     respond: invoke('permissions.respond'),

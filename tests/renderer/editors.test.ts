@@ -1,0 +1,96 @@
+import { describe, expect, it } from 'vitest'
+import {
+  closeTabs,
+  fileName,
+  openTab,
+  pinTab,
+  sameScope,
+  tabKey,
+  tabScope,
+  type EditorTab,
+} from '../../src/renderer/src/state/editors'
+
+const scope = { kind: 'job' as const, id: 'j1' }
+const job: EditorTab = { kind: 'job', jobId: 'j1' }
+const file = (path: string, preview = true): EditorTab => ({ kind: 'file', scope, path, preview })
+const diff = (path: string, preview = true): EditorTab => ({ kind: 'diff', scope, path, oldPath: null, preview })
+const keys = (tabs: EditorTab[]) => tabs.map(tabKey)
+const never = () => false
+
+describe('tabKey', () => {
+  it('keeps a file and its diff apart, and the same path in two scopes apart', () => {
+    const other = { kind: 'project' as const, id: 'j1' }
+    const all = [file('a.ts'), diff('a.ts'), { ...file('a.ts'), scope: other }]
+    expect(new Set(keys(all)).size).toBe(3)
+  })
+})
+
+describe('openTab', () => {
+  it('adds a new tab right after the active one', () => {
+    const tabs = [job, file('a.ts', false)]
+    expect(keys(openTab(tabs, tabKey(job), file('b.ts', false), never))).toEqual(keys([job, file('b.ts'), file('a.ts')]))
+  })
+
+  it('adds at the end when nothing is active', () => {
+    expect(keys(openTab([job], null, file('a.ts'), never))).toEqual(keys([job, file('a.ts')]))
+  })
+
+  it('replaces the open preview with a new preview, in its place', () => {
+    const tabs = [file('a.ts'), job]
+    expect(keys(openTab(tabs, tabKey(job), diff('b.ts'), never))).toEqual(keys([diff('b.ts'), job]))
+  })
+
+  it("keeps a preview that can't be dropped and adds the new one beside it", () => {
+    const tabs = [file('a.ts')]
+    const opened = openTab(tabs, tabKey(file('a.ts')), file('b.ts'), () => true)
+    expect(keys(opened)).toEqual(keys([file('a.ts'), file('b.ts')]))
+  })
+
+  it('leaves an open tab where it is, and opening it for good keeps a preview', () => {
+    const tabs = [job, file('a.ts')]
+    expect(openTab(tabs, null, file('a.ts'), never)).toBe(tabs)
+    expect(openTab(tabs, null, file('a.ts', false), never)[1]).toEqual(file('a.ts', false))
+  })
+})
+
+describe('pinTab', () => {
+  it('turns a preview into a kept tab and leaves other tabs alone', () => {
+    const tabs = [job, file('a.ts')]
+    expect(pinTab(tabs, tabKey(file('a.ts')))[1]).toEqual(file('a.ts', false))
+    expect(pinTab(tabs, tabKey(job))).toBe(tabs)
+  })
+})
+
+describe('closeTabs', () => {
+  const tabs = [job, file('a.ts'), file('b.ts')]
+
+  it('hands the active tab over to its right neighbour', () => {
+    const closed = closeTabs(tabs, tabKey(file('a.ts')), (tab) => tabKey(tab) === tabKey(file('a.ts')))
+    expect(closed.active).toBe(tabKey(file('b.ts')))
+  })
+
+  it('falls back to the left neighbour, then to nothing', () => {
+    expect(closeTabs(tabs, tabKey(file('b.ts')), (tab) => tab.kind === 'file').active).toBe(tabKey(job))
+    expect(closeTabs(tabs, tabKey(job), () => true)).toEqual({ tabs: [], active: null })
+  })
+
+  it('keeps the active tab when another one closes', () => {
+    expect(closeTabs(tabs, tabKey(job), (tab) => tab.kind === 'file')).toEqual({ tabs: [job], active: tabKey(job) })
+  })
+})
+
+describe('scopes', () => {
+  it('gives a job tab its job and the new-job tab none', () => {
+    expect(tabScope(job)).toEqual(scope)
+    expect(tabScope({ kind: 'new-job' })).toBeNull()
+    expect(sameScope(tabScope(file('a.ts')), scope)).toBe(true)
+    expect(sameScope(null, scope)).toBe(false)
+  })
+})
+
+describe('fileName', () => {
+  it('splits a path into its name and folder', () => {
+    expect(fileName('src/main/a.ts')).toEqual({ name: 'a.ts', folder: 'src/main' })
+    expect(fileName('a.ts')).toEqual({ name: 'a.ts', folder: '' })
+  })
+})

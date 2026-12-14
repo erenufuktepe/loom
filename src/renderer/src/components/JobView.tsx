@@ -5,7 +5,7 @@ import { formatDuration, jobLabel } from '../state/jobLabel'
 import { pendingToolIds } from '../state/pendingToolIds'
 import { useCostVisible, useLoom } from '../state/store'
 import { useNow } from '../state/useNow'
-import { ChangesView } from './ChangesView'
+import { BranchIcon, FolderOpenIcon } from './Icons'
 import { PermissionCard } from './PermissionCard'
 import { StatusDot } from './StatusDot'
 import { StatusLine } from './StatusLine'
@@ -24,14 +24,8 @@ export function JobView({ jobId }: { jobId: string }) {
   )
   const costVisible = useCostVisible()
   const activity = useLoom((s) => s.activities[jobId])
-  const stop = useLoom((s) => s.stop)
   const openFolder = useLoom((s) => s.openFolder)
-  const loadChanges = useLoom((s) => s.loadChanges)
-  const changedFiles = useLoom((s) => {
-    const view = s.changes[jobId]
-    return view?.status === 'ready' ? view.files.length : null
-  })
-  const [tab, setTab] = useState<'conversation' | 'changes'>('conversation')
+  const setSideView = useLoom((s) => s.setSideView)
   const jiraSiteUrl = useLoom((s) => (s.jira?.state === 'connected' ? s.jira.site.url : null))
   const scroller = useRef<HTMLDivElement>(null)
 
@@ -60,60 +54,26 @@ export function JobView({ jobId }: { jobId: string }) {
             <span className="card-key">{job.jiraKey}</span>
           ))}
         {job.worktree && (
-          <span className="branch" title={`Worktree: ${job.worktree.root}`}>
-            ⎇ {job.worktree.branch}
-          </span>
+          <button className="branch" onClick={() => setSideView('scm')} title={`Worktree: ${job.worktree.root}. Show its changes.`}>
+            <BranchIcon size={13} />
+            {job.worktree.branch}
+          </button>
         )}
         <span className="spacer" />
-        <button className="ghost small" onClick={() => void openFolder(jobId)} title="Open the job's folder">
-          Open folder
-        </button>
         {costVisible && <span className="muted">${job.costUsd.toFixed(2)}</span>}
-        {/* The conversation tab has Stop in its status line. */}
-        {tab === 'changes' && jobLabel(job, activity).live && (
-          <button onClick={() => void stop(jobId)} title="Interrupt this job">
-            Stop
-          </button>
-        )}
+        <button className="icon-button" onClick={() => void openFolder(jobId)} title="Open the job's folder">
+          <FolderOpenIcon />
+        </button>
       </header>
-      {job.worktree && (
-        <nav className="job-tabs" role="tablist">
-          <button
-            role="tab"
-            aria-selected={tab === 'conversation'}
-            className={tab === 'conversation' ? 'on' : ''}
-            onClick={() => setTab('conversation')}
-          >
-            Conversation
-          </button>
-          <button
-            role="tab"
-            aria-selected={tab === 'changes'}
-            className={tab === 'changes' ? 'on' : ''}
-            onClick={() => {
-              setTab('changes')
-              void loadChanges(jobId)
-            }}
-          >
-            Changes{changedFiles !== null ? ` (${changedFiles})` : ''}
-          </button>
-        </nav>
-      )}
-      {tab === 'changes' && job.worktree ? (
-        <ChangesView jobId={jobId} />
-      ) : (
-        <>
-          <div className="transcript" ref={scroller}>
-            {entries ? <Transcript entries={entries} live={jobLabel(job, activity).live} /> : <p className="muted">Loading…</p>}
-            {streaming && <div className="msg assistant streaming">{streaming}</div>}
-            {permissions.map((request) => (
-              <PermissionCard key={request.id} request={request} />
-            ))}
-          </div>
-          <StatusLine jobId={jobId} />
-          <Composer jobId={jobId} />
-        </>
-      )}
+      <div className="transcript" ref={scroller}>
+        {entries ? <Transcript entries={entries} live={jobLabel(job, activity).live} /> : <p className="muted">Loading…</p>}
+        {streaming && <div className="msg assistant streaming">{streaming}</div>}
+        {permissions.map((request) => (
+          <PermissionCard key={request.id} request={request} />
+        ))}
+      </div>
+      <StatusLine jobId={jobId} />
+      <Composer jobId={jobId} />
     </section>
   )
 }

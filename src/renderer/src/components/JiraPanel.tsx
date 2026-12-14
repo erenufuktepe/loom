@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { JiraCard } from '@shared/models'
 import { useLoom } from '../state/store'
 import { ConfirmButton } from './ConfirmButton'
+import { ChevronIcon } from './Icons'
 
 const REFRESH_MS = 3 * 60_000
 
@@ -28,7 +29,7 @@ function JiraHeader({ open, onToggle }: { open: boolean; onToggle: () => void })
   return (
     <div className="section-head">
       <button className="section-toggle" onClick={onToggle} aria-expanded={open}>
-        <span className="chevron">{open ? '▾' : '▸'}</span>
+        <ChevronIcon open={open} />
         Jira{site ? ' · in progress' : ''}
         {cards.status === 'ready' && <span className="count">{cards.cards.length}</span>}
       </button>

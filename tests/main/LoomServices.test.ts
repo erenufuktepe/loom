@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -52,6 +52,12 @@ describe('LoomServices with worktrees', () => {
     expect(query.calls[1]?.options?.permissionMode).toBe('acceptEdits')
   })
 
+  it('shows what is not committed yet in the project folder', async () => {
+    writeFileSync(join(repo.path, 'README.md'), 'hello\nmore\n')
+    const changes = await handlers['projects.changes'](projectId())
+    expect(changes.map((c) => [c.path, c.status])).toEqual([['README.md', 'modified']])
+  })
+
   it('reports whether a project is a repository', async () => {
     await expect(handlers['projects.repo'](projectId())).resolves.toEqual({ branch: 'main' })
   })
@@ -82,6 +88,74 @@ describe('LoomServices with worktrees', () => {
     writeFileSync(join(job.worktree!.root, 'README.md'), 'hello\nagain\n')
     const changes = await handlers['jobs.changes'](job.id)
     expect(changes.map((c) => [c.path, c.additions])).toEqual([['README.md', 1]])
+  })
+
+  it('lists, reads and saves the files in a job worktree', async () => {
+    const job = await start('files')
+    const scope = { kind: 'job' as const, id: job.id }
+    writeFileSync(join(job.worktree!.root, 'notes.md'), 'draft')
+    await expect(handlers['files.list'](scope)).resolves.toEqual({ files: ['README.md', 'notes.md'], truncated: false })
+    const read = await handlers['files.read'](scope, 'notes.md')
+    if (read.kind !== 'text') throw new Error('expected text')
+    await expect(handlers['files.write'](scope, 'notes.md', 'final', read.mtimeMs)).resolves.toMatchObject({ ok: true })
+    expect(readFileSync(join(job.worktree!.root, 'notes.md'), 'utf8')).toBe('final')
+  })
+
+  it('reports a save over a file that changed on disk as a conflict', async () => {
+    const job = await start('conflict')
+    const scope = { kind: 'job' as const, id: job.id }
+    await expect(handlers['files.write'](scope, 'README.md', 'mine', 1)).resolves.toEqual({ ok: false, reason: 'conflict' })
+  })
+
+  it('compares a file in a job worktree with where its branch started, and saves the new side', async () => {
+    const job = await start('compare')
+    const original = readFileSync(join(repo.path, 'README.md'), 'utf8')
+    writeFileSync(join(job.worktree!.root, 'README.md'), 'edited\n')
+    const sides = await handlers['compare.read']({ kind: 'job', id: job.id }, 'README.md', null)
+    expect(sides.before).toEqual({ kind: 'text', text: original })
+    expect(sides.after).toMatchObject({ kind: 'text', text: 'edited\n' })
+    if (sides.after.kind !== 'text') throw new Error('expected text')
+    const saved = await handlers['compare.save']({ kind: 'job', id: job.id }, 'README.md', 'mine\n', sides.after.mtimeMs)
+    expect(saved).toMatchObject({ ok: true })
+    expect(readFileSync(join(job.worktree!.root, 'README.md'), 'utf8')).toBe('mine\n')
+  })
+
+  it('compares project files with the last commit: new files have no before, deleted ones no after', async () => {
+    const scope = { kind: 'project' as const, id: projectId() }
+    writeFileSync(join(repo.path, 'new.txt'), 'new\n')
+    await expect(handlers['compare.read'](scope, 'new.txt', null)).resolves.toMatchObject({
+      before: { kind: 'missing' },
+      after: { kind: 'text', text: 'new\n' },
+    })
+    rmSync(join(repo.path, 'README.md'))
+    await expect(handlers['compare.read'](scope, 'README.md', null)).resolves.toMatchObject({
+      before: { kind: 'text' },
+      after: { kind: 'missing' },
+    })
+  })
+
+  it('reads the before side of a renamed file from its old path', async () => {
+    const original = readFileSync(join(repo.path, 'README.md'), 'utf8')
+    repo.git('mv', 'README.md', 'MOVED.md')
+    const sides = await handlers['compare.read']({ kind: 'project', id: projectId() }, 'MOVED.md', 'README.md')
+    expect(sides.before).toEqual({ kind: 'text', text: original })
+  })
+
+  it('refuses to compare for a job without its own worktree', async () => {
+    const job = await start()
+    await expect(handlers['compare.read']({ kind: 'job', id: job.id }, 'README.md', null)).rejects.toThrow('own branch')
+  })
+
+  it('shows the project folder for a job without its own worktree', async () => {
+    const job = await start()
+    await expect(handlers['files.list']({ kind: 'job', id: job.id })).resolves.toEqual({ files: ['README.md'], truncated: false })
+  })
+
+  it("lists and reads a project's own folder", async () => {
+    const scope = { kind: 'project' as const, id: projectId() }
+    writeFileSync(join(repo.path, 'notes.md'), 'draft')
+    await expect(handlers['files.list'](scope)).resolves.toEqual({ files: ['README.md', 'notes.md'], truncated: false })
+    await expect(handlers['files.read'](scope, 'notes.md')).resolves.toMatchObject({ kind: 'text', text: 'draft' })
   })
 
   it('deletes a clean worktree with its job, keeping the branch', async () => {
