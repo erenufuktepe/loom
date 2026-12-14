@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type CSSProperties } from 'react'
 import type { JiraCard } from '@shared/models'
+import { statusColor } from '../state/statusColor'
 import { useLoom } from '../state/store'
 import { ConfirmButton } from './ConfirmButton'
-import { ChevronIcon } from './Icons'
+import { ChevronIcon, PlusIcon } from './Icons'
 
 const REFRESH_MS = 3 * 60_000
 
@@ -133,6 +134,16 @@ function CardGroup({ title, cards }: { title: string; cards: JiraCard[] }) {
   )
 }
 
+/** A Jira status as a small label in its own colour, so statuses are easy to tell apart. */
+function StatusPill({ status }: { status: string }) {
+  if (!status) return null
+  return (
+    <span className="status-pill" style={{ '--pill': statusColor(status) } as CSSProperties}>
+      {status}
+    </span>
+  )
+}
+
 function CardRow({ card }: { card: JiraCard }) {
   const startFromCard = useLoom((s) => s.startFromCard)
   const startWorking = useLoom((s) => s.startWorking)
@@ -142,16 +153,13 @@ function CardRow({ card }: { card: JiraCard }) {
   return (
     <>
       <li className="card">
-        <button
-          className="card-open"
-          onClick={() => startFromCard(card)}
-          disabled={!hasProjects}
-          title={hasProjects ? `Start a job for ${card.key}` : 'Add a project first'}
-        >
+        <a className="card-open" href={card.url} target="_blank" rel="noreferrer" title={`Open ${card.key} in Jira`}>
           <span className="card-key">{card.key}</span>
           <span className="card-summary">{card.summary}</span>
-          <span className="card-status">{card.status}</span>
-        </button>
+          <span className="card-status">
+            <StatusPill status={card.status} />
+          </span>
+        </a>
         {card.stage === 'todo' && (
           <button
             className={`primary small card-start${starting ? ' starting' : ''}`}
@@ -162,9 +170,15 @@ function CardRow({ card }: { card: JiraCard }) {
             {starting ? 'Starting…' : 'Start working'}
           </button>
         )}
-        <a className="card-link reveal" href={card.url} target="_blank" rel="noreferrer" title="Open in Jira">
-          ↗
-        </a>
+        <button
+          className="icon-button card-new reveal"
+          onClick={() => startFromCard(card)}
+          disabled={!hasProjects}
+          title={hasProjects ? `New job for ${card.key} (choose the repo, branch and prompt)` : 'Add a project first'}
+          aria-label={`New job for ${card.key}`}
+        >
+          <PlusIcon />
+        </button>
       </li>
       {error && <li className="card-error error-text">{error}</li>}
     </>

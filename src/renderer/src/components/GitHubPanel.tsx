@@ -69,13 +69,16 @@ function PrList<T extends PullRequest>({ prs, empty, meta }: { prs: T[]; empty: 
     <ul className="card-list">
       {prs.map((pr) => (
         <li key={pr.url} className="card">
-          <div className="card-body" title={`${pr.repo}#${pr.number} · ${pr.title}`}>
+          <a
+            className="card-body"
+            href={pr.url}
+            target="_blank"
+            rel="noreferrer"
+            title={`Open ${pr.repo}#${pr.number} on GitHub · ${pr.title}`}
+          >
             <span className="card-key">#{pr.number}</span>
             <span className="card-summary">{pr.title}</span>
             <span className="card-status">{meta(pr)}</span>
-          </div>
-          <a className="card-link reveal" href={pr.url} target="_blank" rel="noreferrer" title="Open on GitHub">
-            ↗
           </a>
         </li>
       ))}
