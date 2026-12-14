@@ -1521,6 +1521,14 @@ button.status-item:hover:not(:disabled) {
   margin: 0;
   padding: 0;
 }
+/* Jira and pull request lists show at most five cards and scroll for the rest. A card is two lines:
+   3px + 13px x 1.4 + 11.5px x 1.4 + 3px. */
+.right-bar .card-list {
+  --card-height: calc(6px + 13px * 1.4 + 11.5px * 1.4);
+  max-height: calc(var(--card-height) * 5);
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
 .card {
   display: flex;
   align-items: flex-start;
