@@ -5,8 +5,11 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { LoomServices } from '../../src/main/LoomServices'
 import { Git } from '../../src/main/git/Git'
 import { WorktreeManager } from '../../src/main/git/WorktreeManager'
+import { LocalMachine } from '../../src/main/machines/LocalMachine'
 import { RepoScanner } from '../../src/main/projects/RepoScanner'
 import { FakeHost, FakeJiraAuth, FakeToolCaller, fakeQuery, memoryDatabase, tempRepo } from '../fixtures'
+
+const machine = new LocalMachine()
 
 describe('LoomServices with worktrees', () => {
   let repo: ReturnType<typeof tempRepo>
@@ -27,7 +30,7 @@ describe('LoomServices with worktrees', () => {
       queryFn: query.queryFn,
       host,
       atlassian: { mcp: new FakeToolCaller(), auth: new FakeJiraAuth() },
-      worktrees: new WorktreeManager(new Git(), baseDir),
+      worktrees: new WorktreeManager(machine, new Git(machine), baseDir),
     })
     handlers = services.handlers()
     await handlers['projects.add']()
@@ -217,7 +220,7 @@ describe('LoomServices with linked project folders', () => {
     repo = tempRepo()
     host = new FakeHost()
     host.folder = '/repos'
-    scanner = new FakeScanner()
+    scanner = new FakeScanner(machine)
     scanner.repos = [repo.path, '/repos/other']
     clock = 0
     services = new LoomServices({
@@ -225,7 +228,7 @@ describe('LoomServices with linked project folders', () => {
       queryFn: fakeQuery().queryFn,
       host,
       atlassian: { mcp: new FakeToolCaller(), auth: new FakeJiraAuth() },
-      worktrees: new WorktreeManager(new Git(), tmpdir()),
+      worktrees: new WorktreeManager(machine, new Git(machine), tmpdir()),
       scanner,
       now: () => clock,
     })

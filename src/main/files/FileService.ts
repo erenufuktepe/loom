@@ -1,7 +1,6 @@
-import { readdir, readFile, stat, writeFile } from 'node:fs/promises'
-import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import type { FileContent, FileList } from '@shared/models'
 import type { Git } from '../git/Git'
+import type { Machine } from '../machines/Machine'
 
 export class FileConflictError extends Error {
   constructor(path: string) {
@@ -22,6 +21,7 @@ const SKIPPED_FOLDERS = new Set(['.git', 'node_modules'])
 /** Lists, reads and saves files inside one folder (a job's worktree or a project), never outside it. */
 export class FileService {
   constructor(
+    private readonly machine: Machine,
     private readonly git: Git,
     private readonly limits: FileLimits = DEFAULT_LIMITS,
   ) {}
@@ -34,9 +34,10 @@ export class FileService {
 
   async read(root: string, path: string): Promise<FileContent> {
     const file = this.resolve(root, path)
-    const info = await stat(file)
+    const info = await this.machine.stat(file)
+    if (!info) throw Object.assign(new Error(`ENOENT: no such file or directory, ${path}`), { code: 'ENOENT' })
     if (info.size > this.limits.maxBytes) return { kind: 'too-large', size: info.size }
-    const bytes = await readFile(file)
+    const bytes = await this.machine.readFile(file)
     if (bytes.includes(0)) return { kind: 'binary' }
     return { kind: 'text', text: bytes.toString('utf8'), mtimeMs: info.mtimeMs }
   }
@@ -44,16 +45,17 @@ export class FileService {
   /** Saves only if the file still has the modified time it was read with, so Claude's edits aren't overwritten. */
   async write(root: string, path: string, text: string, baseMtimeMs: number): Promise<{ mtimeMs: number }> {
     const file = this.resolve(root, path)
-    const current = await stat(file).catch(() => null)
+    const current = await this.machine.stat(file)
     if (!current || current.mtimeMs !== baseMtimeMs) throw new FileConflictError(path)
-    await writeFile(file, text, 'utf8')
-    return { mtimeMs: (await stat(file)).mtimeMs }
+    await this.machine.writeFile(file, text)
+    return { mtimeMs: (await this.machine.stat(file))?.mtimeMs ?? Date.now() }
   }
 
   private resolve(root: string, path: string): string {
-    const file = resolve(root, path)
-    const inside = relative(root, file)
-    if (!inside || inside.startsWith('..') || isAbsolute(inside)) throw new Error(`${path} is outside this folder`)
+    const { path: p } = this.machine
+    const file = p.resolve(root, path)
+    const inside = p.relative(root, file)
+    if (!inside || inside.startsWith('..') || p.isAbsolute(inside)) throw new Error(`${path} is outside this folder`)
     return file
   }
 
@@ -66,13 +68,13 @@ export class FileService {
   }
 
   private async walk(root: string, dir = root, out: string[] = []): Promise<string[]> {
-    for (const entry of await readdir(dir, { withFileTypes: true })) {
+    for (const entry of await this.machine.readdir(dir)) {
       if (out.length > this.limits.maxFiles) break
-      const full = join(dir, entry.name)
-      if (entry.isDirectory()) {
+      const full = this.machine.path.join(dir, entry.name)
+      if (entry.kind === 'dir') {
         if (!SKIPPED_FOLDERS.has(entry.name)) await this.walk(root, full, out)
-      } else if (entry.isFile()) {
-        out.push(relative(root, full).split(sep).join('/'))
+      } else if (entry.kind === 'file') {
+        out.push(this.machine.path.relative(root, full).split(this.machine.path.sep).join('/'))
       }
     }
     return out

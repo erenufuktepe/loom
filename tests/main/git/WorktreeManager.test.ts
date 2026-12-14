@@ -4,7 +4,10 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { Git } from '../../../src/main/git/Git'
 import { WorktreeManager } from '../../../src/main/git/WorktreeManager'
+import { LocalMachine } from '../../../src/main/machines/LocalMachine'
 import { tempRepo } from '../../fixtures'
+
+const machine = new LocalMachine()
 
 describe('WorktreeManager', () => {
   let repo: ReturnType<typeof tempRepo>
@@ -14,7 +17,7 @@ describe('WorktreeManager', () => {
   beforeEach(() => {
     repo = tempRepo({ 'README.md': 'hello\n', 'app/main.ts': 'export const a = 1\n' })
     baseDir = realpathSync(mkdtempSync(join(tmpdir(), 'loom-wt-')))
-    manager = new WorktreeManager(new Git(), baseDir)
+    manager = new WorktreeManager(machine, new Git(machine), baseDir)
   })
 
   afterEach(() => {
@@ -58,7 +61,7 @@ describe('WorktreeManager', () => {
 
   it('lists commits, edits, deletions and new files against the base', async () => {
     const worktree = await manager.create(repo.path, 'work')
-    const git = (...args: string[]) => new Git().run(worktree.root, ['-c', 'user.name=T', '-c', 'user.email=t@example.invalid', ...args])
+    const git = (...args: string[]) => new Git(machine).run(worktree.root, ['-c', 'user.name=T', '-c', 'user.email=t@example.invalid', ...args])
     writeFileSync(join(worktree.root, 'README.md'), 'hello\nworld\n')
     await git('commit', '-qam', 'committed edit')
     writeFileSync(join(worktree.root, 'app/main.ts'), 'export const a = 2\n')
@@ -112,7 +115,7 @@ describe('WorktreeManager', () => {
     })
 
     it('does not return binary or large files as text', async () => {
-      const small = new WorktreeManager(new Git(), baseDir, 16)
+      const small = new WorktreeManager(machine, new Git(machine), baseDir, 16)
       writeFileSync(join(repo.path, 'big.txt'), 'x'.repeat(17))
       writeFileSync(join(repo.path, 'bin.dat'), Buffer.from([1, 0, 2]))
       repo.git('add', '-A')
@@ -149,7 +152,7 @@ describe('WorktreeManager', () => {
     it('shows every file as new in a repository with no commits', async () => {
       const fresh = realpathSync(mkdtempSync(join(tmpdir(), 'loom-fresh-')))
       try {
-        await new Git().run(fresh, ['init', '-q'])
+        await new Git(machine).run(fresh, ['init', '-q'])
         writeFileSync(join(fresh, 'a.txt'), 'a\n')
         const changes = await manager.projectChanges(fresh)
         expect(changes.map((c) => [c.path, c.status])).toEqual([['a.txt', 'added']])

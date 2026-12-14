@@ -7,9 +7,12 @@ import type { LoomEvent } from '@shared/models'
 import { LoomServices } from '../../src/main/LoomServices'
 import { Git } from '../../src/main/git/Git'
 import { WorktreeManager } from '../../src/main/git/WorktreeManager'
+import { LocalMachine } from '../../src/main/machines/LocalMachine'
 import { FakeHost, FakeJiraAuth, FakeToolCaller, memoryDatabase } from '../fixtures'
 
 /** Runs against the Claude Code login on this machine (`npm run test:smoke`); two short turns, roughly $0.50 of usage. */
+const machine = new LocalMachine()
+
 describe('real Claude Code', () => {
   const folder = mkdtempSync(join(tmpdir(), 'loom-smoke-'))
   const events: LoomEvent[] = []
@@ -25,7 +28,7 @@ describe('real Claude Code', () => {
     queryFn: query,
     host,
     atlassian: { mcp: new FakeToolCaller(), auth: new FakeJiraAuth() },
-    worktrees: new WorktreeManager(new Git(), join(folder, '.worktrees')),
+    worktrees: new WorktreeManager(machine, new Git(machine), join(folder, '.worktrees')),
   })
   const handlers = services.handlers()
 

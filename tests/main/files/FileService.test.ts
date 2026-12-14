@@ -4,12 +4,15 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { FileConflictError, FileService } from '../../../src/main/files/FileService'
 import { Git } from '../../../src/main/git/Git'
+import { LocalMachine } from '../../../src/main/machines/LocalMachine'
 import { tempRepo } from '../../fixtures'
+
+const machine = new LocalMachine()
 
 describe('FileService', () => {
   const cleanups: (() => void)[] = []
   afterEach(() => cleanups.splice(0).forEach((cleanup) => cleanup()))
-  const service = new FileService(new Git(), { maxBytes: 64, maxFiles: 3 })
+  const service = new FileService(machine, new Git(machine), { maxBytes: 64, maxFiles: 3 })
 
   const repo = (files: Record<string, string>) => {
     const created = tempRepo(files)

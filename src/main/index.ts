@@ -6,6 +6,7 @@ import type { LoomEvent } from '@shared/models'
 import { LoomServices } from './LoomServices'
 import { LoomDatabase } from './db/LoomDatabase'
 import { Git } from './git/Git'
+import { LocalMachine } from './machines/LocalMachine'
 import { WorktreeManager } from './git/WorktreeManager'
 import { registerHandlers } from './ipc/registerHandlers'
 import { AtlassianMcpClient } from './jira/AtlassianMcpClient'
@@ -48,6 +49,7 @@ class LoomApp {
 
   private async createServices(): Promise<void> {
     const userData = app.getPath('userData')
+    const machine = new LocalMachine()
     this.database = new LoomDatabase(join(userData, 'loom.db'))
     const secrets = await SecretStore.open(join(userData, 'secrets.bin'), safeStorage)
     const callback = new OAuthCallbackServer(OAUTH_CALLBACK_PORT)
@@ -63,7 +65,7 @@ class LoomApp {
         confirm: (question) => this.confirm(question),
       },
       atlassian: { mcp: new AtlassianMcpClient(oauth, callback), auth: oauth },
-      worktrees: new WorktreeManager(new Git(), join(userData, 'worktrees')),
+      worktrees: new WorktreeManager(machine, new Git(machine), join(userData, 'worktrees')),
       claudeExecutable: claudeExecutable(app.isPackaged),
     })
     registerHandlers(ipcMain, this.services.handlers())

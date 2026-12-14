@@ -2,11 +2,12 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { LocalMachine } from '../../../src/main/machines/LocalMachine'
 import { RepoScanner } from '../../../src/main/projects/RepoScanner'
 
 describe('RepoScanner', () => {
   let root: string
-  const scanner = new RepoScanner()
+  const scanner = new RepoScanner(new LocalMachine())
 
   beforeEach(() => {
     root = mkdtempSync(join(tmpdir(), 'loom-scan-'))

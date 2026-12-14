@@ -19,6 +19,7 @@ import { PermissionBroker } from './agent/PermissionBroker'
 import type { LoomDatabase } from './db/LoomDatabase'
 import { FileConflictError, FileService } from './files/FileService'
 import { Git } from './git/Git'
+import { LocalMachine } from './machines/LocalMachine'
 import type { WorktreeManager } from './git/WorktreeManager'
 import { GitHubService } from './github/GitHubService'
 import type { Handlers } from './ipc/registerHandlers'
@@ -78,9 +79,10 @@ export class LoomServices {
   constructor(options: LoomServicesOptions) {
     const { database, queryFn, host, atlassian, worktrees, github, files, claudeExecutable } = options
     this.host = host
-    this.scanner = options.scanner ?? new RepoScanner()
+    const machine = new LocalMachine()
+    this.scanner = options.scanner ?? new RepoScanner(machine)
     this.now = options.now ?? Date.now
-    this.files = files ?? new FileService(new Git())
+    this.files = files ?? new FileService(machine, new Git(machine))
     this.github = github ?? new GitHubService()
     this.worktrees = worktrees
     this.settings = new SettingsStore(database)

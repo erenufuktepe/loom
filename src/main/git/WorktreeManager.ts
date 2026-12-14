@@ -1,8 +1,6 @@
-import { existsSync } from 'node:fs'
-import { readFile, stat } from 'node:fs/promises'
-import { basename, join } from 'node:path'
 import type { FileChange, FileSide, RepoInfo, Worktree } from '@shared/models'
 import { DiffParser } from './DiffParser'
+import type { Machine } from '../machines/Machine'
 import type { Git } from './Git'
 
 const MAX_UNTRACKED_FILES = 300
@@ -18,6 +16,7 @@ export class WorktreeManager {
   private readonly parser = new DiffParser()
 
   constructor(
+    private readonly machine: Machine,
     private readonly git: Git,
     private readonly baseDir: string,
     /** Larger old versions aren't shown as text. */
@@ -42,8 +41,8 @@ export class WorktreeManager {
     const head = await this.git.tryRun(projectPath, ['rev-parse', '--verify', '-q', 'HEAD'])
     if (!head) throw new Error('The repository has no commits yet')
 
-    const root = join(this.baseDir, safeName(basename(top)), safeName(name))
-    if (existsSync(root)) throw new Error(`There is already a worktree folder for ${name}: ${root}`)
+    const root = this.machine.path.join(this.baseDir, safeName(this.machine.path.basename(top)), safeName(name))
+    if (await this.exists(root)) throw new Error(`There is already a worktree folder for ${name}: ${root}`)
 
     const exists = (await this.git.tryRun(projectPath, ['rev-parse', '--verify', '-q', `refs/heads/${name}`])) !== null
     let baseRef = head.trim()
@@ -53,17 +52,17 @@ export class WorktreeManager {
     } else {
       await this.git.run(projectPath, ['worktree', 'add', '-b', name, root, 'HEAD'])
     }
-    return { root, path: subdir ? join(root, subdir) : root, branch: name, baseRef }
+    return { root, path: subdir ? this.machine.path.join(root, subdir) : root, branch: name, baseRef }
   }
 
   async isDirty(worktree: Worktree): Promise<boolean> {
-    if (!existsSync(worktree.root)) return false
+    if (!(await this.exists(worktree.root))) return false
     return (await this.git.run(worktree.root, ['status', '--porcelain'])).trim().length > 0
   }
 
   /** Removes the folder and git's record of it; the branch stays. */
   async remove(projectPath: string, worktree: Worktree, force: boolean): Promise<void> {
-    if (existsSync(worktree.root)) {
+    if (await this.exists(worktree.root)) {
       await this.git.run(projectPath, ['worktree', 'remove', ...(force ? ['--force'] : []), worktree.root])
     } else {
       await this.git.tryRun(projectPath, ['worktree', 'prune'])
@@ -72,7 +71,7 @@ export class WorktreeManager {
 
   /** Everything that differs from where the branch started: commits, edits and new files. */
   async changes(worktree: Worktree): Promise<FileChange[]> {
-    if (!existsSync(worktree.root)) throw new Error(`The worktree folder is gone: ${worktree.root}`)
+    if (!(await this.exists(worktree.root))) throw new Error(`The worktree folder is gone: ${worktree.root}`)
     return this.diffAgainst(worktree.root, worktree.baseRef)
   }
 
@@ -109,17 +108,22 @@ export class WorktreeManager {
       .filter(Boolean)
       .slice(0, MAX_UNTRACKED_FILES)
     const untracked = await Promise.all(
-      untrackedPaths.map(async (path) => this.parser.untracked(path, await readSmall(join(cwd, path)))),
+      untrackedPaths.map(async (path) => this.parser.untracked(path, await this.readSmall(this.machine.path.join(cwd, path)))),
     )
     return [...tracked, ...untracked].sort((a, b) => a.path.localeCompare(b.path))
   }
-}
 
-async function readSmall(file: string): Promise<Buffer | null> {
-  try {
-    return (await stat(file)).size > MAX_UNTRACKED_BYTES ? null : await readFile(file)
-  } catch {
-    return null
+  private async exists(path: string): Promise<boolean> {
+    return (await this.machine.stat(path)) !== null
+  }
+
+  private async readSmall(file: string): Promise<Buffer | null> {
+    try {
+      const info = await this.machine.stat(file)
+      return !info || info.size > MAX_UNTRACKED_BYTES ? null : await this.machine.readFile(file)
+    } catch {
+      return null
+    }
   }
 }
 
