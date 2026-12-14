@@ -1,3 +1,4 @@
+import type { ChildProcess } from 'node:child_process'
 import { describe, expect, it, vi } from 'vitest'
 import { CoderCli, explainCliFailure, parseWorkspaces } from '../../../src/main/machines/CoderCli'
 import { CommandError } from '../../../src/main/platform/runCommand'
@@ -83,6 +84,41 @@ describe('CoderCli other calls', () => {
     const host = { id: 'h', kind: 'coder' as const, workspace: 'alice/dev', agent: null, label: 'dev' }
     expect(cli.stdioTarget(host)).toBe('alice/dev')
     expect(cli.stdioTarget({ ...host, agent: 'gpu' })).toBe('alice/dev.gpu')
+  })
+})
+
+describe('CoderCli.openStdio', () => {
+  const spawned = () => {
+    const calls: { command: string; args: string[]; env: NodeJS.ProcessEnv | undefined }[] = []
+    const spawnFn = vi.fn((command: string, args: string[], options: { env?: NodeJS.ProcessEnv }) => {
+      calls.push({ command, args, env: options.env })
+      return {} as ChildProcess
+    })
+    return { calls, spawnFn }
+  }
+
+  it('passes --disable-autostart when coder ssh lists it, and always sets the env switch', async () => {
+    const run = vi.fn().mockResolvedValue('Usage: coder ssh [flags] <workspace>\n      --disable-autostart bool\n')
+    const { calls, spawnFn } = spawned()
+    const cli = new CoderCli(run, 'coder', spawnFn)
+    await cli.openStdio('alice/dev')
+    await cli.openStdio('alice/dev.gpu')
+    expect(run).toHaveBeenCalledTimes(1)
+    expect(run).toHaveBeenCalledWith(['ssh', '--help'])
+    expect(calls.map((call) => [call.command, call.args])).toEqual([
+      ['coder', ['ssh', '--stdio', '--disable-autostart', 'alice/dev']],
+      ['coder', ['ssh', '--stdio', '--disable-autostart', 'alice/dev.gpu']],
+    ])
+    expect(calls[0]!.env?.CODER_SSH_DISABLE_AUTOSTART).toBe('true')
+  })
+
+  it('uses only the env switch with a CLI whose help does not list the flag, or whose help fails', async () => {
+    for (const run of [vi.fn().mockResolvedValue('Usage: coder ssh [flags]\n  --stdio\n'), failing('unknown')]) {
+      const { calls, spawnFn } = spawned()
+      await new CoderCli(run, 'coder', spawnFn).openStdio('alice/dev')
+      expect(calls[0]!.args).toEqual(['ssh', '--stdio', 'alice/dev'])
+      expect(calls[0]!.env?.CODER_SSH_DISABLE_AUTOSTART).toBe('true')
+    }
   })
 })
 

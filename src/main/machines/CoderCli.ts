@@ -1,4 +1,4 @@
-import { spawn, type ChildProcess } from 'node:child_process'
+import { spawn, type ChildProcess, type SpawnOptions } from 'node:child_process'
 import type { CoderStatus, CoderWorkspace, Host } from '../../shared/models'
 import { CommandError, runCommand } from '../platform/runCommand'
 
@@ -34,14 +34,18 @@ export function explainCliFailure(message: string): string {
   return message
 }
 
+export type Spawn = (command: string, args: string[], options: SpawnOptions) => ChildProcess
+
 /** The `coder` CLI: login state, workspaces, starting one, and the stdio tunnel SSH rides on. */
 export class CoderCli {
   private readonly run: (args: string[]) => Promise<string>
+  private autostartFlag: Promise<boolean> | null = null
 
-  /** `run` replaces running the binary (tests); `openStdio` always spawns `binary`. */
+  /** `run` replaces running the binary and `spawnFn` replaces spawning it (tests). */
   constructor(
     run?: (args: string[]) => Promise<string>,
     private readonly binary = 'coder',
+    private readonly spawnFn: Spawn = spawn,
   ) {
     this.run = run ?? ((args) => runCommand(this.binary, args))
   }
@@ -71,8 +75,25 @@ export class CoderCli {
     return host.agent ? `${host.workspace}.${host.agent}` : host.workspace
   }
 
-  openStdio(target: string): ChildProcess {
-    return spawn(this.binary, ['ssh', '--stdio', target], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })
+  /**
+   * `coder ssh --stdio`, never starting a stopped workspace: Loom starts one only when the user clicks Start. The
+   * env switch works on every CLI version; `--disable-autostart` is added too when this CLI's help lists it.
+   */
+  async openStdio(target: string): Promise<ChildProcess> {
+    const flag = (await this.hasAutostartFlag()) ? ['--disable-autostart'] : []
+    return this.spawnFn(this.binary, ['ssh', '--stdio', ...flag, target], {
+      stdio: ['pipe', 'pipe', 'pipe'],
+      windowsHide: true,
+      env: { ...process.env, CODER_SSH_DISABLE_AUTOSTART: 'true' },
+    })
+  }
+
+  private hasAutostartFlag(): Promise<boolean> {
+    this.autostartFlag ??= this.run(['ssh', '--help']).then(
+      (help) => help.includes('--disable-autostart'),
+      () => false,
+    )
+    return this.autostartFlag
   }
 
   private async call(args: string[]): Promise<string> {

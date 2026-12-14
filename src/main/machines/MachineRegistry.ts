@@ -28,6 +28,13 @@ export class WorkspaceStoppedError extends Error {
   }
 }
 
+/** Coder is starting the workspace (someone else clicked Start): not connected to until it runs. */
+class WorkspaceStartingError extends Error {
+  constructor(workspace: string) {
+    super(`${workspace} is starting. Try again once it's running.`)
+  }
+}
+
 /** The tools for one machine, all bound to it. */
 export interface MachineTools {
   machine: Machine
@@ -86,7 +93,7 @@ interface Connection {
  * session is closed. A tunnel that exits before SSH is ready rejects with the CLI's own message.
  */
 export async function connectThroughCli(cli: CoderCli, host: Host): Promise<SshSession> {
-  const child = cli.openStdio(cli.stdioTarget(host))
+  const child = await cli.openStdio(cli.stdioTarget(host))
   let stderr = ''
   child.stderr?.on('data', (chunk: Buffer | string) => {
     stderr = (stderr + chunk.toString()).slice(-STDERR_TAIL)
@@ -245,6 +252,10 @@ export class MachineRegistry {
       const status = await this.statusOf(host)
       if (status === undefined) throw new Error(`${host.workspace} isn't one of your Coder workspaces.`)
       if (status === 'stopped' || status === 'stopping') throw new WorkspaceStoppedError(host.id, host.workspace)
+      // Only a running workspace is connected to: a tunnel to any other could start or wake it without a click.
+      if (status === 'starting') throw new WorkspaceStartingError(host.workspace)
+      if (status === 'failed') throw new Error(`${host.workspace} failed in Coder. Check it there, then try again.`)
+      if (status !== 'running') throw new Error(`${host.workspace} isn't running. Check it in Coder, then try again.`)
       const tools = this.deps.connectTools ? await this.deps.connectTools(host) : await this.openSession(connection)
       if (!this.isCurrent(connection)) throw new Error(`The connection to ${host.workspace} was closed.`)
       connection.ready = true
@@ -255,6 +266,7 @@ export class MachineRegistry {
       if (this.isCurrent(connection)) {
         this.connections.delete(host.id)
         if (error instanceof WorkspaceStoppedError) this.setState(host.id, 'stopped', error.message)
+        else if (error instanceof WorkspaceStartingError) this.setState(host.id, 'starting', error.message)
         else this.setState(host.id, 'unreachable', messageOf(error))
       }
       connection.session?.close()

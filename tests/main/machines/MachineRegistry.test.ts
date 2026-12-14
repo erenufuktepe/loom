@@ -163,6 +163,31 @@ describe('MachineRegistry', () => {
     expect(registry.connected(host.id)).toBe(false)
   })
 
+  it('shows a workspace Coder is starting as starting and does not connect until it runs', async () => {
+    const { registry, cli, connect, states } = setup()
+    cli.statuses = ['starting', 'running']
+    await expect(registry.tools(host.id)).rejects.toThrow("alice/dev is starting. Try again once it's running.")
+    expect(connect).not.toHaveBeenCalled()
+    expect(states.at(-1)).toEqual({
+      hostId: host.id,
+      connection: 'starting',
+      message: "alice/dev is starting. Try again once it's running.",
+    })
+    await registry.tools(host.id)
+    expect(connect).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ['failed' as const, 'alice/dev failed in Coder. Check it there, then try again.'],
+    ['other' as const, "alice/dev isn't running. Check it in Coder, then try again."],
+  ])('refuses to connect to a %s workspace and shows it unreachable', async (status, message) => {
+    const { registry, cli, connect, states } = setup()
+    cli.statuses = [status]
+    await expect(registry.tools(host.id)).rejects.toThrow(message)
+    expect(connect).not.toHaveBeenCalled()
+    expect(states.at(-1)).toEqual({ hostId: host.id, connection: 'unreachable', message })
+  })
+
   it('emits unreachable and rethrows when the workspace list fails, then retries on the next call', async () => {
     const { registry, cli, connect, states } = setup()
     cli.failure = new Error("Can't reach Coder. Are you connected to the VPN? dial tcp: timeout")
@@ -299,9 +324,9 @@ describe('connectThroughCli', () => {
   class ExitingCli extends CoderCli {
     child: ChildProcess | null = null
 
-    override openStdio(): ChildProcess {
+    override openStdio(): Promise<ChildProcess> {
       this.child = spawn(process.execPath, ['-e', "process.stderr.write('dial tcp: i/o timeout'); process.exit(1)"])
-      return this.child
+      return Promise.resolve(this.child)
     }
   }
 
