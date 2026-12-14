@@ -101,6 +101,8 @@ export interface LoomState {
   streaming: Record<string, string>
   /** What each running job is doing now; absent between turns. */
   activities: Record<string, JobActivity>
+  /** Claude's suggested next message per job, from the last turn. */
+  suggestions: Record<string, string>
   permissions: Record<string, PermissionRequest>
   skills: Record<string, SkillsView>
   /** The models Claude Code offers, by project: each project's machine has its own list. */
@@ -257,6 +259,7 @@ export const useLoom = create<LoomState>()((set, get) => ({
   transcripts: {},
   streaming: {},
   activities: {},
+  suggestions: {},
   permissions: {},
   skills: {},
   models: {},
@@ -772,13 +775,14 @@ export const useLoom = create<LoomState>()((set, get) => ({
           const { [event.jobId]: _transcript, ...transcripts } = state.transcripts
           const { [scopeKey]: _changes, ...changes } = state.changes
           const { [event.jobId]: _activity, ...activities } = state.activities
+          const { [event.jobId]: _suggestion, ...suggestions } = state.suggestions
           const { [scopeKey]: _files, ...files } = state.files
           const closed = closeTabs(state.tabs, state.activeTab, (tab) => sameScope(tabScope(tab), scope))
           const openKeys = new Set(closed.tabs.map(tabKey))
           const openFiles = Object.fromEntries(Object.entries(state.openFiles).filter(([key]) => openKeys.has(key)))
           const compares = Object.fromEntries(Object.entries(state.compares).filter(([key]) => openKeys.has(key)))
           const activeJobId = state.activeJobId === event.jobId ? null : state.activeJobId
-          return { jobs, transcripts, changes, activities, files, openFiles, compares, tabs: closed.tabs, activeTab: closed.active, activeJobId }
+          return { jobs, transcripts, changes, activities, suggestions, files, openFiles, compares, tabs: closed.tabs, activeTab: closed.active, activeJobId }
         })
         return
       case 'item':
@@ -800,6 +804,12 @@ export const useLoom = create<LoomState>()((set, get) => ({
         set((state) => {
           const { [event.jobId]: _previous, ...rest } = state.activities
           return { activities: event.activity ? { ...rest, [event.jobId]: event.activity } : rest }
+        })
+        return
+      case 'suggestion':
+        set((state) => {
+          const { [event.jobId]: _previous, ...rest } = state.suggestions
+          return { suggestions: event.text ? { ...rest, [event.jobId]: event.text } : rest }
         })
         return
       case 'delta':

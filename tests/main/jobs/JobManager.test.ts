@@ -477,6 +477,59 @@ describe('JobManager', () => {
     })
   })
 
+  describe('suggestions', () => {
+    const suggestionEvents = () => events.filter((event) => event.type === 'suggestion')
+
+    it('emits the suggestion a session reports, without storing it', () => {
+      const job = chat('a')
+      sessions.last().finishTurn()
+      sessions.last().emit({ type: 'suggestion', text: 'run the tests' })
+      expect(suggestionEvents()).toEqual([{ type: 'suggestion', jobId: job.id, text: 'run the tests' }])
+      expect(JSON.stringify(jobs.get(job.id))).not.toContain('run the tests')
+    })
+
+    it('clears it when the user sends a message', () => {
+      const job = chat('a')
+      sessions.last().finishTurn()
+      sessions.last().emit({ type: 'suggestion', text: 'run the tests' })
+      manager.send(job.id, 'something else')
+      expect(suggestionEvents().at(-1)).toEqual({ type: 'suggestion', jobId: job.id, text: null })
+    })
+
+    it('clears it when a queued turn starts', () => {
+      const job = chat('a')
+      chat('b')
+      sessions.all[0]!.finishTurn()
+      sessions.all[0]!.emit({ type: 'suggestion', text: 'next' })
+      chat('c')
+      manager.send(job.id, 'queued')
+      expect(suggestionEvents().filter((event) => event.text === null)).toHaveLength(1)
+      sessions.all[1]!.finishTurn()
+      expect(suggestionEvents()).toHaveLength(2)
+    })
+
+    it('emits nothing to clear when there was no suggestion', () => {
+      const job = chat('a')
+      sessions.last().finishTurn()
+      manager.send(job.id, 'again')
+      expect(suggestionEvents()).toEqual([])
+    })
+
+    it('clears it when the job is removed or its session closes', () => {
+      const a = chat('a')
+      sessions.last().finishTurn()
+      sessions.last().emit({ type: 'suggestion', text: 'x' })
+      sessions.last().emit({ type: 'closed' })
+      expect(suggestionEvents().at(-1)).toEqual({ type: 'suggestion', jobId: a.id, text: null })
+
+      const b = chat('b')
+      sessions.last().finishTurn()
+      sessions.last().emit({ type: 'suggestion', text: 'y' })
+      manager.remove(b.id)
+      expect(suggestionEvents().at(-1)).toEqual({ type: 'suggestion', jobId: b.id, text: null })
+    })
+  })
+
   describe('remove', () => {
     it('closes the session, deletes the job and starts the next queued one', () => {
       const a = chat('a')

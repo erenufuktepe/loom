@@ -9,6 +9,8 @@ export type NormalizedMessage =
   | { type: 'turn-end'; totalCostUsd: number; isError: boolean }
   /** What the job is doing now; the manager stamps the time. */
   | { type: 'activity'; phase: ActivityPhase; tool?: { name: string; summary: string } }
+  /** Claude's guess at the user's next message, sent after a turn ends. */
+  | { type: 'suggestion'; text: string }
 
 /**
  * Turns the SDK's message stream into the few shapes the UI renders.
@@ -27,6 +29,8 @@ export class MessageNormalizer {
         return message.parent_tool_use_id === null ? this.fromUser(message.message.content) : []
       case 'result':
         return this.fromResult(message)
+      case 'prompt_suggestion':
+        return message.suggestion.trim() ? [{ type: 'suggestion', text: message.suggestion }] : []
       default:
         return []
     }

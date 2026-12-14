@@ -1237,6 +1237,21 @@ kbd {
   border: 1px solid var(--input-line);
   border-radius: 8px;
 }
+.composer-box {
+  position: relative;
+}
+.composer-hint {
+  position: absolute;
+  top: 8px;
+  right: 10px;
+  padding: 0 5px;
+  font: inherit;
+  font-size: 11px;
+  color: var(--muted);
+  border: 1px solid var(--input-line);
+  border-radius: 4px;
+  pointer-events: none;
+}
 .composer-box:focus-within {
   border-color: var(--focus);
 }

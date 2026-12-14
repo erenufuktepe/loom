@@ -22,6 +22,7 @@ describe('AgentSession', () => {
       includePartialMessages: true,
       canUseTool: allow,
       permissionMode: 'auto',
+      promptSuggestions: true,
     })
   })
 

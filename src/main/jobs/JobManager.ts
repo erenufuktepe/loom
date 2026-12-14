@@ -71,6 +71,8 @@ export class JobManager {
   private readonly active = new Set<string>()
   private readonly stopping = new Set<string>()
   private readonly activities = new Map<string, JobActivity>()
+  /** The suggested next message per job; it arrives after the turn ends, so a turn's end doesn't clear it. */
+  private readonly suggestions = new Set<string>()
   /** Messages for sessions whose context is still being prepared, by job. */
   private readonly opening = new Map<string, string[]>()
   private readonly releases = new Map<Session, () => void>()
@@ -123,6 +125,7 @@ export class JobManager {
 
   send(jobId: string, text: string): void {
     if (!this.deps.jobs.get(jobId)) throw new Error('Job not found')
+    this.clearSuggestion(jobId)
     this.addItem(jobId, { kind: 'user', text })
     if (this.active.has(jobId)) {
       this.deliver(jobId, text)
@@ -164,6 +167,7 @@ export class JobManager {
     this.active.delete(jobId)
     this.stopping.delete(jobId)
     this.activities.delete(jobId)
+    this.clearSuggestion(jobId)
     this.deps.jobs.remove(jobId)
     this.deps.emit({ type: 'job-removed', jobId })
     this.drain()
@@ -242,6 +246,7 @@ export class JobManager {
 
   private startTurn(jobId: string, text: string): void {
     this.active.add(jobId)
+    this.clearSuggestion(jobId)
     this.clearIdleTimer(jobId)
     const session = this.sessions.get(jobId) ?? this.openSession(jobId)
     this.updateJob(jobId, { status: 'running', turnStartedAt: this.now(), lastOutcome: null })
@@ -324,6 +329,12 @@ export class JobManager {
       case 'activity':
         this.setActivity(jobId, { phase: event.phase, tool: event.tool })
         return
+      case 'suggestion':
+        // One that arrives during a turn is already out of date.
+        if (this.active.has(jobId)) return
+        this.suggestions.add(jobId)
+        this.deps.emit({ type: 'suggestion', jobId, text: event.text })
+        return
       case 'item':
         this.addItem(jobId, event.item)
         return
@@ -341,6 +352,7 @@ export class JobManager {
         this.staleSessions.delete(session)
         this.release(session)
         this.deps.broker.forgetJob(jobId)
+        this.clearSuggestion(jobId)
         if (this.active.has(jobId)) this.finishTurn(jobId, this.stopping.has(jobId) ? 'stopped' : 'failed')
         return
     }
@@ -356,6 +368,10 @@ export class JobManager {
     else if (session) this.scheduleIdleClose(jobId)
     if (job) this.deps.onTurnEnd?.(job)
     this.drain()
+  }
+
+  private clearSuggestion(jobId: string): void {
+    if (this.suggestions.delete(jobId)) this.deps.emit({ type: 'suggestion', jobId, text: null })
   }
 
   private drain(): void {

@@ -7,6 +7,8 @@ interface Props {
   /** Rejecting puts the text back and shows the error. */
   onSend(text: string): Promise<void>
   placeholder: string
+  /** Claude's suggested next message: shown while the box is empty, and Tab fills it in. */
+  suggestion?: string
   autoFocus?: boolean
   choices: ChatChoices
   models: ModelsView | undefined
@@ -15,7 +17,7 @@ interface Props {
 }
 
 /** The message box under a conversation, with its model, effort and mode: Enter sends, Shift+Enter adds a line. */
-export function Composer({ onSend, placeholder, autoFocus = false, choices, models, onChoices }: Props) {
+export function Composer({ onSend, placeholder, suggestion, autoFocus = false, choices, models, onChoices }: Props) {
   const [text, setText] = useState('')
   const [error, setError] = useState<string | null>(null)
 
@@ -41,7 +43,14 @@ export function Composer({ onSend, placeholder, autoFocus = false, choices, mode
     }
   }
 
+  const suggesting = !text && !!suggestion
+
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (event.key === 'Tab' && !event.shiftKey && suggesting) {
+      event.preventDefault()
+      setText(suggestion)
+      return
+    }
     if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
       event.preventDefault()
       void submit()
@@ -57,10 +66,11 @@ export function Composer({ onSend, placeholder, autoFocus = false, choices, mode
             value={text}
             onChange={(event) => setText(event.target.value)}
             onKeyDown={onKeyDown}
-            placeholder={placeholder}
+            placeholder={suggesting ? suggestion : placeholder}
             rows={3}
             autoFocus={autoFocus}
           />
+          {suggesting && <kbd className="composer-hint">Tab</kbd>}
           <div className="composer-row">
             <ChatControls choices={choices} models={models} onChoices={(patch) => void choose(patch)} />
             <span className="spacer" />

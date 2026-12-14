@@ -6,6 +6,11 @@ const normalizer = new MessageNormalizer()
 const sdk = (message: object) => message as SDKMessage
 
 describe('MessageNormalizer', () => {
+  it('turns a prompt suggestion into a suggestion event', () => {
+    const message = sdk({ type: 'prompt_suggestion', suggestion: 'run the tests', uuid: 'u', session_id: 's' })
+    expect(normalizer.normalize(message)).toEqual([{ type: 'suggestion', text: 'run the tests' }])
+  })
+
   it('reads the session id from the init message', () => {
     expect(normalizer.normalize(sdk({ type: 'system', subtype: 'init', session_id: 's-1' }))).toEqual([
       { type: 'session', sessionId: 's-1' },

@@ -250,6 +250,8 @@ export type LoomEvent =
   | { type: 'item'; jobId: string; entry: TranscriptEntry }
   | { type: 'delta'; jobId: string; text: string }
   | { type: 'activity'; jobId: string; activity: JobActivity | null }
+  /** Claude's suggested next message for the job; null clears it. Transient, never stored. */
+  | { type: 'suggestion'; jobId: string; text: string | null }
   | { type: 'permission'; request: PermissionRequest }
   | { type: 'permission-resolved'; requestId: string }
   | { type: 'jira'; status: JiraStatus }

@@ -27,6 +27,7 @@ export function JobView({ jobId }: { jobId: string }) {
   )
   const costVisible = useCostVisible(project?.hostId ?? null)
   const activity = useLoom((s) => s.activities[jobId])
+  const suggestion = useLoom((s) => s.suggestions[jobId])
   const openFolder = useLoom((s) => s.openFolder)
   const setSideView = useLoom((s) => s.setSideView)
   const send = useLoom((s) => s.send)
@@ -86,6 +87,7 @@ export function JobView({ jobId }: { jobId: string }) {
       <Composer
         onSend={(text) => send(jobId, text)}
         placeholder="Reply to this job… (Enter to send, Shift+Enter for a new line)"
+        suggestion={suggestion}
         choices={shownChoices(job, pendingChoices, lastMode)}
         models={models}
         onChoices={(patch) => setJobChoices(jobId, patch)}

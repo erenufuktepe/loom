@@ -78,6 +78,7 @@ export class AgentSession implements Session {
       settingSources: ['user', 'project', 'local'],
       systemPrompt: { type: 'preset', preset: 'claude_code' },
       includePartialMessages: true,
+      promptSuggestions: true,
       ...start,
     }
   }
