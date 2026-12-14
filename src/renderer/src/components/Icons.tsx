@@ -141,3 +141,11 @@ export const ArrowDownIcon = (p: Props) => (
     <path d="M12 5v14M6 13l6 6 6-6" />
   </Icon>
 )
+
+export const LinkFolderIcon = (p: Props) => (
+  <Icon {...p}>
+    <path d="M3 18V6a1 1 0 0 1 1-1h5l2 2h8a1 1 0 0 1 1 1v3" />
+    <path d="M3 18a1 1 0 0 0 1 1h6" />
+    <path d="M15.5 16.5l3-3M14 15l-1 1a2 2 0 0 0 2.8 2.8l1-1M20 15l1-1a2 2 0 0 0-2.8-2.8l-1 1" />
+  </Icon>
+)

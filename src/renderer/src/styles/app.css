@@ -420,6 +420,41 @@ kbd {
 .chevron {
   width: 16px;
 }
+/* A repo of a linked folder: a tree row under the folder's section, its jobs indented below. */
+.project-row {
+  height: 22px;
+  display: flex;
+  align-items: center;
+  padding: 0 8px 0 10px;
+}
+.project-row:hover {
+  background: var(--hover);
+}
+.project-row.on {
+  background: var(--selected);
+}
+.project-row:hover .pane-actions {
+  opacity: 1;
+}
+.project-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.project-count {
+  margin-left: 6px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.project.nested .job-open {
+  padding-left: 34px;
+}
+.project.nested .list-note {
+  padding-left: 36px;
+}
+.section-label {
+  padding: 8px 20px 2px;
+}
 .list-note {
   padding: 2px 20px 4px 22px;
 }

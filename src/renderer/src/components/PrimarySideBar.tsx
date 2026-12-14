@@ -1,8 +1,8 @@
 import { compareKey } from '../state/compare'
 import { useLoom, workScope } from '../state/store'
 import { ExplorerView } from './ExplorerView'
-import { FolderOpenIcon, PlusIcon, RefreshIcon } from './Icons'
-import { JobsView } from './JobsView'
+import { RefreshIcon } from './Icons'
+import { JobsActions, JobsView } from './JobsView'
 import { SourceControlView } from './SourceControlView'
 
 const TITLES = { jobs: 'Jobs', explorer: 'Explorer', scm: 'Source Control' }
@@ -23,9 +23,6 @@ export function PrimarySideBar() {
 
 function SideActions() {
   const view = useLoom((s) => s.sideView)
-  const addProject = useLoom((s) => s.addProject)
-  const showNewJob = useLoom((s) => s.showNewJob)
-  const hasProjects = useLoom((s) => s.projects.length > 0)
   const loadFiles = useLoom((s) => s.loadFiles)
   const loadChanges = useLoom((s) => s.loadChanges)
   const busy = useLoom((s) => {
@@ -35,20 +32,7 @@ function SideActions() {
     return (view === 'explorer' ? s.files[key] : s.changes[key])?.status === 'loading'
   })
 
-  if (view === 'jobs') {
-    return (
-      <>
-        {hasProjects && (
-          <button className="icon-button" onClick={() => showNewJob(null)} title="New job">
-            <PlusIcon />
-          </button>
-        )}
-        <button className="icon-button" onClick={() => void addProject()} title="Add a project folder">
-          <FolderOpenIcon />
-        </button>
-      </>
-    )
-  }
+  if (view === 'jobs') return <JobsActions />
   return (
     <button
       className="icon-button"

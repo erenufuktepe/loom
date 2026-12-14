@@ -15,6 +15,8 @@ import type {
   PermissionDecision,
   PermissionRequest,
   Project,
+  ProjectLists,
+  ProjectRoot,
   RepoInfo,
   SkillInfo,
   TranscriptEntry,
@@ -64,6 +66,8 @@ export interface LoomState {
   auth: AuthView
   authBypassed: boolean
   projects: Project[]
+  /** Linked folders: every git repo directly inside is a project. */
+  roots: ProjectRoot[]
   jobs: Record<string, Job>
   transcripts: Record<string, TranscriptEntry[]>
   streaming: Record<string, string>
@@ -106,6 +110,11 @@ export interface LoomState {
   setApprovalMode(mode: ApprovalMode): Promise<void>
   addProject(): Promise<void>
   removeProject(projectId: string): Promise<void>
+  /** Picks a folder and makes each git repo in it a project, now and as repos are added. */
+  linkRoot(): Promise<void>
+  unlinkRoot(rootId: string): Promise<void>
+  rescanProjects(): Promise<void>
+  showHiddenProjects(rootId: string): Promise<void>
   loadSkills(projectId: string): Promise<void>
   loadRepo(projectId: string): Promise<void>
   loadChanges(scope: CompareScope): Promise<void>
@@ -174,6 +183,7 @@ export const useLoom = create<LoomState>()((set, get) => ({
   auth: { status: 'checking' },
   authBypassed: false,
   projects: [],
+  roots: [],
   jobs: {},
   transcripts: {},
   streaming: {},
@@ -205,7 +215,7 @@ export const useLoom = create<LoomState>()((set, get) => ({
 
   async init() {
     api().onEvent((event) => get().apply(event))
-    const [projects, jobs, pending, approvalMode] = await Promise.all([
+    const [lists, jobs, pending, approvalMode] = await Promise.all([
       api().projects.list(),
       api().jobs.list(),
       api().permissions.pending(),
@@ -213,7 +223,8 @@ export const useLoom = create<LoomState>()((set, get) => ({
     ])
     set({
       approvalMode,
-      projects,
+      projects: lists.projects,
+      roots: lists.roots,
       jobs: Object.fromEntries(jobs.map((job) => [job.id, job])),
       permissions: Object.fromEntries(pending.map((request) => [request.id, request])),
     })
@@ -249,26 +260,29 @@ export const useLoom = create<LoomState>()((set, get) => ({
 
   async addProject() {
     const project = await api().projects.add()
-    if (!project) return
-    set((state) => ({
-      projects: state.projects.some((p) => p.id === project.id)
-        ? state.projects
-        : [...state.projects, project].sort((a, b) => a.name.localeCompare(b.name)),
-    }))
+    if (project) putProjectLists(set, await api().projects.list())
   },
 
   async removeProject(projectId) {
     await api().projects.remove(projectId)
-    set((state) => {
-      const gone = (scope: CompareScope | null) => scope?.kind === 'project' && scope.id === projectId
-      const closed = closeTabs(state.tabs, state.activeTab, (tab) => gone(tabScope(tab)))
-      return {
-        projects: state.projects.filter((p) => p.id !== projectId),
-        activeProjectId: state.activeProjectId === projectId ? null : state.activeProjectId,
-        tabs: closed.tabs,
-        activeTab: closed.active,
-      }
-    })
+    putProjectLists(set, await api().projects.list())
+  },
+
+  async linkRoot() {
+    // The main process sends the new lists as a `projects` event.
+    await api().projects.linkRoot()
+  },
+
+  async unlinkRoot(rootId) {
+    await api().projects.unlinkRoot(rootId)
+  },
+
+  async rescanProjects() {
+    await api().projects.rescan()
+  },
+
+  async showHiddenProjects(rootId) {
+    await api().projects.showHidden(rootId)
   },
 
   async loadRepo(projectId) {
@@ -589,6 +603,9 @@ export const useLoom = create<LoomState>()((set, get) => ({
           return { permissions }
         })
         return
+      case 'projects':
+        putProjectLists(set, event.lists)
+        return
       case 'jira': {
         const wasConnected = get().jira?.state === 'connected'
         set({ jira: event.status })
@@ -654,6 +671,22 @@ export const useLoom = create<LoomState>()((set, get) => ({
 }))
 
 type Setter = (update: (state: LoomState) => Partial<LoomState>) => void
+
+/** Takes new project lists, closing tabs and the side bar view of projects that are gone or hidden. */
+function putProjectLists(set: Setter, lists: ProjectLists): void {
+  set((state) => {
+    const kept = new Set(lists.projects.map((project) => project.id))
+    const gone = (scope: CompareScope | null) => scope?.kind === 'project' && !kept.has(scope.id)
+    const closed = closeTabs(state.tabs, state.activeTab, (tab) => gone(tabScope(tab)))
+    return {
+      projects: lists.projects,
+      roots: lists.roots,
+      activeProjectId: state.activeProjectId && kept.has(state.activeProjectId) ? state.activeProjectId : null,
+      tabs: closed.tabs,
+      activeTab: closed.active,
+    }
+  })
+}
 
 function putCompare(set: Setter, key: string, file: CompareFile): void {
   set((state) => ({ compares: { ...state.compares, [key]: file } }))

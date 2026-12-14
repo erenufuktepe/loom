@@ -1,16 +1,18 @@
 import { useMemo, useState } from 'react'
-import type { Job, Project } from '@shared/models'
+import type { Job, Project, ProjectRoot } from '@shared/models'
 import { jobLabel } from '../state/jobLabel'
 import { useLoom } from '../state/store'
 import { ConfirmButton } from './ConfirmButton'
-import { ChevronIcon, PlusIcon, SourceControlIcon } from './Icons'
+import { ChevronIcon, FolderOpenIcon, LinkFolderIcon, PlusIcon, RefreshIcon, SourceControlIcon } from './Icons'
 import { StatusDot } from './StatusDot'
 
-/** Projects as collapsible sections, each with its jobs. */
+/** Linked folders with their repos, then projects added on their own; each project lists its jobs. */
 export function JobsView() {
   const projects = useLoom((s) => s.projects)
+  const roots = useLoom((s) => s.roots)
   const jobs = useLoom((s) => s.jobs)
   const addProject = useLoom((s) => s.addProject)
+  const linkRoot = useLoom((s) => s.linkRoot)
 
   const jobsByProject = useMemo(() => {
     const grouped = new Map<string, Job[]>()
@@ -20,27 +22,84 @@ export function JobsView() {
     return grouped
   }, [jobs])
 
-  if (projects.length === 0) {
+  if (projects.length === 0 && roots.length === 0) {
     return (
       <div className="side-empty">
-        <p>No projects yet. Add a folder to start jobs in it.</p>
-        <button className="primary" onClick={() => void addProject()}>
-          Add project
+        <p>No projects yet. Link the folder that holds your repos, or add a single project folder.</p>
+        <button className="primary" onClick={() => void linkRoot()}>
+          Link a folder of repos
         </button>
+        <button onClick={() => void addProject()}>Add project</button>
       </div>
     )
   }
+  const rootIds = new Set(roots.map((root) => root.id))
+  const standalone = projects.filter((project) => !project.rootId || !rootIds.has(project.rootId))
   return (
     <div className="side-scroll">
-      {projects.map((project) => (
+      {roots.map((root) => (
+        <RootSection
+          key={root.id}
+          root={root}
+          projects={projects.filter((project) => project.rootId === root.id)}
+          jobsByProject={jobsByProject}
+        />
+      ))}
+      {standalone.length > 0 && roots.length > 0 && <div className="section-label">Projects</div>}
+      {standalone.map((project) => (
         <ProjectGroup key={project.id} project={project} jobs={jobsByProject.get(project.id) ?? []} />
       ))}
     </div>
   )
 }
 
-function ProjectGroup({ project, jobs }: { project: Project; jobs: Job[] }) {
+function RootSection({ root, projects, jobsByProject }: { root: ProjectRoot; projects: Project[]; jobsByProject: Map<string, Job[]> }) {
   const [open, setOpen] = useState(true)
+  const rescanProjects = useLoom((s) => s.rescanProjects)
+  const unlinkRoot = useLoom((s) => s.unlinkRoot)
+  const showHiddenProjects = useLoom((s) => s.showHiddenProjects)
+  return (
+    <section className="pane-section">
+      <div className="pane-head" title={root.path}>
+        <button className="pane-toggle" onClick={() => setOpen(!open)} aria-expanded={open}>
+          <ChevronIcon open={open} />
+          <span className="pane-title">{root.name}</span>
+        </button>
+        <span className="pane-actions">
+          <button className="icon-button" onClick={() => void rescanProjects()} title="Look for new repos">
+            <RefreshIcon />
+          </button>
+          <ConfirmButton
+            label="×"
+            confirmLabel="Unlink?"
+            title={`Stop showing the repos in ${root.path}`}
+            className="icon-button"
+            onConfirm={() => unlinkRoot(root.id)}
+          />
+        </span>
+      </div>
+      {open && (
+        <>
+          {projects.length === 0 && <p className="side-note">No git repos in this folder yet.</p>}
+          {projects.map((project) => (
+            <ProjectGroup key={project.id} project={project} jobs={jobsByProject.get(project.id) ?? []} nested />
+          ))}
+          {root.hiddenCount > 0 && (
+            <div className="list-note">
+              <button className="link" onClick={() => void showHiddenProjects(root.id)}>
+                Show {root.hiddenCount} hidden
+              </button>
+            </div>
+          )}
+        </>
+      )}
+    </section>
+  )
+}
+
+/** `nested`: a repo of a linked folder — a tree row, collapsed unless it has jobs, and hidden rather than removed. */
+function ProjectGroup({ project, jobs, nested = false }: { project: Project; jobs: Job[]; nested?: boolean }) {
+  const [open, setOpen] = useState(!nested || jobs.length > 0)
   const activeJobId = useLoom((s) => s.activeJobId)
   const openJob = useLoom((s) => s.openJob)
   const showNewJob = useLoom((s) => s.showNewJob)
@@ -51,24 +110,27 @@ function ProjectGroup({ project, jobs }: { project: Project; jobs: Job[] }) {
   const activities = useLoom((s) => s.activities)
 
   return (
-    <section className="pane-section">
-      <div className={projectOn ? 'pane-head on' : 'pane-head'} title={project.path}>
+    <section className={nested ? 'project nested' : 'pane-section'}>
+      <div className={`${nested ? 'project-row' : 'pane-head'}${projectOn ? ' on' : ''}`} title={project.path}>
         <button className="pane-toggle" onClick={() => setOpen(!open)} aria-expanded={open}>
           <ChevronIcon open={open} />
-          <span className="pane-title">{project.name}</span>
+          <span className={nested ? 'project-name' : 'pane-title'}>{project.name}</span>
+          {nested && jobs.length > 0 && <span className="project-count">{jobs.length}</span>}
         </button>
         <span className="pane-actions">
           <button className="icon-button" onClick={() => showNewJob(project.id)} title="New job in this project">
             <PlusIcon />
           </button>
-          <button
-            className="icon-button"
-            onClick={() => openProject(project.id)}
-            title={`Uncommitted changes in ${project.path}`}
-          >
+          <button className="icon-button" onClick={() => openProject(project.id)} title={`Uncommitted changes in ${project.path}`}>
             <SourceControlIcon />
           </button>
-          <ConfirmButton label="×" confirmLabel="Remove?" title="Remove project" className="icon-button" onConfirm={() => removeProject(project.id)} />
+          <ConfirmButton
+            label="×"
+            confirmLabel={nested ? 'Hide?' : 'Remove?'}
+            title={nested ? 'Hide this repo (its jobs are kept)' : 'Remove project'}
+            className="icon-button"
+            onConfirm={() => removeProject(project.id)}
+          />
         </span>
       </div>
       {open && (
@@ -96,5 +158,27 @@ function ProjectGroup({ project, jobs }: { project: Project; jobs: Job[] }) {
         </ul>
       )}
     </section>
+  )
+}
+
+export function JobsActions() {
+  const addProject = useLoom((s) => s.addProject)
+  const linkRoot = useLoom((s) => s.linkRoot)
+  const showNewJob = useLoom((s) => s.showNewJob)
+  const hasProjects = useLoom((s) => s.projects.length > 0)
+  return (
+    <>
+      {hasProjects && (
+        <button className="icon-button" onClick={() => showNewJob(null)} title="New job">
+          <PlusIcon />
+        </button>
+      )}
+      <button className="icon-button" onClick={() => void linkRoot()} title="Link a folder of repos (each git repo in it becomes a project)">
+        <LinkFolderIcon />
+      </button>
+      <button className="icon-button" onClick={() => void addProject()} title="Add a project folder">
+        <FolderOpenIcon />
+      </button>
+    </>
   )
 }
