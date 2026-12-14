@@ -43,6 +43,19 @@ export interface Host {
   label: string
 }
 
+export type CoderStatus =
+  | { state: 'ready'; url: string; username: string }
+  | { state: 'missing' }
+  | { state: 'logged-out' }
+  | { state: 'unreachable'; message: string }
+
+export interface CoderWorkspace {
+  /** `owner/name` */
+  workspace: string
+  status: 'running' | 'stopped' | 'starting' | 'stopping' | 'failed' | 'other'
+  agents: string[]
+}
+
 export interface ProjectLists {
   projects: Project[]
   roots: ProjectRoot[]
