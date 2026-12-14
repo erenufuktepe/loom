@@ -253,9 +253,11 @@ describe('LoomServices with worktrees', () => {
 describe('LoomServices with linked project folders', () => {
   class FakeScanner extends RepoScanner {
     repos: string[] | null = []
+    failure: Error | null = null
     calls = 0
     override listRepos(): Promise<string[] | null> {
       this.calls++
+      if (this.failure) return Promise.reject(this.failure)
       return Promise.resolve(this.repos)
     }
   }
@@ -323,6 +325,11 @@ describe('LoomServices with linked project folders', () => {
     clock = 12_500
     await services.rescan()
     expect(scanner.calls - before).toBe(2)
+  })
+
+  it('a manual rescan fails when a local folder cannot be scanned', async () => {
+    scanner.failure = new Error('EACCES: permission denied')
+    await expect(handlers['projects.rescan']()).rejects.toThrow('EACCES')
   })
 
   it('skips a root that is missing', async () => {
@@ -467,6 +474,13 @@ describe('LoomServices with a remote host', () => {
     await services.rescan(true)
     expect(connectTools.mock.calls.length).toBe(connects)
     expect(coder.listCalls).toBe(lists)
+  })
+
+  it("keeps a workspace folder's projects when its scan fails during a rescan", async () => {
+    await handlers['projects.linkRoot']({ hostId: remote.id, path: home })
+    const { scanner } = await machines.tools(remote.id)
+    vi.spyOn(scanner, 'listRepos').mockRejectedValue(new Error('Lost the connection to alice/dev'))
+    await expect(handlers['projects.rescan']()).resolves.toBeUndefined()
   })
 
   it('opens a remote job in VS Code through the Coder extension', async () => {

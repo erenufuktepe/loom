@@ -373,8 +373,9 @@ export class LoomServices {
     for (const root of this.projects.roots()) {
       // Focus rescans never connect to a workspace, let alone start one: only already open connections are used.
       if (!this.machines.connected(root.hostId)) continue
-      // A connection lost meanwhile keeps the root's projects, like a missing folder.
-      if (await this.syncRoot(root).catch(() => false)) changed = true
+      // A workspace connection lost meanwhile keeps the root's projects, like a missing folder; local errors surface.
+      const synced = this.syncRoot(root)
+      if (await (root.hostId === null ? synced : synced.catch(() => false))) changed = true
     }
     if (changed) this.emitProjects()
   }
