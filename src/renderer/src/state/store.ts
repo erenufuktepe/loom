@@ -754,16 +754,7 @@ export const useLoom = create<LoomState>()((set, get) => ({
 
   async createJob(input) {
     const job = await api().jobs.create(input)
-    set((state) => {
-      const closed = closeTabs(state.tabs, state.activeTab, (tab) => tab.kind === 'new-job')
-      return {
-        jobs: { ...state.jobs, [job.id]: job },
-        tabs: closed.tabs,
-        activeTab: closed.active,
-        newJobProjectId: null,
-        ...remembered({ ...state, draftTouched: false }, job),
-      }
-    })
+    putCreatedJob(set, job)
     await get().openJob(job.id)
   },
 
@@ -962,8 +953,9 @@ export const useLoom = create<LoomState>()((set, get) => ({
     }))
     try {
       const title = `${card.key} ${card.summary}`
+      let job: Job
       try {
-        await get().createJob({
+        job = await api().jobs.create({
           projectId,
           kind: 'chat',
           prompt: cardPrompt(card),
@@ -975,12 +967,23 @@ export const useLoom = create<LoomState>()((set, get) => ({
       } catch (error) {
         return showError(errorText(error))
       }
+      // The job exists from here on, so the card moves even if its conversation fails to open.
+      putCreatedJob(set, job)
+      const problems: string[] = []
+      try {
+        await get().openJob(job.id)
+      } catch (error) {
+        problems.push(`Started, but couldn't open the conversation: ${errorText(error)}`)
+      }
       try {
         await api().jira.moveToInProgress(card.key)
+        // Shown in its new list now; a refresh already running would otherwise skip ours.
+        set((state) => ({ jiraCards: movedToInProgress(state.jiraCards, card.key) }))
+        await get().loadJiraCards(true)
       } catch (error) {
-        return showError(`Started, but couldn't move it to In Progress: ${errorText(error)}`)
+        problems.push(`Started, but couldn't move it to In Progress: ${errorText(error)}`)
       }
-      await get().loadJiraCards(true)
+      if (problems.length) showError(problems.join('\n'))
     } finally {
       set((state) => ({ startingCards: withoutKey(state.startingCards, card.key) }))
     }
@@ -991,6 +994,28 @@ export const useLoom = create<LoomState>()((set, get) => ({
 export function rememberedProject(card: JiraCard, projects: Pick<Project, 'id'>[]): string | null {
   const id = card.suggestedProjectId
   return id && projects.some((project) => project.id === id) ? id : null
+}
+
+/** Stores a job main just created, closing the New job form and following its choices. */
+function putCreatedJob(set: Setter, job: Job): void {
+  set((state) => {
+    const closed = closeTabs(state.tabs, state.activeTab, (tab) => tab.kind === 'new-job')
+    return {
+      jobs: { ...state.jobs, [job.id]: job },
+      tabs: closed.tabs,
+      activeTab: closed.active,
+      newJobProjectId: null,
+      ...remembered({ ...state, draftTouched: false }, job),
+    }
+  })
+}
+
+function movedToInProgress(view: JiraCardsView, key: string): JiraCardsView {
+  if (view.status !== 'ready') return view
+  const cards = view.cards.map((card) =>
+    card.key === key ? { ...card, stage: 'in-progress' as const, status: 'In Progress' } : card,
+  )
+  return { ...view, cards }
 }
 
 function withoutKey<T>(record: Record<string, T>, key: string): Record<string, T> {

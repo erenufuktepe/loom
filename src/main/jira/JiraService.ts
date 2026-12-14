@@ -32,6 +32,8 @@ export class JiraService {
   private phase: Phase = { state: 'idle' }
   private cache: { at: number; siteId: string; cards: Omit<JiraCard, 'suggestedProjectId'>[] } | null = null
   private readonly parser = new JiraResultParser()
+  /** Bumped by a card move, so a search that started before it doesn't store what it read. */
+  private moves = 0
 
   constructor(
     private readonly mcp: ToolCaller,
@@ -103,6 +105,7 @@ export class JiraService {
     const { site } = status
     const fresh = this.cache && this.cache.siteId === site.id && this.now() - this.cache.at < this.cacheMs
     if (refresh || !fresh) {
+      const moves = this.moves
       try {
         const result = await this.mcp.callTool('searchJiraIssuesUsingJql', {
           cloudId: site.id,
@@ -110,6 +113,7 @@ export class JiraService {
           fields: FIELDS,
           maxResults: 100,
         })
+        if (moves !== this.moves) return this.cards(true)
         this.cache = { at: this.now(), siteId: site.id, cards: this.parser.cards(result, site) }
       } catch (error) {
         if (isSignInError(error)) {
@@ -139,6 +143,7 @@ export class JiraService {
         throw new Error(`There's no step from ${from} to In Progress for ${key}.`)
       }
       await this.mcp.callTool(TRANSITION_TOOL, { cloudId, issueIdOrKey: key, transition: { id: step.id } })
+      this.moves++
       this.cache = null
     } catch (error) {
       if (!isSignInError(error)) throw error

@@ -144,12 +144,14 @@ describe('store start working', () => {
   let moves: string[]
   let createReply: () => Promise<Job>
   let moveReply: () => Promise<void>
+  let transcriptReply: () => Promise<never[]>
 
   beforeEach(() => {
     creates = []
     moves = []
     createReply = () => Promise.resolve(job('new'))
     moveReply = () => Promise.resolve()
+    transcriptReply = () => Promise.resolve([])
     const loom = {
       projects: { repo: () => Promise.resolve(null) },
       jobs: {
@@ -157,14 +159,14 @@ describe('store start working', () => {
           creates.push(input)
           return createReply()
         },
-        transcript: () => Promise.resolve([]),
+        transcript: () => transcriptReply(),
       },
       jira: {
         moveToInProgress: (key: string) => {
           moves.push(key)
           return moveReply()
         },
-        cards: () => Promise.resolve([]),
+        cards: () => Promise.resolve([card('APP-1', 'p1')]),
       },
     }
     ;(globalThis as { window?: unknown }).window = { loom: loom as unknown as LoomApi }
@@ -178,6 +180,7 @@ describe('store start working', () => {
       cardErrors: {},
       startingCards: {},
       jiraBusy: false,
+      transcripts: {},
       newJobDraft: null,
     })
   })
@@ -239,4 +242,25 @@ describe('store start working', () => {
     await useLoom.getState().startWorking(card('APP-1', 'p1'))
     expect(useLoom.getState().cardErrors).toEqual({})
   })
+
+  it('shows the card under In Progress right after the move, even when a refresh is already running', async () => {
+    useLoom.setState({ jiraBusy: true, jiraCards: { status: 'ready', cards: [card('APP-1', 'p1'), card('APP-2', 'p1')] } })
+    await useLoom.getState().startWorking(card('APP-1', 'p1'))
+    const view = useLoom.getState().jiraCards
+    expect(view.status === 'ready' && view.cards.map((c) => [c.key, c.stage])).toEqual([
+      ['APP-1', 'in-progress'],
+      ['APP-2', 'todo'],
+    ])
+  })
+
+  it('still moves the card when the job was created but its conversation failed to open', async () => {
+    transcriptReply = () => Promise.reject(new Error('transcript unreadable'))
+    await useLoom.getState().startWorking(card('APP-1', 'p1'))
+    expect(moves).toEqual(['APP-1'])
+    expect(useLoom.getState().jobs.new).toBeDefined()
+    expect(useLoom.getState().cardErrors).toEqual({
+      'APP-1': "Started, but couldn't open the conversation: transcript unreadable",
+    })
+  })
 })
+

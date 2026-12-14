@@ -158,6 +158,22 @@ describe('JiraService', () => {
       expect(searches()).toBe(2)
     })
 
+    it("doesn't keep a search that started before a move", async () => {
+      await connectTo(acme)
+      let finishOldSearch!: (value: unknown) => void
+      mcp.responses.set('searchJiraIssuesUsingJql', new Promise((done) => (finishOldSearch = done)))
+      mcp.responses.set('getTransitionsForJiraIssue', { transitions: [transition('21', 'indeterminate')] })
+      const searches = () => mcp.calls.filter((c) => c.name === 'searchJiraIssuesUsingJql').length
+      const before = service.cards(true)
+      await service.moveToInProgress('APP-1')
+      const moved = { key: 'APP-1', fields: { summary: 'APP-1', status: { name: 'Doing', statusCategory: { key: 'indeterminate' } } } }
+      mcp.responses.set('searchJiraIssuesUsingJql', { issues: [moved] })
+      finishOldSearch({ issues: [todo('APP-1')] })
+      await expect(before).resolves.toEqual([expect.objectContaining({ key: 'APP-1', stage: 'in-progress' })])
+      await expect(service.cards()).resolves.toEqual([expect.objectContaining({ stage: 'in-progress' })])
+      expect(searches()).toBe(2)
+    })
+
     it('refuses while disconnected', async () => {
       await expect(service.moveToInProgress('APP-1')).rejects.toThrow('not connected')
       expect(mcp.calls).toEqual([])
