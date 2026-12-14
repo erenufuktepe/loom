@@ -196,8 +196,22 @@ describe('killStale', () => {
     expect(args[0]).toBe('-c')
     expect(args[1]).toContain(`"$HOME/.loom/run/"'job-1.pid'`)
     expect(args[1]).toContain('read -r p s < "$f"')
-    expect(args[1]).toContain(`if [ -n "$s" ] && [ "$(${START_TIME_OF('$p')})" = "$s" ]; then kill -TERM -- -"$p" 2>/dev/null; fi`)
+    expect(args[1]).toContain(`if [ -n "$s" ] && [ "$(${START_TIME_OF('$p')})" = "$s" ]; then\n      kill -TERM -- -"$p"`)
     expect(args[1]).toContain('rm -f "$f"')
+  })
+
+  it('waits up to 3 s for the group to end after TERM, in the same script, then KILLs it and removes the file', async () => {
+    const { machine, exec } = fakeMachine(() => Promise.resolve(''))
+    await killStale(machine, 'job-1')
+    expect(exec).toHaveBeenCalledTimes(1)
+    const script = exec.mock.calls[0]![1][1]!
+    const owned = script.indexOf(`[ "$(${START_TIME_OF('$p')})" = "$s" ]`)
+    const term = script.indexOf('kill -TERM -- -"$p"')
+    const poll = script.indexOf('while [ "$i" -lt 30 ] && kill -0 -- -"$p" 2>/dev/null; do sleep 0.1; i=$((i + 1)); done')
+    const escalate = script.indexOf('if kill -0 -- -"$p" 2>/dev/null; then kill -KILL -- -"$p" 2>/dev/null; fi')
+    const remove = script.indexOf('rm -f "$f"')
+    expect([owned, term, poll, escalate, remove].every((at) => at >= 0)).toBe(true)
+    expect(owned < term && term < poll && poll < escalate && escalate < remove).toBe(true)
   })
 
   it('never throws for a missing file or process', async () => {
@@ -293,6 +307,21 @@ describe.runIf(bash)('the scripts, run by bash', () => {
       run(`kill ${other} 2>/dev/null; true`)
     }
   })
+
+  it.runIf(posixGroups)(
+    'KILLs a group that ignores TERM before resolving, then removes the pid file',
+    async () => {
+      writeFileSync(claude, "#!/bin/bash\ntrap '' TERM\nwhile :; do sleep 0.1; done\n", { mode: 0o755 })
+      const child = launch([])
+      await waitFor(() => existsSync(pidPath()))
+      const [group] = readFileSync(pidPath(), 'utf8').trim().split(' ')
+      await killStale(bashMachine(), 'job-1')
+      await waitFor(() => !alive(group!))
+      expect(existsSync(pidPath())).toBe(false)
+      child.kill()
+    },
+    15_000,
+  )
 
   it.runIf(posixGroups)('keeps the pid file when the launcher is hung up on, so killStale can end claude', async () => {
     const child = launch([])

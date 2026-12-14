@@ -138,6 +138,8 @@ export function launcherScript(jobId: string, claudePath: string): string {
 /**
  * Ends what a job's earlier launcher left running, then removes its pid file. The group is signalled only when
  * its leader is still the process that launcher started (same start time), never a process that reused the pid.
+ * After TERM it waits up to 3 s (polled inside the one script) and then KILLs the group, so it resolves only once
+ * the old process can no longer edit files.
  */
 export async function killStale(machine: Machine, jobId: string): Promise<void> {
   const script = [
@@ -145,7 +147,12 @@ export async function killStale(machine: Machine, jobId: string): Promise<void> 
     'if [ -f "$f" ]; then',
     '  read -r p s < "$f"',
     `  case "$p" in ''|*[!0-9]*) ;; *)`,
-    `    if [ -n "$s" ] && [ "$(${START_TIME_OF('$p')})" = "$s" ]; then kill -TERM -- -"$p" 2>/dev/null; fi ;;`,
+    `    if [ -n "$s" ] && [ "$(${START_TIME_OF('$p')})" = "$s" ]; then`,
+    '      kill -TERM -- -"$p" 2>/dev/null',
+    '      i=0',
+    '      while [ "$i" -lt 30 ] && kill -0 -- -"$p" 2>/dev/null; do sleep 0.1; i=$((i + 1)); done',
+    '      if kill -0 -- -"$p" 2>/dev/null; then kill -KILL -- -"$p" 2>/dev/null; fi',
+    '    fi ;;',
     '  esac',
     '  rm -f "$f"',
     'fi',
