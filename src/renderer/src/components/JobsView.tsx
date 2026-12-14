@@ -178,7 +178,7 @@ function ProjectGroup({ project, jobs, nested = false }: { project: Project; job
   const [open, setOpen] = useState(!nested || jobs.length > 0)
   const activeJobId = useLoom((s) => s.activeJobId)
   const openJob = useLoom((s) => s.openJob)
-  const showNewJob = useLoom((s) => s.showNewJob)
+  const newChat = useLoom((s) => s.newChat)
   const removeProject = useLoom((s) => s.removeProject)
   const removeJob = useLoom((s) => s.removeJob)
   const openProject = useLoom((s) => s.openProject)
@@ -210,7 +210,7 @@ function ProjectGroup({ project, jobs, nested = false }: { project: Project; job
           {nested && jobs.length > 0 && <span className="project-count">{jobs.length}</span>}
         </button>
         <span className="pane-actions">
-          <button className="icon-button" onClick={() => showNewJob(project.id)} title="New job in this project">
+          <button className="icon-button" onClick={() => newChat(project.id)} title="New chat in this project">
             <PlusIcon />
           </button>
           <button className="icon-button" onClick={() => openProject(project.id)} title={`Uncommitted changes in ${project.path}`}>
@@ -261,12 +261,12 @@ function ProjectGroup({ project, jobs, nested = false }: { project: Project; job
 
 export function JobsActions() {
   const showLocationPicker = useLoom((s) => s.showLocationPicker)
-  const showNewJob = useLoom((s) => s.showNewJob)
+  const newChat = useLoom((s) => s.newChat)
   const hasProjects = useLoom((s) => s.projects.length > 0)
   return (
     <>
       {hasProjects && (
-        <button className="icon-button" onClick={() => showNewJob(null)} title="New job">
+        <button className="icon-button" onClick={() => newChat(null)} title="New chat">
           <PlusIcon />
         </button>
       )}

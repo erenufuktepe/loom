@@ -4,6 +4,7 @@ import {
   closesWithProject,
   fileName,
   latestJobId,
+  newChatProjectId,
   openTab,
   pinTab,
   sameScope,
@@ -155,5 +156,20 @@ describe('latestJobId', () => {
 
   it('is null for a project without jobs', () => {
     expect(latestJobId([at('c', 'p2', 99)], 'p1')).toBeNull()
+  })
+})
+
+describe('newChatProjectId', () => {
+  const projects = [{ id: 'p1' }, { id: 'p2' }]
+  const jobs = { j1: { projectId: 'p2' } }
+
+  it("uses the current job's repo, then the current repo, then the first repo", () => {
+    expect(newChatProjectId({ activeJobId: 'j1', activeProjectId: null, jobs, projects })).toBe('p2')
+    expect(newChatProjectId({ activeJobId: null, activeProjectId: 'p2', jobs, projects })).toBe('p2')
+    expect(newChatProjectId({ activeJobId: null, activeProjectId: null, jobs, projects })).toBe('p1')
+  })
+
+  it('is null with no repos', () => {
+    expect(newChatProjectId({ activeJobId: null, activeProjectId: null, jobs: {}, projects: [] })).toBeNull()
   })
 })

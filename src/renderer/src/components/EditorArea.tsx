@@ -140,14 +140,14 @@ function TabContent({ tab }: { tab: EditorTab }) {
 function Welcome() {
   const hasProjects = useLoom((s) => s.projects.length > 0)
   const showLocationPicker = useLoom((s) => s.showLocationPicker)
-  const showNewJob = useLoom((s) => s.showNewJob)
+  const newChat = useLoom((s) => s.newChat)
   return (
     <div className="welcome">
       <h1>Loom</h1>
       <div className="welcome-actions">
         {hasProjects ? (
-          <button className="link" onClick={() => showNewJob(null)}>
-            New job…
+          <button className="link" onClick={() => newChat(null)}>
+            New chat…
           </button>
         ) : null}
         <button className="link" onClick={() => showLocationPicker('project')}>

@@ -28,7 +28,7 @@ import type {
 } from '@shared/models'
 import { costVisibleFor, errorText, type AuthView } from './hosts'
 import { compareKey, isDirty, toCompareFile, type ChangeRef, type CompareFile } from './compare'
-import { closeTabs, closesWithProject, latestJobId, openTab, pinTab, sameScope, tabKey, tabScope, type EditorTab } from './editors'
+import { closeTabs, closesWithProject, latestJobId, newChatProjectId, openTab, pinTab, sameScope, tabKey, tabScope, type EditorTab } from './editors'
 import { hostsToDropOnLeave } from './picker'
 import { settlePending, withChoicesOf } from './chatChoices'
 
@@ -186,6 +186,8 @@ export interface LoomState {
   selectProject(projectId: string): void
   /** Opens a repo's latest conversation, or an empty chat when it has none. */
   openProjectChat(projectId: string): void
+  /** Opens an empty chat for a repo (the + buttons); with no repo given, the current one. */
+  newChat(projectId: string | null): void
   /** Turns a repo's empty chat into a job with its first message; rejects (keeping the tab) when that fails. */
   startChat(projectId: string, text: string): Promise<void>
   /** Shows a project in the side bar's Source Control, with no job chosen. */
@@ -510,6 +512,13 @@ export const useLoom = create<LoomState>()((set, get) => ({
     set({ activeProjectId: projectId, activeJobId: null })
     loadSideBar(get, true)
     checkHostAuthOnce(get, { kind: 'project', id: projectId })
+  },
+
+  newChat(projectId) {
+    const target = projectId ?? newChatProjectId(get())
+    if (!target) return
+    get().selectProject(target)
+    showTab(set, get, { kind: 'chat', projectId: target })
   },
 
   openProjectChat(projectId) {

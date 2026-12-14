@@ -131,3 +131,14 @@ export function latestJobId(jobs: { id: string; projectId: string; updatedAt: nu
   }
   return latest?.id ?? null
 }
+
+/** Where the Jobs header's + starts a chat: the current job's repo, else the current repo, else the first one. */
+export function newChatProjectId(state: {
+  activeJobId: string | null
+  activeProjectId: string | null
+  jobs: Record<string, { projectId: string }>
+  projects: { id: string }[]
+}): string | null {
+  const fromJob = state.activeJobId ? state.jobs[state.activeJobId]?.projectId : undefined
+  return fromJob ?? state.activeProjectId ?? state.projects[0]?.id ?? null
+}
