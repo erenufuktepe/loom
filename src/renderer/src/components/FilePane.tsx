@@ -1,5 +1,4 @@
 import type { CompareScope } from '@shared/models'
-import { languageFor } from '../state/fileTree'
 import { useLoom } from '../state/store'
 import { Breadcrumbs } from './Breadcrumbs'
 import { CodeEditor } from './CodeEditor'
@@ -43,7 +42,7 @@ export function FilePane({ tabId, scope, path }: { tabId: string; scope: Compare
           <CodeEditor
             key={file.version}
             initialText={file.text}
-            language={languageFor(path)}
+            path={path}
             onChange={(text) => editFile(tabId, text)}
             onSave={() => void saveFile(tabId)}
           />

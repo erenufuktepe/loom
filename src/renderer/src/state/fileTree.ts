@@ -30,29 +30,3 @@ function sortTree(nodes: TreeNode[]): TreeNode[] {
     .map((node) => (node.children ? { ...node, children: sortTree(node.children) } : node))
     .sort((a, b) => Number(!a.children) - Number(!b.children) || a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }))
 }
-
-export type Language = 'javascript' | 'typescript' | 'jsx' | 'tsx' | 'json' | 'css' | 'html' | 'markdown' | 'python'
-
-const BY_EXTENSION: Record<string, Language> = {
-  js: 'javascript',
-  mjs: 'javascript',
-  cjs: 'javascript',
-  jsx: 'jsx',
-  ts: 'typescript',
-  mts: 'typescript',
-  cts: 'typescript',
-  tsx: 'tsx',
-  json: 'json',
-  css: 'css',
-  html: 'html',
-  htm: 'html',
-  md: 'markdown',
-  py: 'python',
-}
-
-/** The syntax to color a file with, or null to show it plain. */
-export function languageFor(path: string): Language | null {
-  const name = path.split('/').pop() ?? ''
-  const dot = name.lastIndexOf('.')
-  return dot > 0 ? (BY_EXTENSION[name.slice(dot + 1).toLowerCase()] ?? null) : null
-}

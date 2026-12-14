@@ -1,7 +1,6 @@
 import { useRef } from 'react'
 import type { CompareScope } from '@shared/models'
 import { isDirty } from '../state/compare'
-import { languageFor } from '../state/fileTree'
 import { useLoom } from '../state/store'
 import { Breadcrumbs } from './Breadcrumbs'
 import { DiffEditor, type DiffNavigation } from './DiffEditor'
@@ -70,7 +69,7 @@ export function DiffPane({ tabId, scope, path }: { tabId: string; scope: Compare
             key={`${file.version}:${layout}`}
             before={file.before}
             after={file.text}
-            language={languageFor(path)}
+            path={path}
             editable={!deleted}
             layout={layout}
             navigationRef={navigationRef}

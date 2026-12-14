@@ -5,7 +5,7 @@ import { compareKey, STATUS_LETTER } from '../state/compare'
 import { fileName, tabKey } from '../state/editors'
 import { useLoom, workScope } from '../state/store'
 import { BranchIcon, ChevronIcon } from './Icons'
-import { FileGlyph } from './FileGlyph'
+import { FileIcon } from './FileIcon'
 
 /** Changed files of the chosen job or project, like VS Code's Source Control view. A click opens the file's diff. */
 export function SourceControlView() {
@@ -79,7 +79,7 @@ function ChangeRow({ scope, file }: { scope: CompareScope; file: FileChange }) {
       onDoubleClick={() => void openCompare(scope, change, true)}
       title={`${title} · +${file.additions} −${file.deletions}`}
     >
-      <FileGlyph path={file.path} />
+      <FileIcon path={file.path} />
       <span className={file.status === 'deleted' ? 'change-name deleted' : 'change-name'}>{name}</span>
       <span className="change-folder">{folder}</span>
       <span className="change-stat">

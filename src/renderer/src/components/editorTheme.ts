@@ -1,4 +1,5 @@
-import { HighlightStyle, syntaxHighlighting } from '@codemirror/language'
+import { HighlightStyle, syntaxHighlighting, type Language } from '@codemirror/language'
+import type { Extension } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
 import { tags as t } from '@lezer/highlight'
 
@@ -70,9 +71,23 @@ const syntax = HighlightStyle.define([
   { tag: [t.emphasis], fontStyle: 'italic' },
   { tag: [t.strong], fontWeight: 'bold' },
   { tag: [t.link, t.url], color: '#3794ff', textDecoration: 'underline' },
+  { tag: [t.monospace], color: '#ce9178' },
   { tag: [t.punctuation, t.separator, t.bracket], color: '#cccccc' },
   { tag: [t.operator], color: '#d4d4d4' },
   { tag: [t.invalid], color: '#f44747' },
 ])
 
 export const vscodeDark = [chrome, syntaxHighlighting(syntax)]
+
+/** Colours that only make sense inside one language: YAML keys blue and plain values orange, as VS Code shows them. */
+export function languageColours(language: Language): Extension {
+  if (language.name !== 'yaml') return []
+  const yaml = HighlightStyle.define(
+    [
+      { tag: t.definition(t.propertyName), color: '#569cd6' },
+      { tag: t.content, color: '#ce9178' },
+    ],
+    { scope: language },
+  )
+  return syntaxHighlighting(yaml)
+}

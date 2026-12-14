@@ -4,7 +4,7 @@ import { fileName, tabKey, type EditorTab } from '../state/editors'
 import { useLoom } from '../state/store'
 import { DiffPane } from './DiffPane'
 import { FilePane } from './FilePane'
-import { FileGlyph } from './FileGlyph'
+import { FileIcon } from './FileIcon'
 import { CloseIcon } from './Icons'
 import { JobView } from './JobView'
 import { NewJob } from './NewJob'
@@ -88,7 +88,7 @@ function TabLabel({ tab }: { tab: EditorTab }) {
       const { name } = fileName(tab.path)
       return (
         <span className="tab-label">
-          <FileGlyph path={tab.path} />
+          <FileIcon path={tab.path} />
           <span className="tab-name">
             {name}
             {tab.kind === 'diff' && <span className="tab-suffix"> (Working Tree)</span>}

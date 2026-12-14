@@ -36,6 +36,12 @@
   background: var(--bg);
 }
 
+@font-face {
+  font-family: seti;
+  src: url('../assets/seti/seti.woff') format('woff');
+  font-display: block;
+}
+
 * {
   box-sizing: border-box;
 }
@@ -620,14 +626,17 @@ kbd {
 .status-renamed .file-status {
   color: var(--git-renamed);
 }
-.file-glyph {
+/* VS Code's Seti icons: glyphs drawn at 150% of the text size in a 16px box. */
+.file-icon {
   flex: none;
   width: 16px;
-  font-family: var(--mono);
-  font-size: 9.5px;
-  font-weight: 700;
-  text-align: center;
-  letter-spacing: -0.04em;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: seti;
+  font-size: 150%;
+  line-height: 1;
+  -webkit-font-smoothing: antialiased;
 }
 
 /* Source Control */

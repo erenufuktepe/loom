@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import type { CompareScope } from '@shared/models'
 import { useLoom } from '../state/store'
-import { FileGlyph } from './FileGlyph'
+import { FileIcon } from './FileIcon'
 
 /** VS Code's breadcrumbs under the tabs: the job or project, then each folder down to the file. */
 export function Breadcrumbs({ scope, path, children }: { scope: CompareScope; path: string; children?: ReactNode }) {
@@ -15,7 +15,7 @@ export function Breadcrumbs({ scope, path, children }: { scope: CompareScope; pa
         {root && <li>{root}</li>}
         {parts.map((part, index) => (
           <li key={index} className={index === parts.length - 1 ? 'leaf' : undefined}>
-            {index === parts.length - 1 && <FileGlyph path={path} />}
+            {index === parts.length - 1 && <FileIcon path={path} />}
             {part}
           </li>
         ))}

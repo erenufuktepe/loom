@@ -6,7 +6,7 @@ import { tabKey } from '../state/editors'
 import { buildTree, type TreeNode } from '../state/fileTree'
 import { useLoom, workScope } from '../state/store'
 import { ChevronIcon } from './Icons'
-import { FileGlyph } from './FileGlyph'
+import { FileIcon } from './FileIcon'
 
 /** The folder of the chosen job or project as a tree; files with changes carry their colour and letter, like VS Code. */
 export function ExplorerView() {
@@ -95,7 +95,7 @@ function TreeRow({ scope, node, depth, marks, changedFolders }: RowProps) {
         onDoubleClick={() => void openFile(scope, node.path, true)}
         title={node.path}
       >
-        <FileGlyph path={node.path} />
+        <FileIcon path={node.path} />
         <span className="tree-name">{node.name}</span>
         {mark && <span className="file-status">{STATUS_LETTER[mark]}</span>}
       </button>

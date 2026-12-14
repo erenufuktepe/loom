@@ -1,20 +1,20 @@
 import { useEffect, useRef } from 'react'
 import { basicSetup } from 'codemirror'
 import { EditorView, keymap } from '@codemirror/view'
-import type { Language } from '../state/fileTree'
+import { useLanguage } from './useLanguage'
 import { vscodeDark } from './editorTheme'
-import { LANGUAGES } from './languages'
 
 interface Props {
   /** Read once: remount (change the key) to show different text. */
   initialText: string
-  language: Language | null
+  /** Picks the colours. */
+  path: string
   onChange(text: string): void
   onSave(): void
 }
 
 /** A CodeMirror editor that owns its text; the parent hears about edits and Ctrl/Cmd+S. */
-export function CodeEditor({ initialText, language, onChange, onSave }: Props) {
+export function CodeEditor({ initialText, path, onChange, onSave }: Props) {
   const host = useRef<HTMLDivElement>(null)
   const initial = useRef(initialText)
   // The editor is built once; these refs let it call the latest handlers.
@@ -23,6 +23,8 @@ export function CodeEditor({ initialText, language, onChange, onSave }: Props) {
     handlers.current = { onChange, onSave }
   })
 
+  const language = useLanguage(path)
+
   useEffect(() => {
     const view = new EditorView({
       parent: host.current!,
@@ -30,14 +32,18 @@ export function CodeEditor({ initialText, language, onChange, onSave }: Props) {
       extensions: [
         basicSetup,
         vscodeDark,
-        language ? LANGUAGES[language]() : [],
+        language.extension,
         keymap.of([{ key: 'Mod-s', preventDefault: true, run: () => (handlers.current.onSave(), true) }]),
         EditorView.updateListener.of((update) => {
           if (update.docChanged) handlers.current.onChange(update.state.doc.toString())
         }),
       ],
     })
-    return () => view.destroy()
+    language.attach([view])
+    return () => {
+      language.detach()
+      view.destroy()
+    }
   }, [language])
 
   return <div className="code-editor" ref={host} />

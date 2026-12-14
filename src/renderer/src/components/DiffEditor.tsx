@@ -3,10 +3,9 @@ import { basicSetup } from 'codemirror'
 import { goToNextChunk, goToPreviousChunk, MergeView, unifiedMergeView } from '@codemirror/merge'
 import { EditorState, type Extension } from '@codemirror/state'
 import { EditorView, keymap } from '@codemirror/view'
-import type { Language } from '../state/fileTree'
 import type { DiffLayout } from '../state/store'
 import { vscodeDark } from './editorTheme'
-import { LANGUAGES } from './languages'
+import { useLanguage } from './useLanguage'
 
 /** Moves the cursor of the editable side to the next or previous change. */
 export interface DiffNavigation {
@@ -18,7 +17,8 @@ interface Props {
   /** Both read once: remount (change the key) to show different text. */
   before: string
   after: string
-  language: Language | null
+  /** Picks the colours. */
+  path: string
   /** False for a deleted file: there is nothing on disk to edit. */
   editable: boolean
   /** Side by side, or one column with deleted lines above the added ones. */
@@ -31,7 +31,7 @@ interface Props {
 const COLLAPSE = { margin: 3, minSize: 6 }
 
 /** VS Code's diff editor: before and after, with the after side being the file on disk, editable. */
-export function DiffEditor({ before, after, language, editable, layout, navigationRef, onChange, onSave }: Props) {
+export function DiffEditor({ before, after, path, editable, layout, navigationRef, onChange, onSave }: Props) {
   const host = useRef<HTMLDivElement>(null)
   const initial = useRef({ before, after, editable })
   const handlers = useRef({ onChange, onSave })
@@ -39,9 +39,11 @@ export function DiffEditor({ before, after, language, editable, layout, navigati
     handlers.current = { onChange, onSave }
   })
 
+  const language = useLanguage(path)
+
   useEffect(() => {
     const { before, after, editable } = initial.current
-    const shared = [basicSetup, vscodeDark, language ? LANGUAGES[language]() : []]
+    const shared = [basicSetup, vscodeDark, language.extension]
     const readOnly = [EditorState.readOnly.of(true), EditorView.editable.of(false)]
     const afterSide: Extension[] = [
       ...shared,
@@ -57,6 +59,7 @@ export function DiffEditor({ before, after, language, editable, layout, navigati
     ]
 
     let editor: EditorView
+    let views: EditorView[]
     let destroy: () => void
     if (layout === 'inline') {
       editor = new EditorView({
@@ -67,6 +70,7 @@ export function DiffEditor({ before, after, language, editable, layout, navigati
           unifiedMergeView({ original: before, mergeControls: false, gutter: true, collapseUnchanged: COLLAPSE }),
         ],
       })
+      views = [editor]
       destroy = () => editor.destroy()
     } else {
       const merge = new MergeView({
@@ -80,6 +84,7 @@ export function DiffEditor({ before, after, language, editable, layout, navigati
         collapseUnchanged: COLLAPSE,
       })
       editor = merge.b
+      views = [merge.a, merge.b]
       destroy = () => merge.destroy()
     }
     if (navigationRef) {
@@ -89,7 +94,9 @@ export function DiffEditor({ before, after, language, editable, layout, navigati
       }
       navigationRef.current = { next: go(goToNextChunk), previous: go(goToPreviousChunk) }
     }
+    language.attach(views)
     return () => {
+      language.detach()
       if (navigationRef) navigationRef.current = null
       destroy()
     }
