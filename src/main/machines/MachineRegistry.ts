@@ -1,5 +1,5 @@
 import { Duplex } from 'node:stream'
-import type { Host, HostConnection, HostState } from '../../shared/models'
+import type { CoderWorkspace, Host, HostConnection, HostState } from '../../shared/models'
 import { FileService } from '../files/FileService'
 import { Git } from '../git/Git'
 import { WorktreeManager } from '../git/WorktreeManager'
@@ -163,7 +163,7 @@ export class MachineRegistry {
       await this.deps.cli.start(host.workspace)
       const deadline = this.now() + START_TIMEOUT_MS
       for (;;) {
-        const status = (await this.deps.cli.workspaces()).find((item) => item.workspace === host.workspace)?.status
+        const status = await this.statusOf(host)
         if (status === 'running') break
         if (status === 'failed') throw new Error(`${host.workspace} failed to start.`)
         if (this.now() >= deadline) throw new Error(`${host.workspace} didn't start within 5 minutes.`)
@@ -171,9 +171,16 @@ export class MachineRegistry {
       }
       this.setState(hostId, 'idle', null)
     } catch (error) {
-      this.setState(hostId, 'unreachable', messageOf(error))
+      // A refused start leaves the workspace stopped: keep offering Start rather than showing it unreachable.
+      const status = await this.statusOf(host).catch(() => undefined)
+      const stillStopped = status === 'stopped' || status === 'stopping'
+      this.setState(hostId, stillStopped ? 'stopped' : 'unreachable', messageOf(error))
       throw error
     }
+  }
+
+  private async statusOf(host: Host): Promise<CoderWorkspace['status'] | undefined> {
+    return (await this.deps.cli.workspaces()).find((item) => item.workspace === host.workspace)?.status
   }
 
   /** A job session keeps the host's connection open until the returned release is called. */
@@ -217,8 +224,7 @@ export class MachineRegistry {
     const { host } = connection
     this.setState(host.id, 'connecting', null)
     try {
-      const listed = await this.deps.cli.workspaces()
-      const status = listed.find((item) => item.workspace === host.workspace)?.status
+      const status = await this.statusOf(host)
       if (status === undefined) throw new Error(`${host.workspace} isn't one of your Coder workspaces.`)
       if (status === 'stopped' || status === 'stopping') throw new WorkspaceStoppedError(host.id, host.workspace)
       const tools = this.deps.connectTools ? await this.deps.connectTools(host) : await this.openSession(connection)

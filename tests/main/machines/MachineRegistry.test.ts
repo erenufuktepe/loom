@@ -35,8 +35,11 @@ class FakeCli extends CoderCli {
     return [{ workspace: host.workspace, status, agents: ['main'] }]
   }
 
+  startFailure: Error | null = null
+
   override async start(workspace: string): Promise<void> {
     this.started.push(workspace)
+    if (this.startFailure) throw this.startFailure
   }
 }
 
@@ -230,6 +233,23 @@ describe('MachineRegistry', () => {
     await started
     expect(cli.listCalls).toBe(3)
     expect(states.map((state) => state.connection)).toEqual(['starting', 'idle'])
+  })
+
+  it('reports stopped, not unreachable, when start fails and the workspace is still stopped', async () => {
+    const { registry, cli, states } = setup()
+    cli.statuses = ['stopped']
+    cli.startFailure = new Error('quota exceeded')
+    await expect(registry.start(host.id)).rejects.toThrow('quota exceeded')
+    expect(states.at(-1)).toEqual({ hostId: host.id, connection: 'stopped', message: 'quota exceeded' })
+  })
+
+  it('reports unreachable with the start error when start fails and the workspace list fails too', async () => {
+    const { registry, cli, states } = setup()
+    cli.startFailure = new Error('quota exceeded')
+    cli.failure = new Error("Can't reach Coder. Are you connected to the VPN? dial tcp: timeout")
+    await expect(registry.start(host.id)).rejects.toThrow('quota exceeded')
+    expect(states.at(-1)).toEqual({ hostId: host.id, connection: 'unreachable', message: 'quota exceeded' })
+    expect(cli.listCalls).toBe(1)
   })
 
   it('gives up starting after 5 minutes', async () => {
