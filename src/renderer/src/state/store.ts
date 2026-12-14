@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { branchName } from '@shared/branchName'
 import type {
   ChatChoices,
   CoderStatus,
@@ -130,6 +131,10 @@ export interface LoomState {
   jira: JiraStatus | null
   jiraCards: JiraCardsView
   jiraBusy: boolean
+  /** Why a card's last Start working failed, by card key; cleared when it is started again or the cards refresh. */
+  cardErrors: Record<string, string>
+  /** Cards whose Start working is under way, by card key: a second click does nothing. */
+  startingCards: Record<string, true>
   /** The last choices used: a new job's and the mode of jobs that never chose one. Defaults until loaded. */
   chatChoices: ChatChoices
   /** The empty chat's and New job form's choices, used when the job is created. */
@@ -227,6 +232,11 @@ export interface LoomState {
   loadJiraCards(refresh: boolean): Promise<void>
   loadPullRequests(): Promise<void>
   startFromCard(card: JiraCard): void
+  /**
+   * One click on a To Do card: a job on the card's own branch in the project remembered for its Jira project, then the
+   * card moved to In Progress. Without a remembered project, the pre-filled New job form instead.
+   */
+  startWorking(card: JiraCard): Promise<void>
 }
 
 const api = () => window.loom
@@ -288,6 +298,8 @@ export const useLoom = create<LoomState>()((set, get) => ({
   jira: null,
   jiraCards: { status: 'idle' },
   jiraBusy: false,
+  cardErrors: {},
+  startingCards: {},
   chatChoices: DEFAULT_CHOICES,
   draftChoices: DEFAULT_CHOICES,
   draftTouched: false,
@@ -907,7 +919,7 @@ export const useLoom = create<LoomState>()((set, get) => ({
     // Old cards stay on screen during a refresh.
     set((state) => ({ jiraBusy: true, jiraCards: state.jiraCards.status === 'ready' ? state.jiraCards : { status: 'loading' } }))
     try {
-      set({ jiraCards: { status: 'ready', cards: await api().jira.cards(refresh) } })
+      set({ jiraCards: { status: 'ready', cards: await api().jira.cards(refresh) }, cardErrors: {} })
     } catch (error) {
       set({ jiraCards: { status: 'error', message: error instanceof Error ? error.message : String(error) } })
     } finally {
@@ -938,7 +950,54 @@ export const useLoom = create<LoomState>()((set, get) => ({
       prompt: cardPrompt(card),
     })
   },
+
+  async startWorking(card) {
+    if (get().startingCards[card.key]) return
+    const projectId = rememberedProject(card, get().projects)
+    if (!projectId) return get().startFromCard(card)
+    const showError = (message: string) => set((state) => ({ cardErrors: { ...state.cardErrors, [card.key]: message } }))
+    set((state) => ({
+      startingCards: { ...state.startingCards, [card.key]: true },
+      cardErrors: withoutKey(state.cardErrors, card.key),
+    }))
+    try {
+      const title = `${card.key} ${card.summary}`
+      try {
+        await get().createJob({
+          projectId,
+          kind: 'chat',
+          prompt: cardPrompt(card),
+          title,
+          jiraKey: card.key,
+          branch: branchName(title),
+          ...get().draftChoices,
+        })
+      } catch (error) {
+        return showError(errorText(error))
+      }
+      try {
+        await api().jira.moveToInProgress(card.key)
+      } catch (error) {
+        return showError(`Started, but couldn't move it to In Progress: ${errorText(error)}`)
+      }
+      await get().loadJiraCards(true)
+    } finally {
+      set((state) => ({ startingCards: withoutKey(state.startingCards, card.key) }))
+    }
+  },
 }))
+
+/** The project Loom remembers for the card's Jira project, if Loom still has it; null means use the New job form. */
+export function rememberedProject(card: JiraCard, projects: Pick<Project, 'id'>[]): string | null {
+  const id = card.suggestedProjectId
+  return id && projects.some((project) => project.id === id) ? id : null
+}
+
+function withoutKey<T>(record: Record<string, T>, key: string): Record<string, T> {
+  if (!(key in record)) return record
+  const { [key]: _removed, ...rest } = record
+  return rest
+}
 
 type Setter = (update: (state: LoomState) => Partial<LoomState>) => void
 

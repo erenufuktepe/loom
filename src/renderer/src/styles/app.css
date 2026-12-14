@@ -576,7 +576,8 @@ kbd {
 }
 .job:hover .reveal,
 .reveal:focus-visible,
-.card:hover .reveal {
+.card:hover .reveal,
+.card:focus-within .reveal {
   opacity: 1;
 }
 
@@ -1560,6 +1561,7 @@ button.status-item:hover:not(:disabled) {
   scrollbar-width: thin;
 }
 .card {
+  position: relative;
   display: flex;
   align-items: flex-start;
 }
@@ -1597,6 +1599,25 @@ button.status-item:hover:not(:disabled) {
 .card-status {
   grid-column: 2;
   color: var(--muted);
+  font-size: 11.5px;
+}
+/* Over the end of the summary, so it takes no room until shown. Hidden, not see-through, so it can't catch clicks. */
+.card-start {
+  position: absolute;
+  right: 30px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 11.5px;
+  white-space: nowrap;
+  visibility: hidden;
+}
+.card:hover .card-start,
+.card:focus-within .card-start,
+.card-start.starting {
+  visibility: visible;
+}
+.card-error {
+  padding: 0 8px 4px 20px;
   font-size: 11.5px;
 }
 .card-link {

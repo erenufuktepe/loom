@@ -135,22 +135,38 @@ function CardGroup({ title, cards }: { title: string; cards: JiraCard[] }) {
 
 function CardRow({ card }: { card: JiraCard }) {
   const startFromCard = useLoom((s) => s.startFromCard)
+  const startWorking = useLoom((s) => s.startWorking)
+  const starting = useLoom((s) => Boolean(s.startingCards[card.key]))
+  const error = useLoom((s) => s.cardErrors[card.key])
   const hasProjects = useLoom((s) => s.projects.length > 0)
   return (
-    <li className="card">
-      <button
-        className="card-open"
-        onClick={() => startFromCard(card)}
-        disabled={!hasProjects}
-        title={hasProjects ? `Start a job for ${card.key}` : 'Add a project first'}
-      >
-        <span className="card-key">{card.key}</span>
-        <span className="card-summary">{card.summary}</span>
-        <span className="card-status">{card.status}</span>
-      </button>
-      <a className="card-link reveal" href={card.url} target="_blank" rel="noreferrer" title="Open in Jira">
-        ↗
-      </a>
-    </li>
+    <>
+      <li className="card">
+        <button
+          className="card-open"
+          onClick={() => startFromCard(card)}
+          disabled={!hasProjects}
+          title={hasProjects ? `Start a job for ${card.key}` : 'Add a project first'}
+        >
+          <span className="card-key">{card.key}</span>
+          <span className="card-summary">{card.summary}</span>
+          <span className="card-status">{card.status}</span>
+        </button>
+        {card.stage === 'todo' && (
+          <button
+            className={`primary small card-start${starting ? ' starting' : ''}`}
+            onClick={() => void startWorking(card)}
+            disabled={!hasProjects || starting}
+            title={hasProjects ? `Start a job on its own branch and move ${card.key} to In Progress` : 'Add a project first'}
+          >
+            {starting ? 'Starting…' : 'Start working'}
+          </button>
+        )}
+        <a className="card-link reveal" href={card.url} target="_blank" rel="noreferrer" title="Open in Jira">
+          ↗
+        </a>
+      </li>
+      {error && <li className="card-error error-text">{error}</li>}
+    </>
   )
 }

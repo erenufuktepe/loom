@@ -9,6 +9,10 @@ const SITE_KEY = 'jira.site'
 const FOLDERS_KEY = 'jira.folders'
 const MY_CARDS_JQL = 'assignee = currentUser() AND statusCategory in ("To Do", "In Progress") ORDER BY updated DESC'
 const FIELDS = ['summary', 'status', 'priority', 'issuetype', 'updated', 'project']
+// Atlassian's MCP tools for an issue's workflow steps and for taking one.
+const TRANSITIONS_TOOL = 'getTransitionsForJiraIssue'
+const TRANSITION_TOOL = 'transitionJiraIssue'
+const SIGN_IN_EXPIRED = 'Your Jira sign-in expired. Connect again.'
 
 export interface JiraAuth {
   hasTokens(): boolean
@@ -108,10 +112,8 @@ export class JiraService {
         })
         this.cache = { at: this.now(), siteId: site.id, cards: this.parser.cards(result, site) }
       } catch (error) {
-        if (error instanceof UnauthorizedError || error instanceof NotSignedInError) {
-          await this.mcp.close()
-          this.auth.signOut()
-          this.setPhase({ state: 'idle', message: 'Your Jira sign-in expired. Connect again.' })
+        if (isSignInError(error)) {
+          await this.signInExpired()
           return []
         }
         throw error
@@ -119,6 +121,30 @@ export class JiraService {
     }
     const folders = this.folders()
     return this.cache!.cards.map((card) => ({ ...card, suggestedProjectId: folders[card.projectKey] ?? null }))
+  }
+
+  /**
+   * Moves a card to In Progress with the first workflow step whose target status is in the In Progress category,
+   * since status and step names vary by project.
+   */
+  async moveToInProgress(key: string): Promise<void> {
+    const status = this.status()
+    if (status.state !== 'connected') throw new Error('Jira is not connected.')
+    const cloudId = status.site.id
+    try {
+      const steps = this.parser.transitions(await this.mcp.callTool(TRANSITIONS_TOOL, { cloudId, issueIdOrKey: key }))
+      const step = steps.find((candidate) => candidate.category === 'indeterminate')
+      if (!step) {
+        const from = this.cache?.cards.find((card) => card.key === key)?.status || 'its status'
+        throw new Error(`There's no step from ${from} to In Progress for ${key}.`)
+      }
+      await this.mcp.callTool(TRANSITION_TOOL, { cloudId, issueIdOrKey: key, transition: { id: step.id } })
+      this.cache = null
+    } catch (error) {
+      if (!isSignInError(error)) throw error
+      await this.signInExpired()
+      throw new Error(SIGN_IN_EXPIRED, { cause: error })
+    }
   }
 
   /** Called when a job starts from a card, so that Jira project defaults to this folder next time. */
@@ -132,6 +158,12 @@ export class JiraService {
     return this.settings.get<Record<string, string>>(FOLDERS_KEY) ?? {}
   }
 
+  private async signInExpired(): Promise<void> {
+    await this.mcp.close()
+    this.auth.signOut()
+    this.setPhase({ state: 'idle', message: SIGN_IN_EXPIRED })
+  }
+
   private useSite(site: JiraSite): void {
     this.settings.set(SITE_KEY, site)
     this.cache = null
@@ -141,4 +173,8 @@ export class JiraService {
     this.phase = phase
     this.onStatus(this.status())
   }
+}
+
+function isSignInError(error: unknown): boolean {
+  return error instanceof UnauthorizedError || error instanceof NotSignedInError
 }

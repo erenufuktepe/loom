@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import type { ChatChoices, Job } from '@shared/models'
+import type { ChatChoices, JiraCard, Job, NewJobInput, Project } from '@shared/models'
 import type { LoomApi } from '../../src/shared/ipc'
-import { useLoom } from '../../src/renderer/src/state/store'
+import { rememberedProject, useLoom } from '../../src/renderer/src/state/store'
 
 /** A promise the test settles by hand. */
 function deferred<T>() {
@@ -113,5 +113,130 @@ describe('store job rename', () => {
     await useLoom.getState().renameJob('a', ' Fix the login bug ')
     expect(renames).toEqual([])
     expect(useLoom.getState().jobs.a?.title).toBe('Fix the login bug')
+  })
+})
+
+const card = (key: string, suggestedProjectId: string | null): JiraCard => ({
+  key,
+  projectKey: key.split('-')[0]!,
+  summary: 'Fix login',
+  status: 'To Do',
+  stage: 'todo',
+  type: null,
+  priority: null,
+  updated: null,
+  url: `https://acme.atlassian.net/browse/${key}`,
+  suggestedProjectId,
+})
+
+const project = (id: string) => ({ id }) as Project
+
+describe('rememberedProject', () => {
+  it("is the card's remembered project when Loom still has it, else none", () => {
+    expect(rememberedProject(card('APP-1', 'p1'), [project('p0'), project('p1')])).toBe('p1')
+    expect(rememberedProject(card('APP-1', 'gone'), [project('p1')])).toBeNull()
+    expect(rememberedProject(card('APP-1', null), [project('p1')])).toBeNull()
+  })
+})
+
+describe('store start working', () => {
+  let creates: NewJobInput[]
+  let moves: string[]
+  let createReply: () => Promise<Job>
+  let moveReply: () => Promise<void>
+
+  beforeEach(() => {
+    creates = []
+    moves = []
+    createReply = () => Promise.resolve(job('new'))
+    moveReply = () => Promise.resolve()
+    const loom = {
+      projects: { repo: () => Promise.resolve(null) },
+      jobs: {
+        create: (input: NewJobInput) => {
+          creates.push(input)
+          return createReply()
+        },
+        transcript: () => Promise.resolve([]),
+      },
+      jira: {
+        moveToInProgress: (key: string) => {
+          moves.push(key)
+          return moveReply()
+        },
+        cards: () => Promise.resolve([]),
+      },
+    }
+    ;(globalThis as { window?: unknown }).window = { loom: loom as unknown as LoomApi }
+    useLoom.setState({
+      jobs: {},
+      tabs: [],
+      activeTab: null,
+      projects: [project('p1')],
+      draftChoices: { model: 'opus', effort: 'high', mode: 'plan' },
+      draftTouched: false,
+      cardErrors: {},
+      startingCards: {},
+      jiraBusy: false,
+      newJobDraft: null,
+    })
+  })
+
+  it('creates the job on its own branch with the draft choices, then moves the card', async () => {
+    await useLoom.getState().startWorking(card('APP-1', 'p1'))
+    expect(creates).toEqual([
+      expect.objectContaining({
+        projectId: 'p1',
+        kind: 'chat',
+        title: 'APP-1 Fix login',
+        jiraKey: 'APP-1',
+        branch: 'app-1-fix-login',
+        model: 'opus',
+        effort: 'high',
+        mode: 'plan',
+      }),
+    ])
+    expect(creates[0]!.prompt).toContain('Work on Jira card APP-1')
+    expect(moves).toEqual(['APP-1'])
+    expect(useLoom.getState().cardErrors).toEqual({})
+  })
+
+  it('starts one job when clicked twice quickly', async () => {
+    const first = useLoom.getState().startWorking(card('APP-1', 'p1'))
+    const second = useLoom.getState().startWorking(card('APP-1', 'p1'))
+    await Promise.all([first, second])
+    expect(creates).toHaveLength(1)
+    expect(moves).toHaveLength(1)
+  })
+
+  it('opens the pre-filled form when no project is remembered for the card', async () => {
+    await useLoom.getState().startWorking(card('APP-1', null))
+    expect(creates).toEqual([])
+    expect(moves).toEqual([])
+    expect(useLoom.getState().newJobDraft).toMatchObject({ jiraKey: 'APP-1' })
+  })
+
+  it('leaves the card alone and shows the error when the job fails', async () => {
+    createReply = () => Promise.reject(new Error('Branch is checked out elsewhere'))
+    await useLoom.getState().startWorking(card('APP-1', 'p1'))
+    expect(moves).toEqual([])
+    expect(useLoom.getState().cardErrors).toEqual({ 'APP-1': 'Branch is checked out elsewhere' })
+    expect(useLoom.getState().startingCards).toEqual({})
+  })
+
+  it('keeps the job and says so when the move fails', async () => {
+    moveReply = () => Promise.reject(new Error('no step'))
+    await useLoom.getState().startWorking(card('APP-1', 'p1'))
+    expect(creates).toHaveLength(1)
+    expect(useLoom.getState().jobs.new).toBeDefined()
+    expect(useLoom.getState().cardErrors).toEqual({
+      'APP-1': "Started, but couldn't move it to In Progress: no step",
+    })
+  })
+
+  it('clears the card error when it is started again', async () => {
+    useLoom.setState({ cardErrors: { 'APP-1': 'old' } })
+    await useLoom.getState().startWorking(card('APP-1', 'p1'))
+    expect(useLoom.getState().cardErrors).toEqual({})
   })
 })

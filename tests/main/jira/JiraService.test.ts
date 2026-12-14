@@ -107,6 +107,63 @@ describe('JiraService', () => {
     expect(service.status().state).toBe('connected')
   })
 
+  describe('moveToInProgress', () => {
+    const transition = (id: string, category: string) => ({ id, name: `Go ${id}`, to: { statusCategory: { key: category } } })
+    const todo = (key: string) => ({ key, fields: { summary: key, status: { name: 'Ready', statusCategory: { key: 'new' } } } })
+
+    it('applies the first transition into the In Progress category, not the first one listed', async () => {
+      await connectTo(acme)
+      mcp.responses.set('getTransitionsForJiraIssue', {
+        transitions: [transition('11', 'done'), transition('21', 'indeterminate'), transition('31', 'indeterminate')],
+      })
+      await service.moveToInProgress('APP-1')
+      expect(mcp.calls.find((c) => c.name === 'getTransitionsForJiraIssue')!.args).toEqual({
+        cloudId: 'c1',
+        issueIdOrKey: 'APP-1',
+      })
+      expect(mcp.calls.find((c) => c.name === 'transitionJiraIssue')!.args).toEqual({
+        cloudId: 'c1',
+        issueIdOrKey: 'APP-1',
+        transition: { id: '21' },
+      })
+    })
+
+    it('says so when the workflow has no step into In Progress', async () => {
+      await connectTo(acme)
+      mcp.responses.set('searchJiraIssuesUsingJql', { issues: [todo('APP-1')] })
+      await service.cards()
+      mcp.responses.set('getTransitionsForJiraIssue', { transitions: [transition('11', 'done')] })
+      await expect(service.moveToInProgress('APP-1')).rejects.toThrow(
+        "There's no step from Ready to In Progress for APP-1.",
+      )
+      expect(mcp.calls.some((c) => c.name === 'transitionJiraIssue')).toBe(false)
+    })
+
+    it('signs out when the stored sign-in is rejected, and reports it', async () => {
+      await connectTo(acme)
+      mcp.responses.set('getTransitionsForJiraIssue', new UnauthorizedError('expired'))
+      await expect(service.moveToInProgress('APP-1')).rejects.toThrow('Your Jira sign-in expired. Connect again.')
+      expect(service.status()).toEqual({ state: 'disconnected', message: expect.stringContaining('expired') })
+      expect(auth.signedIn).toBe(false)
+    })
+
+    it('refetches the cards after a move', async () => {
+      await connectTo(acme)
+      mcp.responses.set('searchJiraIssuesUsingJql', { issues: [todo('APP-1')] })
+      mcp.responses.set('getTransitionsForJiraIssue', { transitions: [transition('21', 'indeterminate')] })
+      const searches = () => mcp.calls.filter((c) => c.name === 'searchJiraIssuesUsingJql').length
+      await service.cards()
+      await service.moveToInProgress('APP-1')
+      await service.cards()
+      expect(searches()).toBe(2)
+    })
+
+    it('refuses while disconnected', async () => {
+      await expect(service.moveToInProgress('APP-1')).rejects.toThrow('not connected')
+      expect(mcp.calls).toEqual([])
+    })
+  })
+
   it('returns no cards while disconnected', async () => {
     await expect(service.cards()).resolves.toEqual([])
     expect(mcp.calls).toEqual([])

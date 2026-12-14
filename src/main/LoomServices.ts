@@ -209,6 +209,7 @@ export class LoomServices {
       'jira.selectSite': (siteId) => Promise.resolve(this.jira.selectSite(siteId)),
       'jira.disconnect': () => this.jira.disconnect(),
       'jira.cards': (refresh) => this.jira.cards(refresh),
+      'jira.moveToInProgress': (key) => this.jira.moveToInProgress(key),
     }
   }
 

@@ -37,6 +37,17 @@ export class JiraResultParser {
       }
     })
   }
+
+  /** An issue's workflow steps; `category` is the target status's category key ('indeterminate' = In Progress). */
+  transitions(result: unknown): { id: string; name: string; category: string | null }[] {
+    const transitionId = (item: Json) => str(item.id) ?? (typeof item.id === 'number' ? String(item.id) : null)
+    return findArray(result, (item) => transitionId(item) !== null && typeof item.name === 'string' && isObject(item.to))
+      .map((item) => ({
+        id: transitionId(item)!,
+        name: item.name as string,
+        category: str(field(field(item.to, 'statusCategory'), 'key')),
+      }))
+  }
 }
 
 function findArray(value: unknown, matches: (item: Json) => boolean, depth = 0): Json[] {

@@ -78,4 +78,26 @@ describe('JiraResultParser', () => {
       ['A-3', 'in-progress'],
     ])
   })
+
+  it("reads an issue's transitions with their target status category", () => {
+    const result = {
+      content: {
+        transitions: [
+          { id: '11', name: 'Back to backlog', to: { name: 'Backlog', statusCategory: { key: 'new' } } },
+          { id: 21, name: 'Start', to: { name: 'Doing', statusCategory: { key: 'indeterminate' } } },
+          { id: '31', name: 'Odd', to: { name: 'Odd' } },
+        ],
+      },
+    }
+    expect(parser.transitions(result)).toEqual([
+      { id: '11', name: 'Back to backlog', category: 'new' },
+      { id: '21', name: 'Start', category: 'indeterminate' },
+      { id: '31', name: 'Odd', category: null },
+    ])
+  })
+
+  it('finds no transitions in results it does not recognise', () => {
+    expect(parser.transitions('No transitions')).toEqual([])
+    expect(parser.transitions({ transitions: [] })).toEqual([])
+  })
 })

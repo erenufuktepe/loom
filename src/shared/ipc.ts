@@ -121,6 +121,8 @@ export interface LoomApi {
     selectSite(siteId: string): Promise<JiraStatus>
     disconnect(): Promise<JiraStatus>
     cards(refresh: boolean): Promise<JiraCard[]>
+    /** Takes the card's first workflow step into the In Progress category. */
+    moveToInProgress(key: string): Promise<void>
   }
   onEvent(listener: (event: LoomEvent) => void): () => void
 }
@@ -177,4 +179,5 @@ export const INVOKE_CHANNELS: readonly InvokeChannel[] = [
   'jira.selectSite',
   'jira.disconnect',
   'jira.cards',
+  'jira.moveToInProgress',
 ]
