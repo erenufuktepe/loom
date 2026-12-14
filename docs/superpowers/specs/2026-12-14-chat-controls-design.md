@@ -22,3 +22,9 @@ The owner wants the message box to work like the Claude app's: pick the model, h
 ## Left to the builder
 
 The exact look (reuse the VS Code palette, compact dropdowns); caching the model list per machine; what to show while the list loads (the stored value or "Default").
+
+## Addendum: suggested next message (owner request)
+
+- Sessions open with the SDK's `promptSuggestions: true`. After a turn, Claude Code may send one `prompt_suggestion` (a predicted next user message); it is skipped on the first turn, in Plan mode and near the usage limit.
+- Loom keeps the latest suggestion per job in memory only (like activity; never stored) and clears it when a message is sent or a new turn starts.
+- The empty message box shows the suggestion as grey placeholder text with a "Tab" hint; pressing Tab while the box is empty puts the suggestion in the box (cursor at the end) to edit or send with Enter. Typing anything hides it.

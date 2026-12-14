@@ -67,3 +67,20 @@
 - [ ] Step 2: wire store and components; `npm test && npm run typecheck && npm run lint && npm run build`.
 - [ ] Step 3: verify in the app with the scratch driver (box layout; mode change persists on a job; effort hidden for a model without efforts — use a stubbed model list if the probe can't run).
 - [ ] Step 4: AGENTS.md bullet; commit.
+
+### Task 3: Suggested next message (Tab to accept)
+
+**Files:**
+- Modify: `src/main/agent/AgentSession.ts` (option), `src/main/agent/MessageNormalizer.ts`, `src/main/jobs/JobManager.ts`, `src/shared/models.ts` (event), `src/renderer/src/state/store.ts`, `src/renderer/src/components/Composer.tsx`, `src/renderer/src/components/JobView.tsx`
+- Test: `tests/main/agent/MessageNormalizer.test.ts`, `tests/main/jobs/JobManager.test.ts`, `tests/main/agent/AgentSession.test.ts`, `tests/renderer/` for any pure helper
+
+**Interfaces:**
+- `AgentSession.options` sets `promptSuggestions: true`.
+- `MessageNormalizer` turns `{ type: 'prompt_suggestion', suggestion }` into a normalized `{ type: 'suggestion'; text: string }` event.
+- `LoomEvent` gains `{ type: 'suggestion'; jobId: string; text: string | null }`. `JobManager` emits the text when the session reports one and emits `null` when the job sends a message or a turn starts. Not stored.
+- Store: `suggestions: Record<jobId, string>`; `apply` handles the event. Composer gets an optional `suggestion` prop: shown as the placeholder when the box is empty, with a `Tab` hint; Tab on an empty box fills it (prevents focus moving), cursor at the end.
+
+- [ ] Step 1: failing tests (normalizer maps the message; options include `promptSuggestions: true`; JobManager emits the suggestion and clears it on send/turn start).
+- [ ] Step 2: implement; `npm test && npm run typecheck && npm run lint && npm run build`.
+- [ ] Step 3: verify the Tab behaviour in the app by emitting a suggestion event through the driver (no real Claude call).
+- [ ] Step 4: commit.
