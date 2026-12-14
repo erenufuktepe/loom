@@ -182,6 +182,7 @@ function ProjectGroup({ project, jobs, nested = false }: { project: Project; job
   const removeProject = useLoom((s) => s.removeProject)
   const removeJob = useLoom((s) => s.removeJob)
   const openProject = useLoom((s) => s.openProject)
+  const selectProject = useLoom((s) => s.selectProject)
   const projectOn = useLoom((s) => s.activeJobId === null && s.activeProjectId === project.id)
   const activities = useLoom((s) => s.activities)
   const working = jobs.some((job) => job.status === 'running' || job.status === 'needs-approval' || job.status === 'queued')
@@ -189,7 +190,14 @@ function ProjectGroup({ project, jobs, nested = false }: { project: Project; job
   return (
     <section className={nested ? 'project nested' : 'pane-section'}>
       <div className={`${nested ? 'project-row' : 'pane-head'}${projectOn ? ' on' : ''}`} title={project.path}>
-        <button className="pane-toggle" onClick={() => setOpen(!open)} aria-expanded={open}>
+        <button
+          className="pane-toggle"
+          onClick={() => {
+            setOpen(!open)
+            selectProject(project.id)
+          }}
+          aria-expanded={open}
+        >
           <ChevronIcon open={open} />
           <span className={nested ? 'project-name' : 'pane-title'}>{project.name}</span>
           {nested && jobs.length > 0 && <span className="project-count">{jobs.length}</span>}

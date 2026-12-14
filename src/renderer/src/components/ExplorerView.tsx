@@ -13,7 +13,7 @@ import { StoppedBanner } from './StoppedBanner'
 /** The folder of the chosen job or project as a tree; files with changes carry their colour and letter, like VS Code. */
 export function ExplorerView() {
   const scope = useLoom(useShallow(workScope))
-  if (!scope) return <p className="side-note">Open a job or a project to see its files.</p>
+  if (!scope) return <ProjectChooser />
   return <Explorer key={compareKey(scope)} scope={scope} />
 }
 
@@ -119,5 +119,26 @@ function TreeRow({ scope, node, depth, marks, changedFolders }: RowProps) {
         {mark && <span className="file-status">{STATUS_LETTER[mark]}</span>}
       </button>
     </li>
+  )
+}
+
+/** With nothing chosen yet, the Explorer offers the projects to open, like VS Code's "Open Folder". */
+function ProjectChooser() {
+  const projects = useLoom((s) => s.projects)
+  const selectProject = useLoom((s) => s.selectProject)
+  if (projects.length === 0) return <p className="side-note">Add a project to see its files.</p>
+  return (
+    <div className="side-scroll">
+      <p className="side-note">Choose a project to see its files.</p>
+      <ul className="project-chooser">
+        {projects.map((project) => (
+          <li key={project.id}>
+            <button className="tree-row" style={{ paddingLeft: 20 }} onClick={() => selectProject(project.id)} title={project.path}>
+              <span className="tree-name">{project.name}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
   )
 }

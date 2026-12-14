@@ -100,6 +100,8 @@ class LoomApp {
       title: 'Loom',
       backgroundColor: '#14161a',
       titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
+      // Centred in the renderer's 32px title bar strip (.titlebar), as in VS Code.
+      ...(process.platform === 'darwin' ? { trafficLightPosition: { x: 12, y: 10 } } : {}),
       webPreferences: {
         preload: join(import.meta.dirname, '../preload/index.cjs'),
         contextIsolation: true,

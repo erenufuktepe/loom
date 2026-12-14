@@ -9,6 +9,7 @@ import {
   tabKey,
   tabScope,
   type EditorTab,
+  windowTitle,
 } from '../../src/renderer/src/state/editors'
 
 const scope = { kind: 'job' as const, id: 'j1' }
@@ -114,5 +115,21 @@ describe('closesWithProject', () => {
   it("leaves kept projects' tabs and job tabs alone", () => {
     expect(closesWithProject(projectFile, new Set(['p1']), () => false)).toBe(false)
     expect(closesWithProject(job, kept, () => false)).toBe(false)
+  })
+})
+
+describe('windowTitle', () => {
+  const jobTitle = (id: string) => (id === 'j1' ? 'Fix the login' : undefined)
+
+  it("names the active tab, like VS Code's title bar", () => {
+    expect(windowTitle(job, jobTitle)).toBe('Fix the login — Loom')
+    expect(windowTitle(file('src/a.ts'), jobTitle)).toBe('a.ts — Loom')
+    expect(windowTitle(diff('src/a.ts'), jobTitle)).toBe('a.ts (Working Tree) — Loom')
+    expect(windowTitle({ kind: 'new-job' }, jobTitle)).toBe('New job — Loom')
+  })
+
+  it('is just Loom with no tab or an unknown job', () => {
+    expect(windowTitle(undefined, jobTitle)).toBe('Loom')
+    expect(windowTitle({ kind: 'job', jobId: 'gone' }, jobTitle)).toBe('Loom')
   })
 })

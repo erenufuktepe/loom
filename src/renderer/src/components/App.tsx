@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { tabKey, windowTitle } from '../state/editors'
 import { useLoom } from '../state/store'
 import { ActivityBar } from './ActivityBar'
 import { AuthScreen } from './AuthScreen'
@@ -8,6 +9,9 @@ import { PrimarySideBar } from './PrimarySideBar'
 import { RightPanel } from './RightPanel'
 import { Sash } from './Sash'
 import { StatusBar } from './StatusBar'
+
+// macOS puts the window buttons inside the window, so it gets VS Code's title bar strip to hold them.
+const IS_MAC = navigator.userAgent.includes('Macintosh')
 
 /** VS Code's layout: activity bar, side bar, editor tabs, a secondary side bar on the right, status bar. */
 export function App() {
@@ -19,6 +23,7 @@ export function App() {
   if (auth.status !== 'ok' && !bypassed) return <AuthScreen />
   return (
     <div className="workbench">
+      {IS_MAC && <TitleBar />}
       <div className="workbench-main">
         <ActivityBar />
         {sideBarOpen && (
@@ -65,4 +70,18 @@ function useShortcuts() {
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [])
+}
+
+function TitleBar() {
+  const title = useLoom((s) =>
+    windowTitle(
+      s.tabs.find((tab) => tabKey(tab) === s.activeTab),
+      (jobId) => s.jobs[jobId]?.title,
+    ),
+  )
+  return (
+    <header className="titlebar">
+      <span className="titlebar-title">{title}</span>
+    </header>
+  )
 }

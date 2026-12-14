@@ -162,6 +162,8 @@ export interface LoomState {
   saveCompare(key: string): Promise<void>
   /** Reads both sides again, dropping unsaved edits. */
   reloadCompare(key: string): Promise<void>
+  /** Makes a project the current one for Explorer and Source Control, keeping the side bar view. */
+  selectProject(projectId: string): void
   /** Shows a project in the side bar's Source Control, with no job chosen. */
   openProject(projectId: string): void
   loadFiles(scope: CompareScope): Promise<void>
@@ -480,6 +482,12 @@ export const useLoom = create<LoomState>()((set, get) => ({
     if (!file || !scope) return
     const change = { path: file.path, oldPath: file.oldPath }
     await readCompare(set, key, scope, change, file.status === 'ready' ? file.version + 1 : 0)
+  },
+
+  selectProject(projectId) {
+    set({ activeProjectId: projectId, activeJobId: null })
+    loadSideBar(get, true)
+    checkHostAuthOnce(get, { kind: 'project', id: projectId })
   },
 
   openProject(projectId) {

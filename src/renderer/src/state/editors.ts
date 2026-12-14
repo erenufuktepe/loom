@@ -94,3 +94,24 @@ export function closesWithProject(tab: EditorTab, keptProjectIds: Set<string>, d
   const scope = tabScope(tab)
   return scope?.kind === 'project' && !keptProjectIds.has(scope.id) && !dirty(tabKey(tab))
 }
+
+/** The window title, as VS Code's title bar shows it: the active tab's name, then the app. */
+export function windowTitle(tab: EditorTab | undefined, jobTitle: (jobId: string) => string | undefined): string {
+  const name = tab ? tabName(tab, jobTitle) : undefined
+  return name ? `${name} — Loom` : 'Loom'
+}
+
+function tabName(tab: EditorTab, jobTitle: (jobId: string) => string | undefined): string | undefined {
+  switch (tab.kind) {
+    case 'job':
+      return jobTitle(tab.jobId)
+    case 'new-job':
+      return 'New job'
+    case 'location-picker':
+      return pickerTitle(tab.mode)
+    case 'file':
+      return fileName(tab.path).name
+    case 'diff':
+      return `${fileName(tab.path).name} (Working Tree)`
+  }
+}

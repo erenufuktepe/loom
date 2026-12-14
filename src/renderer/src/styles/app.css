@@ -222,6 +222,32 @@ kbd {
   background: var(--bg);
 }
 
+/* macOS title bar: holds the window buttons on the left, the active tab's name in the middle. */
+.titlebar {
+  flex: none;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 80px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+  -webkit-app-region: drag;
+  user-select: none;
+}
+.titlebar-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: 12px;
+}
+.project-chooser {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
 /* Activity bar */
 .activity-bar {
   flex: none;
