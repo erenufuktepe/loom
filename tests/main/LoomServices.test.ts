@@ -4,8 +4,10 @@ import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import type { SpawnedProcess, SpawnOptions } from '@anthropic-ai/claude-agent-sdk'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { CoderStatus, CoderWorkspace, Host } from '@shared/models'
+import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
+import type { CoderStatus, CoderWorkspace, Host, Job } from '@shared/models'
 import { LoomServices } from '../../src/main/LoomServices'
+import type { SessionTitle, TitleContext } from '../../src/main/agent/SessionTitles'
 import type { LoomDatabase } from '../../src/main/db/LoomDatabase'
 import { CoderCli } from '../../src/main/machines/CoderCli'
 import { HostStore } from '../../src/main/machines/HostStore'
@@ -87,6 +89,158 @@ class StandInMachine extends LocalMachine {
     return new EventEmitter() as unknown as SpawnedProcess
   }
 }
+
+/** Claude Code's session titles, scripted: `next` answers each read; reads and renames are recorded. */
+class FakeTitles {
+  next: () => Promise<SessionTitle | null> = () => Promise.resolve(null)
+  readonly reads: { job: Job; context: TitleContext }[] = []
+  readonly renames: [string, string, string][] = []
+
+  read(job: Job, context: TitleContext): Promise<SessionTitle | null> {
+    this.reads.push({ job, context })
+    return this.next()
+  }
+
+  rename(sessionId: string, title: string, cwd: string): Promise<void> {
+    this.renames.push([sessionId, title, cwd])
+    return Promise.reject(new Error('Session not found'))
+  }
+}
+
+/** One turn: the session starts as s-1 and ends. */
+const oneTurn = [
+  { type: 'system', subtype: 'init', session_id: 's-1' },
+  { type: 'result', subtype: 'success', is_error: false, total_cost_usd: 0, duration_ms: 1 },
+] as SDKMessage[]
+
+const settle = () => new Promise((resolve) => setTimeout(resolve, 20))
+
+describe('LoomServices job titles', () => {
+  let repo: ReturnType<typeof tempRepo>
+  let host: FakeHost
+  let titles: FakeTitles
+  let services: LoomServices
+  let handlers: ReturnType<LoomServices['handlers']>
+
+  beforeEach(async () => {
+    repo = tempRepo()
+    host = new FakeHost()
+    host.folder = repo.path
+    titles = new FakeTitles()
+    const database = memoryDatabase()
+    services = new LoomServices({
+      database,
+      queryFn: fakeQuery({ messages: oneTurn }).queryFn,
+      host,
+      atlassian: { mcp: new FakeToolCaller(), auth: new FakeJiraAuth() },
+      titles,
+      ...machinesFor(database, machineTools(machine, tmpdir())),
+    })
+    handlers = services.handlers()
+    await handlers['projects.add']()
+  })
+
+  afterEach(() => {
+    services.shutdown()
+    repo.cleanup()
+  })
+
+  const projectId = () => services.projects.list()[0]!.id
+  const chat = (input: { title?: string; jiraKey?: string } = {}) =>
+    handlers['jobs.create']({ projectId: projectId(), kind: 'chat', prompt: 'Fix the login bug', ...input })
+  const jobEvents = (jobId: string) =>
+    host.events.flatMap((event) => (event.type === 'job' && event.job.id === jobId ? [event.job] : []))
+
+  it("takes Claude Code's title for the session when a turn ends, and tells the window", async () => {
+    titles.next = () => Promise.resolve({ title: 'Login redirect fix', source: 'ai' })
+    const job = await chat()
+    await settle()
+    expect(titles.reads).toHaveLength(1)
+    expect(titles.reads[0]!.job).toMatchObject({ id: job.id, sessionId: 's-1' })
+    expect(titles.reads[0]!.context).toEqual({ cwd: repo.path, machine: null })
+    expect(services.jobs.get(job.id)).toMatchObject({ title: 'Login redirect fix', titleSource: 'ai' })
+    expect(jobEvents(job.id).at(-1)).toMatchObject({ title: 'Login redirect fix', titleSource: 'ai' })
+  })
+
+  it('takes a title the user set in Claude Code as a user title', async () => {
+    titles.next = () => Promise.resolve({ title: 'Auth work', source: 'user' })
+    const job = await chat()
+    await settle()
+    expect(services.jobs.get(job.id)).toMatchObject({ title: 'Auth work', titleSource: 'user' })
+  })
+
+  it('leaves the title alone when Claude Code has none, or the same one', async () => {
+    const job = await chat()
+    await settle()
+    expect(titles.reads).toHaveLength(1)
+    expect(services.jobs.get(job.id)).toMatchObject({ title: 'Fix the login bug', titleSource: 'auto' })
+    services.jobs.update(job.id, { title: 'Login redirect fix', titleSource: 'ai' })
+    const updates = vi.spyOn(services.jobs, 'update')
+    titles.next = () => Promise.resolve({ title: 'Login redirect fix', source: 'ai' })
+    await handlers['jobs.send'](job.id, 'Again')
+    await settle()
+    expect(titles.reads).toHaveLength(2)
+    expect(services.jobs.get(job.id)).toMatchObject({ title: 'Login redirect fix', titleSource: 'ai' })
+    expect(updates.mock.calls.filter(([, patch]) => 'title' in patch)).toEqual([])
+  })
+
+  it('never replaces a title the user typed or one from a Jira card', async () => {
+    titles.next = () => Promise.resolve({ title: 'Login redirect fix', source: 'ai' })
+    const typed = await chat({ title: 'Release notes' })
+    const card = await chat({ title: 'APP-1 Login', jiraKey: 'APP-1' })
+    await settle()
+    expect(titles.reads).toEqual([])
+    expect(services.jobs.get(typed.id)).toMatchObject({ title: 'Release notes', titleSource: 'user' })
+    expect(services.jobs.get(card.id)).toMatchObject({ title: 'APP-1 Login', titleSource: 'jira' })
+  })
+
+  it('keeps a rename made while the title was being read', async () => {
+    let answer: (title: SessionTitle) => void = () => {}
+    titles.next = () => new Promise((resolve) => (answer = resolve))
+    const job = await chat()
+    await settle()
+    expect(titles.reads).toHaveLength(1)
+    await handlers['jobs.rename'](job.id, 'My name')
+    answer({ title: 'Login redirect fix', source: 'ai' })
+    await settle()
+    expect(services.jobs.get(job.id)).toMatchObject({ title: 'My name', titleSource: 'user' })
+  })
+
+  it('keeps the title, without an error, when the read fails', async () => {
+    titles.next = () => Promise.reject(new Error('EACCES'))
+    const job = await chat()
+    await settle()
+    expect(services.jobs.get(job.id)).toMatchObject({ title: 'Fix the login bug', titleSource: 'auto' })
+    expect(services.jobs.transcript(job.id).map((entry) => entry.item.kind)).not.toContain('error')
+  })
+
+  it("renames a job: trimmed, as the user's title, passed on to Claude Code for a local session", async () => {
+    const job = await chat()
+    await settle()
+    const renamed = await handlers['jobs.rename'](job.id, '  Release notes  ')
+    expect(renamed).toMatchObject({ id: job.id, title: 'Release notes', titleSource: 'user' })
+    expect(services.jobs.get(job.id)).toMatchObject({ title: 'Release notes', titleSource: 'user' })
+    expect(jobEvents(job.id).at(-1)).toMatchObject({ title: 'Release notes' })
+    await settle()
+    expect(titles.renames).toEqual([['s-1', 'Release notes', repo.path]])
+  })
+
+  it('refuses an empty title and an unknown job', async () => {
+    const job = await chat()
+    await expect(handlers['jobs.rename'](job.id, '   ')).rejects.toThrow('empty')
+    await expect(handlers['jobs.rename']('nope', 'x')).rejects.toThrow('Job not found')
+    expect(services.jobs.get(job.id)?.title).toBe('Fix the login bug')
+  })
+
+  it("renames a job that has no session yet in Loom only", async () => {
+    services.shutdown()
+    const job = services.jobs.create({ projectId: projectId(), title: 'Old', kind: 'chat', skill: null, mode: 'auto' })
+    await handlers['jobs.rename'](job.id, 'New')
+    await settle()
+    expect(services.jobs.get(job.id)?.title).toBe('New')
+    expect(titles.renames).toEqual([])
+  })
+})
 
 describe('LoomServices with worktrees', () => {
   let repo: ReturnType<typeof tempRepo>
@@ -434,6 +588,7 @@ describe('LoomServices with a remote host', () => {
   let handlers: ReturnType<LoomServices['handlers']>
   let standIn: StandInMachine
   let query: ReturnType<typeof fakeQuery>
+  let titles: FakeTitles
 
   beforeEach(() => {
     repo = tempRepo()
@@ -441,7 +596,9 @@ describe('LoomServices with a remote host', () => {
     host = new FakeHost()
     const database = memoryDatabase()
     standIn = new StandInMachine(home)
+    titles = new FakeTitles()
     query = fakeQuery({
+      messages: oneTurn,
       commands: [{ name: 'deploy', description: 'Deploy', argumentHint: '' }],
       models: [{ value: 'opus', displayName: 'Opus', description: 'Most capable', supportedEffortLevels: ['high'] }],
     })
@@ -456,6 +613,7 @@ describe('LoomServices with a remote host', () => {
       host,
       atlassian: { mcp: new FakeToolCaller(), auth: new FakeJiraAuth() },
       claudeExecutable: '/local/claude',
+      titles,
       ...built,
     })
     handlers = services.handlers()
@@ -589,6 +747,18 @@ describe('LoomServices with a remote host', () => {
     expect(spawned!.args.slice(2)).toEqual(['claude', '--foo'])
     expect(spawned!.args.join(' ')).not.toContain('/local/claude')
     expect(spawned!.options).toMatchObject({ cwd: repo.path, env: { CLAUDE_CODE_ENTRYPOINT: 'sdk-ts' } })
+  })
+
+  it("reads a workspace job's title on the workspace, and keeps a rename in Loom", async () => {
+    titles.next = () => Promise.resolve({ title: 'Login redirect fix', source: 'ai' })
+    const project = (await addProject())!
+    const job = await handlers['jobs.create']({ projectId: project.id, kind: 'chat', prompt: 'Fix it' })
+    await settle()
+    expect(titles.reads.map((read) => read.context)).toEqual([{ cwd: repo.path, machine: standIn }])
+    expect(services.jobs.get(job.id)).toMatchObject({ title: 'Login redirect fix', titleSource: 'ai' })
+    await handlers['jobs.rename'](job.id, 'Mine')
+    await settle()
+    expect(titles.renames).toEqual([])
   })
 
   it('checks Claude Code in a workspace once and reuses the answer', async () => {

@@ -105,6 +105,10 @@ const MIGRATIONS: readonly string[] = [
     'auto')
   WHERE mode IS NULL;
   `,
+  `
+  ALTER TABLE jobs ADD COLUMN title_source TEXT NOT NULL DEFAULT 'auto';
+  UPDATE jobs SET title_source = 'jira' WHERE jira_key IS NOT NULL;
+  `,
 ]
 
 export class LoomDatabase {

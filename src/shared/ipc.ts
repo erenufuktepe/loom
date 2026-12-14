@@ -83,6 +83,8 @@ export interface LoomApi {
     remove(jobId: string): Promise<void>
     /** Changes the job's model, effort or mode, in its open session too, and keeps them as the last choices. */
     setChoices(jobId: string, patch: Partial<ChatChoices>): Promise<Job>
+    /** Gives the job the user's own title (trimmed, never empty), which Claude Code's titles no longer replace. */
+    rename(jobId: string, title: string): Promise<Job>
     transcript(jobId: string): Promise<TranscriptEntry[]>
     changes(jobId: string): Promise<FileChange[]>
     openFolder(jobId: string): Promise<void>
@@ -156,6 +158,7 @@ export const INVOKE_CHANNELS: readonly InvokeChannel[] = [
   'jobs.stop',
   'jobs.remove',
   'jobs.setChoices',
+  'jobs.rename',
   'jobs.transcript',
   'jobs.changes',
   'jobs.openFolder',

@@ -216,6 +216,8 @@ export interface LoomState {
   send(jobId: string, text: string): Promise<void>
   stop(jobId: string): Promise<void>
   removeJob(jobId: string): Promise<void>
+  /** Gives a job the user's own title; an empty or unchanged one sends nothing. */
+  renameJob(jobId: string, title: string): Promise<void>
   respond(requestId: string, decision: PermissionDecision): Promise<void>
   apply(event: LoomEvent): void
   connectJira(): Promise<void>
@@ -763,6 +765,17 @@ export const useLoom = create<LoomState>()((set, get) => ({
 
   async removeJob(jobId) {
     await api().jobs.remove(jobId)
+  },
+
+  async renameJob(jobId, title) {
+    const trimmed = title.trim()
+    if (!trimmed || trimmed === get().jobs[jobId]?.title) return
+    const job = await api().jobs.rename(jobId, trimmed)
+    // A job event that came in meanwhile (its turn ending) is newer than this reply.
+    set((state) => {
+      const current = state.jobs[job.id]
+      return current && current.updatedAt > job.updatedAt ? {} : { jobs: { ...state.jobs, [job.id]: job } }
+    })
   },
 
   async respond(requestId, decision) {

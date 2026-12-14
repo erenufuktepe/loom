@@ -48,6 +48,16 @@ describe('JobStore', () => {
     expect(newJob().jiraKey).toBeNull()
   })
 
+  it("stores where a job's title came from, auto unless given", () => {
+    expect(newJob().titleSource).toBe('auto')
+    const job = store.create({ projectId, title: 'Notes', kind: 'chat', skill: null, mode: 'auto', titleSource: 'user' })
+    expect(store.get(job.id)?.titleSource).toBe('user')
+    store.update(job.id, { title: 'Release notes', titleSource: 'ai' })
+    expect(store.get(job.id)).toMatchObject({ title: 'Release notes', titleSource: 'ai' })
+    database.db.prepare("UPDATE jobs SET title_source = 'robot' WHERE id = ?").run(job.id)
+    expect(store.get(job.id)?.titleSource).toBe('auto')
+  })
+
   it('keeps the worktree a job runs in', () => {
     const worktree = { root: '/wt/x', path: '/wt/x', branch: 'x', baseRef: 'abc' }
     const job = store.create({ projectId, title: 'X', kind: 'chat', skill: null, worktree, mode: 'auto' })

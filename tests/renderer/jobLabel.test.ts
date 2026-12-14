@@ -6,6 +6,7 @@ const job = (patch: Partial<Job> = {}): Job => ({
   id: 'j',
   projectId: 'p',
   title: 'Fix it',
+  titleSource: 'auto',
   kind: 'chat',
   skill: null,
   jiraKey: null,

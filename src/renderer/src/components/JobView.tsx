@@ -13,6 +13,7 @@ import { PermissionCard } from './PermissionCard'
 import { StatusDot } from './StatusDot'
 import { StatusLine } from './StatusLine'
 import { StoppedBanner } from './StoppedBanner'
+import { TitleInput } from './TitleInput'
 
 type ToolResult = Extract<TranscriptItem, { kind: 'tool-result' }>
 
@@ -36,6 +37,9 @@ export function JobView({ jobId }: { jobId: string }) {
   const lastMode = useLoom((s) => s.chatChoices.mode)
   const pendingChoices = useLoom((s) => s.pendingChoices[jobId])
   const setJobChoices = useLoom((s) => s.setJobChoices)
+  const renameJob = useLoom((s) => s.renameJob)
+  // The job whose title is being edited; by id, so switching jobs never edits the next one.
+  const [renaming, setRenaming] = useState<string | null>(null)
   const jiraSiteUrl = useLoom((s) => (s.jira?.state === 'connected' ? s.jira.site.url : null))
   const scroller = useRef<HTMLDivElement>(null)
 
@@ -55,7 +59,19 @@ export function JobView({ jobId }: { jobId: string }) {
     <section className="job-view">
       <header className="job-head">
         <StatusDot status={job.status} title={jobLabel(job, activity).line} />
-        <h2>{job.title}</h2>
+        {renaming === jobId ? (
+          <TitleInput
+            key={jobId}
+            className="head-title-input"
+            title={job.title}
+            onSave={(title) => void renameJob(jobId, title).catch(() => undefined)}
+            onDone={() => setRenaming(null)}
+          />
+        ) : (
+          <h2 title="Double-click to rename" onDoubleClick={() => setRenaming(jobId)}>
+            {job.title}
+          </h2>
+        )}
         <span className="muted">{project?.name}</span>
         {job.jiraKey &&
           (jiraSiteUrl ? (

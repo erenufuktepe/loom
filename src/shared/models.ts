@@ -1,6 +1,19 @@
 export type JobStatus = 'idle' | 'queued' | 'running' | 'needs-approval' | 'failed'
 export type JobKind = 'chat' | 'skill'
 
+/**
+ * Where a job's title came from: the first line of its first message (`auto`), Claude Code's own title for the session
+ * (`ai`), the user (`user`: renamed, typed in the New job form or set with /rename) or its Jira card (`jira`). Only
+ * `auto` and `ai` titles are replaced by Claude Code's.
+ */
+export type TitleSource = 'auto' | 'ai' | 'user' | 'jira'
+
+export const TITLE_SOURCES: readonly TitleSource[] = ['auto', 'ai', 'user', 'jira']
+
+export function isTitleSource(value: unknown): value is TitleSource {
+  return TITLE_SOURCES.includes(value as TitleSource)
+}
+
 /** How a job's last turn ended. */
 export type TurnOutcome = 'done' | 'stopped' | 'failed'
 
@@ -87,6 +100,7 @@ export interface Job {
   id: string
   projectId: string
   title: string
+  titleSource: TitleSource
   kind: JobKind
   skill: string | null
   jiraKey: string | null

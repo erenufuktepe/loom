@@ -6,6 +6,7 @@ import { useLoom } from '../state/store'
 import { ConfirmButton } from './ConfirmButton'
 import { ChevronIcon, FolderOpenIcon, LinkFolderIcon, PlayIcon, PlusIcon, RefreshIcon, SourceControlIcon } from './Icons'
 import { HostDot, StatusDot } from './StatusDot'
+import { TitleInput } from './TitleInput'
 
 /**
  * This computer's linked folders and projects first, as they always were; then one section per Coder workspace
@@ -181,6 +182,8 @@ function ProjectGroup({ project, jobs, nested = false }: { project: Project; job
   const newChat = useLoom((s) => s.newChat)
   const removeProject = useLoom((s) => s.removeProject)
   const removeJob = useLoom((s) => s.removeJob)
+  const renameJob = useLoom((s) => s.renameJob)
+  const [renaming, setRenaming] = useState<string | null>(null)
   const openProject = useLoom((s) => s.openProject)
   const openProjectChat = useLoom((s) => s.openProjectChat)
   const projectOn = useLoom((s) => s.activeJobId === null && s.activeProjectId === project.id)
@@ -244,11 +247,24 @@ function ProjectGroup({ project, jobs, nested = false }: { project: Project; job
             const label = jobLabel(job, activities[job.id])
             return (
               <li key={job.id} className={job.id === activeJobId ? 'job active' : 'job'}>
-                <button className="job-open" onClick={() => void openJob(job.id)}>
-                  <StatusDot status={job.status} title={label.line} />
-                  <span className="job-title">{job.title}</span>
-                  {label.short && <span className={`job-label ${label.short.replace(' ', '-')}`}>{label.short}</span>}
-                </button>
+                {renaming === job.id ? (
+                  <div className="job-open">
+                    <StatusDot status={job.status} title={label.line} />
+                    <TitleInput
+                      title={job.title}
+                      onSave={(title) => void renameJob(job.id, title).catch(() => undefined)}
+                      onDone={() => setRenaming(null)}
+                    />
+                  </div>
+                ) : (
+                  <button className="job-open" onClick={() => void openJob(job.id)}>
+                    <StatusDot status={job.status} title={label.line} />
+                    <span className="job-title" title="Double-click to rename" onDoubleClick={() => setRenaming(job.id)}>
+                      {job.title}
+                    </span>
+                    {label.short && <span className={`job-label ${label.short.replace(' ', '-')}`}>{label.short}</span>}
+                  </button>
+                )}
                 <ConfirmButton label="×" confirmLabel="Delete?" title="Delete job" className="icon-button reveal" onConfirm={() => removeJob(job.id)} />
               </li>
             )

@@ -543,6 +543,21 @@ kbd {
 .job.active .job-title {
   color: var(--text-strong);
 }
+/* A job's title being renamed in place: the row's height, so nothing around it moves. */
+.title-input {
+  flex: 1;
+  min-width: 0;
+  height: 20px;
+  padding: 0 4px;
+  font: inherit;
+}
+.title-input.head-title-input {
+  flex: 0 1 420px;
+  height: 24px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-strong);
+}
 .job-label {
   margin-left: auto;
   padding-left: 6px;

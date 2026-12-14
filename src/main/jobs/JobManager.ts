@@ -111,12 +111,15 @@ export class JobManager {
     const text = this.validate(input)
     const skill = input.kind === 'skill' ? input.skill?.trim() : undefined
     const last = this.lastChoices()
+    const jiraKey = input.jiraKey?.trim() || null
+    const title = input.title?.trim()
     const job = this.deps.jobs.create({
       projectId: input.projectId,
-      title: input.title?.trim() || titleFrom(text),
+      title: title || titleFrom(text),
+      titleSource: jiraKey ? 'jira' : title ? 'user' : 'auto',
       kind: input.kind,
       skill: skill ?? null,
-      jiraKey: input.jiraKey?.trim() || null,
+      jiraKey,
       worktree,
       model: input.model !== undefined ? input.model : last.model,
       effort: input.effort !== undefined ? input.effort : last.effort,

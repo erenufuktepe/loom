@@ -2,11 +2,13 @@ import { randomUUID } from 'node:crypto'
 import {
   isApprovalMode,
   isEffortLevel,
+  isTitleSource,
   type ApprovalMode,
   type EffortLevel,
   type Job,
   type JobKind,
   type JobStatus,
+  type TitleSource,
   type TranscriptEntry,
   type TranscriptItem,
   type TurnOutcome,
@@ -18,6 +20,7 @@ interface JobRow {
   id: string
   project_id: string
   title: string
+  title_source: string
   kind: JobKind
   skill: string | null
   jira_key: string | null
@@ -34,12 +37,23 @@ interface JobRow {
   updated_at: number
 }
 
-export type JobPatch = Partial<
-  Pick<Job, 'title' | 'sessionId' | 'status' | 'costUsd' | 'turnStartedAt' | 'lastOutcome' | 'model' | 'effort' | 'mode'>
->
+type PatchableField =
+  | 'title'
+  | 'titleSource'
+  | 'sessionId'
+  | 'status'
+  | 'costUsd'
+  | 'turnStartedAt'
+  | 'lastOutcome'
+  | 'model'
+  | 'effort'
+  | 'mode'
+
+export type JobPatch = Partial<Pick<Job, PatchableField>>
 
 const COLUMNS: Record<keyof JobPatch, string> = {
   title: 'title',
+  titleSource: 'title_source',
   sessionId: 'session_id',
   status: 'status',
   costUsd: 'cost_usd',
@@ -59,6 +73,8 @@ export class JobStore {
   create(input: {
     projectId: string
     title: string
+    /** Defaults to `auto`: the title is the first line of the first message. */
+    titleSource?: TitleSource
     kind: JobKind
     skill: string | null
     jiraKey?: string | null
@@ -74,6 +90,7 @@ export class JobStore {
       id: randomUUID(),
       projectId: input.projectId,
       title: input.title,
+      titleSource: input.titleSource ?? 'auto',
       kind: input.kind,
       skill: input.skill,
       jiraKey: input.jiraKey ?? null,
@@ -91,14 +108,15 @@ export class JobStore {
     }
     this.database.db
       .prepare(
-        `INSERT INTO jobs (id, project_id, title, kind, skill, jira_key, worktree, session_id, status, cost_usd, model, effort, mode,
-           created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO jobs (id, project_id, title, title_source, kind, skill, jira_key, worktree, session_id, status, cost_usd,
+           model, effort, mode, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         job.id,
         job.projectId,
         job.title,
+        job.titleSource,
         job.kind,
         job.skill,
         job.jiraKey,
@@ -172,6 +190,8 @@ function toJob(row: JobRow): Job {
     id: row.id,
     projectId: row.project_id,
     title: row.title,
+    // A value a later version wrote reads as the first message's title, which Claude Code's may replace.
+    titleSource: isTitleSource(row.title_source) ? row.title_source : 'auto',
     kind: row.kind,
     skill: row.skill,
     jiraKey: row.jira_key,

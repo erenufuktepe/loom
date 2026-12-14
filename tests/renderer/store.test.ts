@@ -10,10 +10,11 @@ function deferred<T>() {
   return { promise, resolve }
 }
 
-const job = (id: string, choices: Partial<ChatChoices> = {}): Job => ({
+const job = (id: string, choices: Partial<Job> = {}): Job => ({
   id,
   projectId: 'p',
   title: id,
+  titleSource: 'auto',
   kind: 'chat',
   skill: null,
   jiraKey: null,
@@ -85,5 +86,32 @@ describe('store chat choices', () => {
     replies[2]!.reply.resolve(job('a', { mode: 'auto' }))
     await third
     expect(useLoom.getState().draftChoices.mode).toBe('auto')
+  })
+})
+
+describe('store job rename', () => {
+  let renames: [string, string][]
+
+  beforeEach(() => {
+    renames = []
+    const rename = (jobId: string, title: string) => {
+      renames.push([jobId, title])
+      return Promise.resolve(job(jobId, { title, titleSource: 'user' }))
+    }
+    ;(globalThis as { window?: unknown }).window = { loom: { jobs: { rename } } as unknown as LoomApi }
+    useLoom.setState({ jobs: { a: job('a', { title: 'Fix the login bug' }) } })
+  })
+
+  it('sends the trimmed title and keeps the renamed job', async () => {
+    await useLoom.getState().renameJob('a', '  Login redirect fix ')
+    expect(renames).toEqual([['a', 'Login redirect fix']])
+    expect(useLoom.getState().jobs.a).toMatchObject({ title: 'Login redirect fix', titleSource: 'user' })
+  })
+
+  it('sends nothing for an empty or unchanged title', async () => {
+    await useLoom.getState().renameJob('a', '   ')
+    await useLoom.getState().renameJob('a', ' Fix the login bug ')
+    expect(renames).toEqual([])
+    expect(useLoom.getState().jobs.a?.title).toBe('Fix the login bug')
   })
 })

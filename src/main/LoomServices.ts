@@ -23,6 +23,7 @@ import type {
 import { AgentSession, errorMessage, type QueryFn } from './agent/AgentSession'
 import { ClaudeProbe, type ProbeHost } from './agent/ClaudeProbe'
 import { PermissionBroker } from './agent/PermissionBroker'
+import { SessionTitles } from './agent/SessionTitles'
 import type { LoomDatabase } from './db/LoomDatabase'
 import { FileConflictError } from './files/FileService'
 import { GitHubService } from './github/GitHubService'
@@ -65,6 +66,8 @@ export interface LoomServicesOptions {
   hosts: HostStore
   coder: CoderCli
   github?: GitHubService
+  /** Claude Code's session titles; tests pass a fake. */
+  titles?: Pick<SessionTitles, 'read' | 'rename'>
   now?: () => number
   claudeExecutable?: string
 }
@@ -84,6 +87,7 @@ export class LoomServices {
   private readonly machines: MachineRegistry
   private readonly coder: CoderCli
   private readonly host: ServiceHost
+  private readonly titles: Pick<SessionTitles, 'read' | 'rename'>
   private readonly now: () => number
   private lastScanAt: number | null = null
   /** Each workspace's Claude Code, checked once per run of Loom (a failed check is tried again). */
@@ -95,6 +99,7 @@ export class LoomServices {
     this.machines = options.machines
     this.hosts = options.hosts
     this.coder = options.coder
+    this.titles = options.titles ?? new SessionTitles()
     this.now = options.now ?? Date.now
     this.github = github ?? new GitHubService()
     this.settings = new SettingsStore(database)
@@ -126,7 +131,10 @@ export class LoomServices {
       emit: (event) => host.emit(event),
       createSession: (config, onEvent) => new AgentSession(config, onEvent, queryFn),
       sessionContext: (job, project) => this.sessionContext(job, project),
-      onTurnEnd: (job) => host.notify(job.title, job.status === 'failed' ? 'Job failed' : 'Job finished'),
+      onTurnEnd: (job) => {
+        host.notify(job.title, job.status === 'failed' ? 'Job failed' : 'Job finished')
+        void this.refreshTitle(job.id).catch(() => undefined)
+      },
     })
     this.machines.onConnectionLost((hostId) =>
       this.manager.connectionLost(hostId, this.hosts.get(hostId)?.workspace ?? 'the workspace'),
@@ -170,6 +178,7 @@ export class LoomServices {
       'jobs.stop': (jobId) => this.manager.stop(jobId),
       'jobs.remove': (jobId) => this.removeJob(jobId),
       'jobs.setChoices': (jobId, patch) => this.setChoices(jobId, patch),
+      'jobs.rename': (jobId, title) => this.renameJob(jobId, title),
       'jobs.transcript': (jobId) => Promise.resolve(this.jobs.transcript(jobId)),
       'jobs.changes': (jobId) => this.changes(jobId),
       'jobs.openFolder': (jobId) => this.openFolder(jobId),
@@ -292,6 +301,38 @@ export class LoomServices {
     const job = await this.manager.setChoices(jobId, patch)
     this.rememberChoices(job)
     return job
+  }
+
+  /**
+   * After a turn, a job still titled by its first message or by Claude Code takes Claude Code's current title for the
+   * session. The job is read again after the (slow) read, so a rename made meanwhile wins. Never connects to a
+   * workspace: one whose connection is gone keeps the title.
+   */
+  private async refreshTitle(jobId: string): Promise<void> {
+    const job = this.jobs.get(jobId)
+    const project = job && this.projects.get(job.projectId)
+    if (!job?.sessionId || !project || !takesClaudeTitle(job)) return
+    if (project.hostId !== null && !this.machines.connected(project.hostId)) return
+    const machine = project.hostId === null ? null : (await this.machines.tools(project.hostId)).machine
+    const found = await this.titles.read(job, { cwd: job.worktree?.path ?? project.path, machine })
+    const current = this.jobs.get(jobId)
+    if (!found || !current || !takesClaudeTitle(current)) return
+    if (found.title === current.title && found.source === current.titleSource) return
+    this.host.emit({ type: 'job', job: this.jobs.update(jobId, { title: found.title, titleSource: found.source }) })
+  }
+
+  /** The user's title for a job; a local session gets it in Claude Code too (a failure there doesn't matter). */
+  private async renameJob(jobId: string, title: string): Promise<Job> {
+    const trimmed = title.trim()
+    if (!trimmed) throw new Error("A job's title can't be empty")
+    const job = this.requireJob(jobId)
+    const updated = this.jobs.update(jobId, { title: trimmed, titleSource: 'user' })
+    this.host.emit({ type: 'job', job: updated })
+    const project = this.projects.get(job.projectId)
+    if (job.sessionId && project && project.hostId === null) {
+      void this.titles.rename(job.sessionId, trimmed, job.worktree?.path ?? project.path).catch(() => undefined)
+    }
+    return updated
   }
 
   /** The job's choices become the next new job's. */
@@ -526,6 +567,11 @@ export class LoomServices {
     if (!project) throw new Error('Project not found')
     return project
   }
+}
+
+/** Only titles from the first message or from Claude Code are replaced by Claude Code's. */
+function takesClaudeTitle(job: Job): boolean {
+  return job.titleSource === 'auto' || job.titleSource === 'ai'
 }
 
 function canSpawn(machine: Machine): machine is ProcessMachine {

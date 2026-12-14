@@ -66,6 +66,15 @@ describe('JobManager', () => {
       expect(job.jiraKey).toBe('APP-1')
     })
 
+    it("records where a job's title came from: the Jira card, a typed title, else the first message", () => {
+      const card = manager.create({ projectId, kind: 'chat', prompt: 'Go', title: 'APP-1 Login', jiraKey: 'APP-1' })
+      const typed = manager.create({ projectId, kind: 'chat', prompt: 'Go', title: ' Release notes ' })
+      const blank = manager.create({ projectId, kind: 'chat', prompt: 'Fix the login bug', title: '  ' })
+      expect([card.titleSource, typed.titleSource, blank.titleSource]).toEqual(['jira', 'user', 'auto'])
+      expect(typed.title).toBe('Release notes')
+      expect(jobs.get(blank.id)).toMatchObject({ title: 'Fix the login bug', titleSource: 'auto' })
+    })
+
     it('runs a job with a worktree inside that worktree', () => {
       const worktree = { root: '/wt/app-1', path: '/wt/app-1/web', branch: 'app-1', baseRef: 'abc' }
       const job = manager.create({ projectId, kind: 'chat', prompt: 'Go' }, worktree)
