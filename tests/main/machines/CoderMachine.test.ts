@@ -74,19 +74,72 @@ describe('CoderMachine', () => {
     expect(error.message).toBe('fatal: nope')
   })
 
-  it('stat maps seconds to mtimeMs and kind', async () => {
+  it('stat reads size, nanosecond modified time and kind from the stat command, quoted', async () => {
+    const exec = vi.fn().mockResolvedValue(fakeExec('5 1700000000.123456789 regular file\n', '', 0))
+    const stat = vi.fn()
+    const machine = new CoderMachine(host, fakeSession({ stat }, exec))
+    const info = await machine.stat("/w/it's a.ts")
+    expect(exec).toHaveBeenCalledWith(`'stat' '-L' '-c' '%s %.9Y %F' '--' '/w/it'\\''s a.ts'`)
+    expect(info?.size).toBe(5)
+    expect(info?.isDirectory).toBe(false)
+    expect(info?.mtimeMs).toBeCloseTo(1700000000123.457, 3)
+    expect(stat).not.toHaveBeenCalled()
+  })
+
+  it('stat tells two modified times in the same second apart', async () => {
+    const exec = vi
+      .fn()
+      .mockResolvedValueOnce(fakeExec('5 1700000000.100000000 regular file\n', '', 0))
+      .mockResolvedValueOnce(fakeExec('5 1700000000.900000000 regular file\n', '', 0))
+    const machine = new CoderMachine(host, fakeSession({}, exec))
+    const first = await machine.stat('/a')
+    const second = await machine.stat('/a')
+    expect(first!.mtimeMs).not.toBe(second!.mtimeMs)
+  })
+
+  it('stat reports a directory', async () => {
+    const exec = vi.fn().mockResolvedValue(fakeExec('4096 1700000000.000000000 directory\n', '', 0))
+    expect((await new CoderMachine(host, fakeSession({}, exec)).stat('/w'))?.isDirectory).toBe(true)
+  })
+
+  it('stat returns null when the stat command finds no such file', async () => {
+    const exec = vi.fn().mockResolvedValue(fakeExec('', "stat: cannot statx '/a': No such file or directory\n", 1))
+    const stat = vi.fn()
+    expect(await new CoderMachine(host, fakeSession({ stat }, exec)).stat('/a')).toBeNull()
+    expect(stat).not.toHaveBeenCalled()
+  })
+
+  const statFails = () => vi.fn().mockResolvedValue(fakeExec('', 'stat: unrecognized option\n', 1))
+
+  it('stat falls back to SFTP, in whole seconds, when the stat command fails otherwise', async () => {
     const stat = vi.fn().mockResolvedValue({ size: 5, mtime: 1700000000, isDirectory: () => false })
-    const machine = new CoderMachine(host, fakeSession({ stat }))
+    const machine = new CoderMachine(host, fakeSession({ stat }, statFails()))
     expect(await machine.stat('/a')).toEqual({ size: 5, mtimeMs: 1700000000000, isDirectory: false })
   })
 
-  it('stat returns null only for no such file', async () => {
-    const machine = new CoderMachine(host, fakeSession({ stat: () => Promise.reject(sshError(2, 'No such file')) }))
+  it('stat falls back to SFTP when the stat command prints something unexpected', async () => {
+    const stat = vi.fn().mockResolvedValue({ size: 5, mtime: 1700000000, isDirectory: () => false })
+    const exec = vi.fn().mockResolvedValue(fakeExec('5 ?Y regular file\n', '', 0))
+    expect(await new CoderMachine(host, fakeSession({ stat }, exec)).stat('/a')).toEqual({
+      size: 5,
+      mtimeMs: 1700000000000,
+      isDirectory: false,
+    })
+  })
+
+  it('stat returns null only for no such file over SFTP', async () => {
+    const machine = new CoderMachine(
+      host,
+      fakeSession({ stat: () => Promise.reject(sshError(2, 'No such file')) }, statFails()),
+    )
     expect(await machine.stat('/a')).toBeNull()
   })
 
   it('stat rejects on other SFTP errors', async () => {
-    const machine = new CoderMachine(host, fakeSession({ stat: () => Promise.reject(sshError(3, 'Permission denied')) }))
+    const machine = new CoderMachine(
+      host,
+      fakeSession({ stat: () => Promise.reject(sshError(3, 'Permission denied')) }, statFails()),
+    )
     await expect(machine.stat('/a')).rejects.toThrow('Permission denied')
   })
 
@@ -116,7 +169,7 @@ describe('CoderMachine', () => {
   it('writeFile writes then stats the remote file, never using the local clock', async () => {
     const writeFile = vi.fn().mockResolvedValue(undefined)
     const stat = vi.fn().mockResolvedValue({ size: 2, mtime: 1700000001, isDirectory: () => false })
-    const machine = new CoderMachine(host, fakeSession({ writeFile, stat }))
+    const machine = new CoderMachine(host, fakeSession({ writeFile, stat }, statFails()))
     await machine.writeFile('/a', 'hi')
     expect(writeFile).toHaveBeenCalledWith('/a', 'hi')
     expect(stat).toHaveBeenCalledWith('/a')

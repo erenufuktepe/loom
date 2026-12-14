@@ -99,6 +99,25 @@ describe('FileService', () => {
       expect(readFileSync(join(path, 'a.ts'), 'utf8')).toBe('changed by Claude')
     })
 
+    it('refuses to save when the file changes size between the check and the write', async () => {
+      const path = folder()
+      writeFileSync(join(path, 'a.ts'), 'old')
+      const read = await service.read(path, 'a.ts')
+      if (read.kind !== 'text') throw new Error('expected text')
+      // Claude's edit lands in the same clock tick as the check: same modified time, other size.
+      let stats = 0
+      class RacingMachine extends LocalMachine {
+        override async stat(file: string) {
+          const info = await super.stat(file)
+          return info && ++stats === 2 ? { ...info, size: info.size + 14 } : info
+        }
+      }
+      const racing = new RacingMachine()
+      const files = new FileService(racing, new Git(racing))
+      await expect(files.write(path, 'a.ts', 'mine', read.mtimeMs)).rejects.toBeInstanceOf(FileConflictError)
+      expect(readFileSync(join(path, 'a.ts'), 'utf8')).toBe('old')
+    })
+
     it('fails rather than make up a modified time when the saved file cannot be read back', async () => {
       const path = folder()
       writeFileSync(join(path, 'a.ts'), 'old')

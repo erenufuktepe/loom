@@ -42,11 +42,16 @@ export class FileService {
     return { kind: 'text', text: bytes.toString('utf8'), mtimeMs: info.mtimeMs }
   }
 
-  /** Saves only if the file still has the modified time it was read with, so Claude's edits aren't overwritten. */
+  /**
+   * Saves only if the file still has the modified time it was read with, so Claude's edits aren't overwritten.
+   * It is checked again right before writing, size too, for an edit that lands within the same clock tick.
+   */
   async write(root: string, path: string, text: string, baseMtimeMs: number): Promise<{ mtimeMs: number }> {
     const file = this.resolve(root, path)
     const current = await this.machine.stat(file)
     if (!current || current.mtimeMs !== baseMtimeMs) throw new FileConflictError(path)
+    const again = await this.machine.stat(file)
+    if (!again || again.mtimeMs !== current.mtimeMs || again.size !== current.size) throw new FileConflictError(path)
     await this.machine.writeFile(file, text)
     // The next save is guarded by this time, so it must be the machine's own, never this computer's clock.
     const saved = await this.machine.stat(file)

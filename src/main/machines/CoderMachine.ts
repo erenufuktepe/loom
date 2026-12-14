@@ -9,6 +9,19 @@ import { shellQuote } from './shellQuote'
 import type { SshExec, SshSession } from './SshSession'
 
 const SFTP_NO_SUCH_FILE = 2
+const NO_SUCH_FILE = /no such file/i
+
+/** `stat -c '%s %.9Y %F'` output: size, modified time in seconds with nanoseconds, file type. */
+function parseStat(output: string): FileInfo | null {
+  const match = /^(\d+) (\d+)(?:\.(\d+))? (.+)$/.exec(output.trim())
+  if (!match) return null
+  const [, size, seconds, fraction = '0', type] = match
+  return {
+    size: Number(size),
+    mtimeMs: Number(seconds) * 1000 + Number(`0.${fraction}`) * 1000,
+    isDirectory: type === 'directory',
+  }
+}
 
 function collect(stream: NodeJS.ReadableStream): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -115,7 +128,21 @@ export class CoderMachine implements ProcessMachine {
     await sftp.stat(file)
   }
 
+  /**
+   * Through the `stat` command, for nanosecond modified times: SFTP v3 only has whole seconds, so a save and an
+   * edit by Claude in the same second would look alike to the save guard. SFTP is the fallback when it fails.
+   */
   async stat(file: string): Promise<FileInfo | null> {
+    try {
+      const info = parseStat(await this.exec('stat', ['-L', '-c', '%s %.9Y %F', '--', file]))
+      if (info) return info
+    } catch (error) {
+      if (error instanceof CommandError && NO_SUCH_FILE.test(error.message)) return null
+    }
+    return this.sftpStat(file)
+  }
+
+  private async sftpStat(file: string): Promise<FileInfo | null> {
     const sftp = await this.session.sftp()
     try {
       const info = await sftp.stat(file)
