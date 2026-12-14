@@ -91,6 +91,30 @@ describe('ClaudeProbe', () => {
     expect(calls[1]?.options?.cwd).toBe('/home/alice/app')
   })
 
+  it('lists the models a folder offers with their effort levels, from the same cached probe as skills', async () => {
+    const { queryFn, calls } = fakeQuery({
+      models: [
+        { value: 'opus', displayName: 'Opus', description: 'Most capable', supportedEffortLevels: ['low', 'high', 'max'] },
+        { value: 'haiku', displayName: 'Haiku', description: 'Fastest' },
+      ],
+    })
+    const probe = new ClaudeProbe(queryFn)
+    await probe.skills('/a')
+    await expect(probe.models('/a')).resolves.toEqual([
+      { value: 'opus', displayName: 'Opus', description: 'Most capable', efforts: ['low', 'high', 'max'] },
+      { value: 'haiku', displayName: 'Haiku', description: 'Fastest', efforts: [] },
+    ])
+    expect(calls).toHaveLength(1)
+  })
+
+  it('lists the models of a workspace through its spawner', async () => {
+    const { queryFn, calls } = fakeQuery({ models: [{ value: 'opus', displayName: 'Opus', description: '' }] })
+    const spawn = vi.fn()
+    const models = await new ClaudeProbe(queryFn).models('/home/alice/app', { on: { hostId: 'h1', spawn } })
+    expect(models.map((model) => model.value)).toEqual(['opus'])
+    expect(calls[0]?.options?.spawnClaudeCodeProcess).toBe(spawn)
+  })
+
   it('checks the login inside a workspace through its spawner', async () => {
     const { queryFn, calls } = fakeQuery({ account: { email: 'me@example.com', subscriptionType: 'max' } })
     const spawn = vi.fn()

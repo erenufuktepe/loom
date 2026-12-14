@@ -1,6 +1,6 @@
 import type {
-  ApprovalMode,
   AuthState,
+  ChatChoices,
   CompareScope,
   CompareSides,
   CoderStatus,
@@ -12,6 +12,7 @@ import type {
   JiraCard,
   JiraStatus,
   LoomEvent,
+  ModelOption,
   NewJobInput,
   PermissionDecision,
   PermissionRequest,
@@ -54,6 +55,10 @@ export interface LoomApi {
   skills: {
     list(projectId: string): Promise<SkillInfo[]>
   }
+  models: {
+    /** The models Claude Code offers on the project's machine, with each one's effort levels. */
+    list(projectId: string): Promise<ModelOption[]>
+  }
   coder: {
     /** Whether the Coder CLI is installed and logged in. */
     status(): Promise<CoderStatus>
@@ -76,6 +81,8 @@ export interface LoomApi {
     send(jobId: string, text: string): Promise<void>
     stop(jobId: string): Promise<void>
     remove(jobId: string): Promise<void>
+    /** Changes the job's model, effort or mode, in its open session too, and keeps them as the last choices. */
+    setChoices(jobId: string, patch: Partial<ChatChoices>): Promise<Job>
     transcript(jobId: string): Promise<TranscriptEntry[]>
     changes(jobId: string): Promise<FileChange[]>
     openFolder(jobId: string): Promise<void>
@@ -98,9 +105,8 @@ export interface LoomApi {
     respond(requestId: string, decision: PermissionDecision): Promise<void>
   }
   settings: {
-    approvalMode(): Promise<ApprovalMode>
-    /** Saves the mode and moves open job sessions to it. */
-    setApprovalMode(mode: ApprovalMode): Promise<void>
+    /** The choices a new job starts with: those of the last job created or changed. */
+    chatChoices(): Promise<ChatChoices>
   }
   github: {
     /** Your open PRs and the open ones you review, through the gh CLI's login. */
@@ -136,6 +142,7 @@ export const INVOKE_CHANNELS: readonly InvokeChannel[] = [
   'projects.repo',
   'projects.changes',
   'skills.list',
+  'models.list',
   'coder.status',
   'coder.workspaces',
   'hosts.list',
@@ -148,6 +155,7 @@ export const INVOKE_CHANNELS: readonly InvokeChannel[] = [
   'jobs.send',
   'jobs.stop',
   'jobs.remove',
+  'jobs.setChoices',
   'jobs.transcript',
   'jobs.changes',
   'jobs.openFolder',
@@ -158,8 +166,7 @@ export const INVOKE_CHANNELS: readonly InvokeChannel[] = [
   'files.write',
   'permissions.pending',
   'permissions.respond',
-  'settings.approvalMode',
-  'settings.setApprovalMode',
+  'settings.chatChoices',
   'github.pullRequests',
   'jira.status',
   'jira.connect',

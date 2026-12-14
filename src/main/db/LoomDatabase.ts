@@ -89,6 +89,11 @@ const MIGRATIONS: readonly string[] = [
   DROP TABLE projects;
   ALTER TABLE projects_new RENAME TO projects;
   `,
+  `
+  ALTER TABLE jobs ADD COLUMN model TEXT;
+  ALTER TABLE jobs ADD COLUMN effort TEXT;
+  ALTER TABLE jobs ADD COLUMN mode TEXT;
+  `,
 ]
 
 export class LoomDatabase {

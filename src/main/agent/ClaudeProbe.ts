@@ -1,5 +1,5 @@
-import type { AccountInfo, Options, SDKUserMessage, SlashCommand } from '@anthropic-ai/claude-agent-sdk'
-import type { AuthState, SkillInfo } from '@shared/models'
+import type { AccountInfo, ModelInfo, Options, SDKUserMessage, SlashCommand } from '@anthropic-ai/claude-agent-sdk'
+import type { AuthState, ModelOption, SkillInfo } from '@shared/models'
 import { errorMessage, type QueryFn, type SessionConfig } from './AgentSession'
 import { MessageQueue } from './MessageQueue'
 
@@ -12,11 +12,12 @@ export interface ProbeHost {
 export interface ProbeResult {
   account: AccountInfo
   commands: SlashCommand[]
+  models: ModelInfo[]
 }
 
 /**
  * Starts Claude Code in a folder without sending a prompt (so it costs nothing)
- * to read who is logged in and which skills and commands that folder sees.
+ * to read who is logged in and which skills, commands and models that folder sees.
  */
 export class ClaudeProbe {
   private readonly cache = new Map<string, Promise<ProbeResult>>()
@@ -56,6 +57,17 @@ export class ClaudeProbe {
       .sort((a, b) => a.name.localeCompare(b.name))
   }
 
+  /** The models Claude Code offers there, in its order; `on` runs it on a workspace, else on this computer. */
+  async models(cwd: string, { on }: { on?: ProbeHost } = {}): Promise<ModelOption[]> {
+    const { models } = await this.probe(cwd, { on })
+    return models.map((model) => ({
+      value: model.value,
+      displayName: model.displayName,
+      description: model.description,
+      efforts: model.supportedEffortLevels ?? [],
+    }))
+  }
+
   private async run(cwd: string, on?: ProbeHost): Promise<ProbeResult> {
     const input = new MessageQueue<SDKUserMessage>()
     const start: Partial<Options> = on
@@ -63,8 +75,12 @@ export class ClaudeProbe {
       : { pathToClaudeCodeExecutable: this.claudeExecutable }
     const query = this.queryFn({ prompt: input, options: { cwd, settingSources: ['user', 'project', 'local'], ...start } })
     try {
-      const [account, commands] = await Promise.all([query.accountInfo(), query.supportedCommands()])
-      return { account, commands }
+      const [account, commands, models] = await Promise.all([
+        query.accountInfo(),
+        query.supportedCommands(),
+        query.supportedModels(),
+      ])
+      return { account, commands, models }
     } finally {
       input.close()
       query.close()

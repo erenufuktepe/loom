@@ -40,6 +40,26 @@ describe('AgentSession', () => {
     expect(calls[0]?.options).not.toHaveProperty('pathToClaudeCodeExecutable')
   })
 
+  it("passes the chosen model and effort, and none when Claude Code's defaults apply", () => {
+    const { queryFn, calls } = fakeQuery()
+    new AgentSession({ ...config, model: 'claude-old-1', effort: 'xhigh', permissionMode: 'plan' }, () => {}, queryFn)
+    expect(calls[0]?.options).toMatchObject({ model: 'claude-old-1', effort: 'xhigh', permissionMode: 'plan' })
+    new AgentSession(config, () => {}, queryFn)
+    expect(calls[1]?.options).not.toHaveProperty('model')
+    expect(calls[1]?.options).not.toHaveProperty('effort')
+  })
+
+  it('changes the model and effort of the running process', async () => {
+    const { queryFn, calls } = fakeQuery()
+    const session = new AgentSession(config, () => {}, queryFn)
+    await session.setModel('opus')
+    await session.setModel(null)
+    await session.setEffort('max')
+    await session.setEffort(null)
+    expect(calls[0]?.models).toEqual(['opus', undefined])
+    expect(calls[0]?.flagSettings).toEqual([{ effortLevel: 'max' }, { effortLevel: null }])
+  })
+
   it('switches the running process to another permission mode', async () => {
     const { queryFn, calls } = fakeQuery()
     const session = new AgentSession(config, () => {}, queryFn)

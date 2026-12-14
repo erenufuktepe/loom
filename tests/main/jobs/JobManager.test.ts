@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { LoomEvent } from '@shared/models'
+import type { ApprovalMode, ChatChoices, EffortLevel, LoomEvent } from '@shared/models'
 import { PermissionBroker } from '../../../src/main/agent/PermissionBroker'
 import { JobManager, type SessionContext } from '../../../src/main/jobs/JobManager'
 import { JobStore } from '../../../src/main/jobs/JobStore'
@@ -321,48 +321,109 @@ describe('JobManager', () => {
     })
   })
 
-  describe('approval mode', () => {
-    it('opens sessions in auto mode unless told otherwise', () => {
-      chat('a')
-      expect(sessions.last().config.permissionMode).toBe('auto')
+  describe('chat choices', () => {
+    const withChoices = (choices: ChatChoices) =>
+      new JobManager({ jobs, projects, broker, createSession: sessions.factory, emit: () => {}, chatChoices: () => choices, timers })
+
+    it("opens sessions in auto mode with Claude Code's model and effort unless told otherwise", () => {
+      const job = chat('a')
+      expect(job).toMatchObject({ model: null, effort: null, mode: 'auto' })
+      expect(sessions.last().config).toMatchObject({ permissionMode: 'auto' })
+      expect(sessions.last().config).not.toHaveProperty('model')
+      expect(sessions.last().config).not.toHaveProperty('effort')
     })
 
-    it('opens sessions in the mode the setting holds at that moment', () => {
-      let mode: 'auto' | 'acceptEdits' = 'acceptEdits'
-      const custom = new JobManager({
-        jobs,
-        projects,
-        broker,
-        createSession: sessions.factory,
-        emit: () => {},
-        approvalMode: () => mode,
-        timers,
-      })
-      custom.create({ projectId, kind: 'chat', prompt: 'a' })
-      expect(sessions.last().config.permissionMode).toBe('acceptEdits')
-      mode = 'auto'
-      custom.create({ projectId, kind: 'chat', prompt: 'b' })
-      expect(sessions.last().config.permissionMode).toBe('auto')
+    it('gives a new job the last choices, then the ones it was created with', () => {
+      const custom = withChoices({ model: 'sonnet', effort: 'medium', mode: 'acceptEdits' })
+      const defaults = custom.create({ projectId, kind: 'chat', prompt: 'a' })
+      expect(defaults).toMatchObject({ model: 'sonnet', effort: 'medium', mode: 'acceptEdits' })
+      expect(sessions.last().config).toMatchObject({ model: 'sonnet', effort: 'medium', permissionMode: 'acceptEdits' })
+      const explicit = custom.create({ projectId, kind: 'chat', prompt: 'b', model: 'opus', effort: null, mode: 'plan' })
+      expect(explicit).toMatchObject({ model: 'opus', effort: null, mode: 'plan' })
+      expect(sessions.last().config).toMatchObject({ model: 'opus', permissionMode: 'plan' })
+      expect(sessions.last().config).not.toHaveProperty('effort')
       custom.shutdown()
     })
 
-    it('moves open sessions to a new mode', async () => {
-      chat('a')
-      chat('b')
-      await manager.setApprovalMode('default')
-      expect(sessions.all.map((session) => session.modes)).toEqual([['default'], ['default']])
+    it('refuses modes and efforts it does not offer', () => {
+      expect(() => manager.create({ projectId, kind: 'chat', prompt: 'a', mode: 'bypassPermissions' as ApprovalMode })).toThrow(
+        'Unknown approval mode',
+      )
+      expect(() => manager.create({ projectId, kind: 'chat', prompt: 'a', effort: 'huge' as EffortLevel })).toThrow(
+        'Unknown effort',
+      )
+      expect(jobs.list()).toEqual([])
     })
 
-    it('closes an idle session that refuses the new mode, but keeps a running one', async () => {
-      chat('idle')
-      chat('busy')
+    it("opens an old job's session with its stored model, even one no longer offered, and the last mode when it has none", () => {
+      const custom = withChoices({ model: null, effort: null, mode: 'default' })
+      const old = jobs.create({ projectId, title: 'Old', kind: 'chat', skill: null, model: 'claude-retired-1' })
+      custom.send(old.id, 'hello')
+      expect(sessions.last().config).toMatchObject({ model: 'claude-retired-1', permissionMode: 'default' })
+      custom.shutdown()
+    })
+
+    it('applies only the changed choices to an open session, without interrupting its turn', async () => {
+      const job = manager.create({ projectId, kind: 'chat', prompt: 'a', model: 'opus', effort: 'high', mode: 'auto' })
+      const session = sessions.last()
+      const updated = await manager.setChoices(job.id, { model: 'opus', effort: 'low', mode: 'acceptEdits' })
+      expect(updated).toMatchObject({ model: 'opus', effort: 'low', mode: 'acceptEdits' })
+      expect(jobs.get(job.id)).toMatchObject({ model: 'opus', effort: 'low', mode: 'acceptEdits', status: 'running' })
+      expect(events).toContainEqual({ type: 'job', job: updated })
+      expect(session.models).toEqual([])
+      expect(session.efforts).toEqual(['low'])
+      expect(session.modes).toEqual(['acceptEdits'])
+      expect(session.interrupted).toBe(0)
+      expect(session.closed).toBe(false)
+      await manager.setChoices(job.id, { model: null })
+      expect(session.models).toEqual([null])
+    })
+
+    it('switches to Plan and back, in the job and its session', async () => {
+      const job = chat('a')
+      const session = sessions.last()
+      await manager.setChoices(job.id, { mode: 'plan' })
+      expect(jobs.get(job.id)?.mode).toBe('plan')
+      await manager.setChoices(job.id, { mode: 'auto' })
+      expect(jobs.get(job.id)?.mode).toBe('auto')
+      expect(session.modes).toEqual(['plan', 'auto'])
+      session.finishTurn()
+      session.emit({ type: 'closed' })
+      manager.send(job.id, 'next')
+      expect(sessions.last()).not.toBe(session)
+      expect(sessions.last().config.permissionMode).toBe('auto')
+    })
+
+    it('stores the choices of a job without an open session for its next one', async () => {
+      const job = chat('a')
+      sessions.last().finishTurn()
+      timers.fireAll()
+      await manager.setChoices(job.id, { model: 'haiku', effort: 'max' })
+      manager.send(job.id, 'next')
+      expect(sessions.last().config).toMatchObject({ model: 'haiku', effort: 'max' })
+    })
+
+    it('closes an idle session that refuses a change, but keeps a running one', async () => {
+      const idleJob = chat('idle')
+      const busyJob = chat('busy')
       const [idle, busy] = sessions.all
       idle!.finishTurn()
-      idle!.modeError = new Error('refused')
-      busy!.modeError = new Error('refused')
-      await manager.setApprovalMode('default')
+      idle!.choiceError = new Error('refused')
+      busy!.choiceError = new Error('refused')
+      await manager.setChoices(idleJob.id, { mode: 'default' })
+      await manager.setChoices(busyJob.id, { mode: 'default' })
       expect(idle!.closed).toBe(true)
       expect(busy!.closed).toBe(false)
+      expect(jobs.get(idleJob.id)?.mode).toBe('default')
+      expect(jobs.get(busyJob.id)?.mode).toBe('default')
+    })
+
+    it('refuses unknown choices and unknown jobs', async () => {
+      const job = chat('a')
+      await expect(manager.setChoices(job.id, { mode: 'dontAsk' as ApprovalMode })).rejects.toThrow('Unknown approval mode')
+      await expect(manager.setChoices(job.id, { effort: 'huge' as EffortLevel })).rejects.toThrow('Unknown effort')
+      await expect(manager.setChoices('nope', { mode: 'plan' })).rejects.toThrow('Job not found')
+      expect(jobs.get(job.id)?.mode).toBe('auto')
     })
   })
 

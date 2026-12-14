@@ -17,7 +17,10 @@ export function memoryDatabase(): LoomDatabase {
 export class FakeSession implements Session {
   readonly sent: string[] = []
   readonly modes: string[] = []
-  modeError: Error | null = null
+  readonly models: (string | null)[] = []
+  readonly efforts: (string | null)[] = []
+  /** Makes setModel, setEffort and setPermissionMode fail. */
+  choiceError: Error | null = null
   interrupted = 0
   closed = false
 
@@ -36,8 +39,20 @@ export class FakeSession implements Session {
   }
 
   setPermissionMode(mode: string): Promise<void> {
-    if (this.modeError) return Promise.reject(this.modeError)
+    if (this.choiceError) return Promise.reject(this.choiceError)
     this.modes.push(mode)
+    return Promise.resolve()
+  }
+
+  setModel(model: string | null): Promise<void> {
+    if (this.choiceError) return Promise.reject(this.choiceError)
+    this.models.push(model)
+    return Promise.resolve()
+  }
+
+  setEffort(effort: string | null): Promise<void> {
+    if (this.choiceError) return Promise.reject(this.choiceError)
+    this.efforts.push(effort)
     return Promise.resolve()
   }
 
@@ -98,6 +113,10 @@ export interface FakeQueryCall {
   closed: boolean
   /** Modes passed to setPermissionMode, in order. */
   modes: string[]
+  /** Models passed to setModel, in order. */
+  models: (string | undefined)[]
+  /** Settings passed to applyFlagSettings, in order. */
+  flagSettings: Record<string, unknown>[]
 }
 
 /**
@@ -105,11 +124,16 @@ export interface FakeQueryCall {
  * Only the Query methods Loom calls are implemented.
  */
 export function fakeQuery(
-  script: { messages?: SDKMessage[]; account?: Awaited<ReturnType<Query['accountInfo']>>; commands?: Awaited<ReturnType<Query['supportedCommands']>> } = {},
+  script: {
+    messages?: SDKMessage[]
+    account?: Awaited<ReturnType<Query['accountInfo']>>
+    commands?: Awaited<ReturnType<Query['supportedCommands']>>
+    models?: Awaited<ReturnType<Query['supportedModels']>>
+  } = {},
 ): { queryFn: QueryFn; calls: FakeQueryCall[] } {
   const calls: FakeQueryCall[] = []
   const queryFn = ((params: { prompt: string | AsyncIterable<SDKUserMessage>; options?: Options }) => {
-    const call: FakeQueryCall = { ...params, closed: false, modes: [] }
+    const call: FakeQueryCall = { ...params, closed: false, modes: [], models: [], flagSettings: [] }
     calls.push(call)
     async function* stream() {
       for (const message of script.messages ?? []) yield message
@@ -120,11 +144,20 @@ export function fakeQuery(
         call.modes.push(mode)
         return Promise.resolve(undefined)
       },
+      setModel: (model?: string) => {
+        call.models.push(model)
+        return Promise.resolve(undefined)
+      },
+      applyFlagSettings: (settings: Record<string, unknown>) => {
+        call.flagSettings.push(settings)
+        return Promise.resolve(undefined)
+      },
       close: () => {
         call.closed = true
       },
       accountInfo: () => Promise.resolve(script.account ?? {}),
       supportedCommands: () => Promise.resolve(script.commands ?? []),
+      supportedModels: () => Promise.resolve(script.models ?? []),
     }) as unknown as Query
   }) as QueryFn
   return { queryFn, calls }

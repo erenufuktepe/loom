@@ -55,6 +55,21 @@ describe('JobStore', () => {
     expect(newJob().worktree).toBeNull()
   })
 
+  it('stores the model, effort and mode a job runs with', () => {
+    const plain = newJob()
+    expect(plain).toMatchObject({ model: null, effort: null, mode: null })
+    const job = store.create({ projectId, title: 'x', kind: 'chat', skill: null, model: 'opus', effort: 'high', mode: 'plan' })
+    expect(store.get(job.id)).toMatchObject({ model: 'opus', effort: 'high', mode: 'plan' })
+    store.update(job.id, { model: null, effort: 'low', mode: 'auto' })
+    expect(store.get(job.id)).toMatchObject({ model: null, effort: 'low', mode: 'auto' })
+  })
+
+  it('reads an unknown stored effort or mode as none', () => {
+    const job = newJob()
+    database.db.prepare("UPDATE jobs SET effort = 'huge', mode = 'bypassPermissions' WHERE id = ?").run(job.id)
+    expect(store.get(job.id)).toMatchObject({ effort: null, mode: null })
+  })
+
   it('updates only the given fields and bumps updatedAt', () => {
     const job = newJob()
     clock = 2000

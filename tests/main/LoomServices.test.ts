@@ -123,15 +123,33 @@ describe('LoomServices with worktrees', () => {
   const projectId = () => services.projects.list()[0]!.id
   const start = (branch?: string) => handlers['jobs.create']({ projectId: projectId(), kind: 'chat', prompt: 'Fix it', branch })
 
-  it('runs jobs in auto mode and opens later ones in the mode the user picks', async () => {
-    await expect(handlers['settings.approvalMode']()).resolves.toBe('auto')
-    await start()
+  it('gives each new job the choices of the last one created or changed', async () => {
+    await expect(handlers['settings.chatChoices']()).resolves.toEqual({ model: null, effort: null, mode: 'auto' })
+    const first = await start()
     expect(query.calls[0]?.options?.permissionMode).toBe('auto')
 
-    await handlers['settings.setApprovalMode']('acceptEdits')
-    await expect(handlers['settings.approvalMode']()).resolves.toBe('acceptEdits')
+    await handlers['jobs.create']({ projectId: projectId(), kind: 'chat', prompt: 'Go', model: 'opus', effort: 'high' })
+    await expect(handlers['settings.chatChoices']()).resolves.toEqual({ model: 'opus', effort: 'high', mode: 'auto' })
+
+    const changed = await handlers['jobs.setChoices'](first.id, { mode: 'plan' })
+    expect(changed).toMatchObject({ model: null, effort: null, mode: 'plan' })
+    await expect(handlers['settings.chatChoices']()).resolves.toEqual({ model: null, effort: null, mode: 'plan' })
+
     await start()
-    expect(query.calls[1]?.options?.permissionMode).toBe('acceptEdits')
+    expect(query.calls.at(-1)?.options).toMatchObject({ permissionMode: 'plan' })
+    expect(query.calls.at(-1)?.options).not.toHaveProperty('model')
+  })
+
+  it('keeps the old approval mode setting as the starting mode', async () => {
+    services.settings.set('jobs.approvalMode', 'acceptEdits')
+    await expect(handlers['settings.chatChoices']()).resolves.toMatchObject({ mode: 'acceptEdits' })
+    await start()
+    expect(query.calls[0]?.options?.permissionMode).toBe('acceptEdits')
+  })
+
+  it("lists the models Claude Code offers in a project's folder", async () => {
+    await expect(handlers['models.list'](projectId())).resolves.toEqual([])
+    expect(query.calls.at(-1)?.options?.cwd).toBe(repo.path)
   })
 
   it('shows what is not committed yet in the project folder', async () => {
@@ -414,7 +432,10 @@ describe('LoomServices with a remote host', () => {
     host = new FakeHost()
     const database = memoryDatabase()
     standIn = new StandInMachine(home)
-    query = fakeQuery({ commands: [{ name: 'deploy', description: 'Deploy', argumentHint: '' }] })
+    query = fakeQuery({
+      commands: [{ name: 'deploy', description: 'Deploy', argumentHint: '' }],
+      models: [{ value: 'opus', displayName: 'Opus', description: 'Most capable', supportedEffortLevels: ['high'] }],
+    })
     connectTools = vi.fn(() => Promise.resolve(machineTools(standIn, join(home, '.loom', 'worktrees'))))
     const built = machinesFor(database, machineTools(machine, tmpdir()), { connectTools })
     coder = built.coder
@@ -585,6 +606,17 @@ describe('LoomServices with a remote host', () => {
     const project = (await addProject())!
     const skills = await handlers['skills.list'](project.id)
     expect(skills.map((skill) => skill.name)).toEqual(['deploy'])
+    const options = query.calls.at(-1)!.options!
+    expect(options.cwd).toBe(repo.path)
+    expect(options).not.toHaveProperty('pathToClaudeCodeExecutable')
+    options.spawnClaudeCodeProcess!(spawnOptions(['--bar']))
+    expect(standIn.spawned.at(-1)!.args.slice(2)).toEqual(['claude', '--bar'])
+  })
+
+  it('lists the models Claude Code offers inside the workspace', async () => {
+    const project = (await addProject())!
+    const models = await handlers['models.list'](project.id)
+    expect(models).toEqual([{ value: 'opus', displayName: 'Opus', description: 'Most capable', efforts: ['high'] }])
     const options = query.calls.at(-1)!.options!
     expect(options.cwd).toBe(repo.path)
     expect(options).not.toHaveProperty('pathToClaudeCodeExecutable')

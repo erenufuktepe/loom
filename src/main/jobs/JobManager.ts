@@ -1,5 +1,5 @@
 import type {
-  ApprovalMode,
+  ChatChoices,
   Job,
   JobActivity,
   JobStatus,
@@ -13,6 +13,7 @@ import type {
 import { errorMessage, type Session, type SessionConfig, type SessionEvent, type SessionFactory } from '../agent/AgentSession'
 import type { PermissionBroker } from '../agent/PermissionBroker'
 import type { ProjectStore } from '../projects/ProjectStore'
+import { assertChoices } from '../settings/ChatChoicesSetting'
 import type { JobPatch, JobStore } from './JobStore'
 
 export interface Timers {
@@ -40,13 +41,18 @@ export interface JobManagerDeps {
    */
   sessionContext?: (job: Job, project: Project) => SessionContext | Promise<SessionContext>
   claudeExecutable?: string
-  /** Read each time a session opens. Defaults to auto. */
-  approvalMode?: () => ApprovalMode
+  /**
+   * The last choices: a new job's model, effort and mode when its input leaves them out, and the mode of an old job
+   * that has none. Defaults to Claude Code's model and effort in auto mode.
+   */
+  chatChoices?: () => ChatChoices
   maxConcurrent?: number
   idleCloseMs?: number
   timers?: Timers
   now?: () => number
 }
+
+const DEFAULT_CHOICES: ChatChoices = { model: null, effort: null, mode: 'auto' }
 
 const realTimers: Timers = {
   set: (callback, ms) => setTimeout(callback, ms),
@@ -84,6 +90,7 @@ export class JobManager {
   /** Checks the input before anything is created, so a worktree is only made for a job that will exist. */
   validate(input: NewJobInput): string {
     if (!this.deps.projects.get(input.projectId)) throw new Error('Project not found')
+    assertChoices(input)
     const skill = input.kind === 'skill' ? input.skill?.trim() : undefined
     if (input.kind === 'skill' && !skill) throw new Error('A skill job needs a skill')
     const prompt = input.prompt.trim()
@@ -95,6 +102,7 @@ export class JobManager {
   create(input: NewJobInput, worktree: Worktree | null = null): Job {
     const text = this.validate(input)
     const skill = input.kind === 'skill' ? input.skill?.trim() : undefined
+    const last = this.lastChoices()
     const job = this.deps.jobs.create({
       projectId: input.projectId,
       title: input.title?.trim() || titleFrom(text),
@@ -102,6 +110,9 @@ export class JobManager {
       skill: skill ?? null,
       jiraKey: input.jiraKey?.trim() || null,
       worktree,
+      model: input.model !== undefined ? input.model : last.model,
+      effort: input.effort !== undefined ? input.effort : last.effort,
+      mode: input.mode ?? last.mode,
     })
     this.deps.emit({ type: 'job', job })
     this.send(job.id, text)
@@ -161,17 +172,30 @@ export class JobManager {
     this.deps.projects.remove(projectId)
   }
 
-  /** Moves open sessions to the new mode; an idle one that refuses is closed so its next turn starts in it. */
-  async setApprovalMode(mode: ApprovalMode): Promise<void> {
-    await Promise.all(
-      [...this.sessions].map(async ([jobId, session]) => {
-        try {
-          await session.setPermissionMode(mode)
-        } catch {
-          if (!this.active.has(jobId) && this.sessions.get(jobId) === session) this.closeSession(jobId)
-        }
-      }),
-    )
+  /**
+   * Stores the job's new choices and applies the changed ones to its open session, without interrupting a turn. An
+   * idle session that refuses is closed, so the next message opens one with the stored choices.
+   */
+  async setChoices(jobId: string, patch: Partial<ChatChoices>): Promise<Job> {
+    assertChoices(patch)
+    const job = this.deps.jobs.get(jobId)
+    if (!job) throw new Error('Job not found')
+    const changed: Partial<ChatChoices> = {}
+    if (patch.model !== undefined && patch.model !== job.model) changed.model = patch.model
+    if (patch.effort !== undefined && patch.effort !== job.effort) changed.effort = patch.effort
+    if (patch.mode !== undefined && patch.mode !== job.mode) changed.mode = patch.mode
+    if (Object.keys(changed).length === 0) return job
+    const updated = this.updateJob(jobId, changed) ?? job
+    const session = this.sessions.get(jobId)
+    if (!session) return updated
+    try {
+      if (changed.model !== undefined) await session.setModel(changed.model)
+      if (changed.effort !== undefined) await session.setEffort(changed.effort)
+      if (changed.mode !== undefined) await session.setPermissionMode(changed.mode)
+    } catch {
+      if (!this.active.has(jobId) && this.sessions.get(jobId) === session) this.closeSession(jobId)
+    }
+    return updated
   }
 
   /** Called when a permission request for the job opens or closes. */
@@ -197,6 +221,10 @@ export class JobManager {
   shutdown(): void {
     this.opening.clear()
     for (const jobId of [...this.sessions.keys()]) this.closeSession(jobId)
+  }
+
+  private lastChoices(): ChatChoices {
+    return this.deps.chatChoices?.() ?? DEFAULT_CHOICES
   }
 
   private startTurn(jobId: string, text: string): void {
@@ -255,7 +283,9 @@ export class JobManager {
         cwd: context.cwd,
         resume: job.sessionId,
         canUseTool: this.deps.broker.handlerFor(jobId),
-        permissionMode: this.deps.approvalMode?.() ?? 'auto',
+        permissionMode: job.mode ?? this.lastChoices().mode,
+        ...(job.model ? { model: job.model } : {}),
+        ...(job.effort ? { effort: job.effort } : {}),
         claudeExecutable: this.deps.claudeExecutable,
         ...(context.spawn ? { spawn: context.spawn } : {}),
       },

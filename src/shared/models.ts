@@ -97,6 +97,12 @@ export interface Job {
   /** When the current or last turn started; null before the first one. */
   turnStartedAt: number | null
   lastOutcome: TurnOutcome | null
+  /** Null: Claude Code's own default model. */
+  model: string | null
+  /** Null: the model's default effort. */
+  effort: EffortLevel | null
+  /** Null on jobs from before choices were stored: they run in the last chosen mode. */
+  mode: ApprovalMode | null
   createdAt: number
   updatedAt: number
 }
@@ -150,17 +156,39 @@ export interface PermissionRequest {
 
 export type PermissionDecision = 'allow' | 'allow-session' | 'deny'
 
-/** Claude Code permission modes a job can run in; bypassPermissions is left out on purpose. */
-export type ApprovalMode = 'auto' | 'acceptEdits' | 'default'
+/** Claude Code permission modes a job can run in; bypassPermissions and dontAsk are left out on purpose. */
+export type ApprovalMode = 'auto' | 'acceptEdits' | 'default' | 'plan'
 
 export const APPROVAL_MODES: readonly { mode: ApprovalMode; label: string; hint: string }[] = [
   { mode: 'auto', label: 'Auto', hint: 'A classifier approves safe actions and asks you only when unsure' },
   { mode: 'acceptEdits', label: 'Accept edits', hint: 'File edits go through; everything else asks you' },
   { mode: 'default', label: 'Ask me', hint: 'Ask before every risky action' },
+  { mode: 'plan', label: 'Plan', hint: 'Claude plans and proposes changes without making them' },
 ]
 
 export const isApprovalMode = (value: unknown): value is ApprovalMode =>
   APPROVAL_MODES.some((entry) => entry.mode === value)
+
+export type EffortLevel = 'low' | 'medium' | 'high' | 'xhigh' | 'max'
+
+export const EFFORT_LEVELS: readonly EffortLevel[] = ['low', 'medium', 'high', 'xhigh', 'max']
+
+export const isEffortLevel = (value: unknown): value is EffortLevel => EFFORT_LEVELS.includes(value as EffortLevel)
+
+/** What a conversation runs with. Null model or effort: Claude Code's own default. */
+export interface ChatChoices {
+  model: string | null
+  effort: EffortLevel | null
+  mode: ApprovalMode
+}
+
+/** A model Claude Code offers on a machine, with the effort levels it supports (empty: none). */
+export interface ModelOption {
+  value: string
+  displayName: string
+  description: string
+  efforts: EffortLevel[]
+}
 
 export type AuthState =
   /** `subscription`: usage counts against a Claude plan, so the SDK's dollar figures aren't charges. */
@@ -183,6 +211,10 @@ export interface NewJobInput {
   jiraKey?: string
   /** Run the job on this new (or existing) branch in its own worktree. */
   branch?: string
+  /** Choices left out come from the last ones used; null means Claude Code's default. */
+  model?: string | null
+  effort?: EffortLevel | null
+  mode?: ApprovalMode
 }
 
 export interface JiraSite {

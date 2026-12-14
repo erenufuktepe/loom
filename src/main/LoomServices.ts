@@ -3,12 +3,13 @@ import { homedir } from 'node:os'
 import type {
   CompareScope,
   CompareSides,
-  ApprovalMode,
+  ChatChoices,
   FileChange,
   FolderListing,
   Host,
   Job,
   LoomEvent,
+  ModelOption,
   NewJobInput,
   Project,
   ProjectLists,
@@ -36,7 +37,7 @@ import type { Machine, ProcessMachine } from './machines/Machine'
 import type { MachineRegistry, MachineTools } from './machines/MachineRegistry'
 import { checkRemoteClaude, killStale, remoteSpawner, type RemoteClaude } from './machines/remoteClaude'
 import { ProjectStore } from './projects/ProjectStore'
-import { ApprovalModeSetting } from './settings/ApprovalModeSetting'
+import { ChatChoicesSetting } from './settings/ChatChoicesSetting'
 import { SettingsStore } from './settings/SettingsStore'
 
 const RESCAN_INTERVAL_MS = 2000
@@ -76,7 +77,7 @@ export class LoomServices {
   readonly manager: JobManager
   readonly probe: ClaudeProbe
   readonly settings: SettingsStore
-  readonly approvalMode: ApprovalModeSetting
+  readonly chatChoices: ChatChoicesSetting
   readonly jira: JiraService
   readonly github: GitHubService
   private readonly hosts: HostStore
@@ -97,7 +98,7 @@ export class LoomServices {
     this.now = options.now ?? Date.now
     this.github = github ?? new GitHubService()
     this.settings = new SettingsStore(database)
-    this.approvalMode = new ApprovalModeSetting(this.settings)
+    this.chatChoices = new ChatChoicesSetting(this.settings)
     this.jira = new JiraService(atlassian.mcp, this.settings, atlassian.auth, (status) =>
       host.emit({ type: 'jira', status }),
     )
@@ -121,7 +122,7 @@ export class LoomServices {
       projects: this.projects,
       broker: this.broker,
       claudeExecutable,
-      approvalMode: () => this.approvalMode.get(),
+      chatChoices: () => this.chatChoices.get(),
       emit: (event) => host.emit(event),
       createSession: (config, onEvent) => new AgentSession(config, onEvent, queryFn),
       sessionContext: (job, project) => this.sessionContext(job, project),
@@ -155,6 +156,7 @@ export class LoomServices {
         return (await this.toolsOf(project)).worktrees.projectChanges(project.path)
       },
       'skills.list': (projectId) => this.skills(projectId),
+      'models.list': (projectId) => this.models(projectId),
       'coder.status': () => this.coder.status(),
       'coder.workspaces': () => this.coder.workspaces(),
       'hosts.list': () => Promise.resolve({ hosts: this.hosts.list(), states: this.machines.states() }),
@@ -167,6 +169,7 @@ export class LoomServices {
       'jobs.send': (jobId, text) => Promise.resolve(this.manager.send(jobId, text)),
       'jobs.stop': (jobId) => this.manager.stop(jobId),
       'jobs.remove': (jobId) => this.removeJob(jobId),
+      'jobs.setChoices': (jobId, patch) => this.setChoices(jobId, patch),
       'jobs.transcript': (jobId) => Promise.resolve(this.jobs.transcript(jobId)),
       'jobs.changes': (jobId) => this.changes(jobId),
       'jobs.openFolder': (jobId) => this.openFolder(jobId),
@@ -189,8 +192,7 @@ export class LoomServices {
       },
       'permissions.pending': () => Promise.resolve(this.broker.pendingRequests()),
       'permissions.respond': (requestId, decision) => Promise.resolve(this.broker.respond(requestId, decision)),
-      'settings.approvalMode': () => Promise.resolve(this.approvalMode.get()),
-      'settings.setApprovalMode': (mode) => this.setApprovalMode(mode),
+      'settings.chatChoices': () => Promise.resolve(this.chatChoices.get()),
       'github.pullRequests': () => this.github.pullRequests(),
       'jira.status': () => Promise.resolve(this.jira.status()),
       'jira.connect': () => this.jira.connect(),
@@ -262,6 +264,13 @@ export class LoomServices {
     return this.probe.skills(project.path, (await this.probeHost(project.hostId)).on)
   }
 
+  /** The models Claude Code offers in a project's folder, on the project's machine. */
+  private async models(projectId: string): Promise<ModelOption[]> {
+    const project = this.requireProject(projectId)
+    if (project.hostId === null) return this.probe.models(project.path)
+    return this.probe.models(project.path, { on: (await this.probeHost(project.hostId)).on })
+  }
+
   private async createJob(input: NewJobInput): Promise<Job> {
     this.manager.validate(input)
     const project = this.requireProject(input.projectId)
@@ -275,7 +284,19 @@ export class LoomServices {
       throw error
     }
     if (job.jiraKey) this.jira.rememberFolder(job.jiraKey, job.projectId)
+    this.rememberChoices(job)
     return job
+  }
+
+  private async setChoices(jobId: string, patch: Partial<ChatChoices>): Promise<Job> {
+    const job = await this.manager.setChoices(jobId, patch)
+    this.rememberChoices(job)
+    return job
+  }
+
+  /** The job's choices become the next new job's. */
+  private rememberChoices(job: Job): void {
+    this.chatChoices.set({ model: job.model, effort: job.effort, mode: job.mode ?? this.chatChoices.get().mode })
   }
 
   /**
@@ -330,11 +351,6 @@ export class LoomServices {
       }
     }
     this.manager.removeProject(projectId)
-  }
-
-  private async setApprovalMode(mode: ApprovalMode): Promise<void> {
-    this.approvalMode.set(mode)
-    await this.manager.setApprovalMode(mode)
   }
 
   private async repoInfo(projectId: string): Promise<RepoInfo | null> {

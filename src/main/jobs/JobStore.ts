@@ -1,5 +1,17 @@
 import { randomUUID } from 'node:crypto'
-import type { Job, JobKind, JobStatus, TranscriptEntry, TranscriptItem, TurnOutcome, Worktree } from '@shared/models'
+import {
+  isApprovalMode,
+  isEffortLevel,
+  type ApprovalMode,
+  type EffortLevel,
+  type Job,
+  type JobKind,
+  type JobStatus,
+  type TranscriptEntry,
+  type TranscriptItem,
+  type TurnOutcome,
+  type Worktree,
+} from '@shared/models'
 import type { LoomDatabase } from '../db/LoomDatabase'
 
 interface JobRow {
@@ -15,11 +27,16 @@ interface JobRow {
   cost_usd: number
   turn_started_at: number | null
   last_outcome: TurnOutcome | null
+  model: string | null
+  effort: string | null
+  mode: string | null
   created_at: number
   updated_at: number
 }
 
-export type JobPatch = Partial<Pick<Job, 'title' | 'sessionId' | 'status' | 'costUsd' | 'turnStartedAt' | 'lastOutcome'>>
+export type JobPatch = Partial<
+  Pick<Job, 'title' | 'sessionId' | 'status' | 'costUsd' | 'turnStartedAt' | 'lastOutcome' | 'model' | 'effort' | 'mode'>
+>
 
 const COLUMNS: Record<keyof JobPatch, string> = {
   title: 'title',
@@ -28,6 +45,9 @@ const COLUMNS: Record<keyof JobPatch, string> = {
   costUsd: 'cost_usd',
   turnStartedAt: 'turn_started_at',
   lastOutcome: 'last_outcome',
+  model: 'model',
+  effort: 'effort',
+  mode: 'mode',
 }
 
 export class JobStore {
@@ -43,6 +63,9 @@ export class JobStore {
     skill: string | null
     jiraKey?: string | null
     worktree?: Worktree | null
+    model?: string | null
+    effort?: EffortLevel | null
+    mode?: ApprovalMode | null
   }): Job {
     const at = this.now()
     const job: Job = {
@@ -58,13 +81,17 @@ export class JobStore {
       costUsd: 0,
       turnStartedAt: null,
       lastOutcome: null,
+      model: input.model ?? null,
+      effort: input.effort ?? null,
+      mode: input.mode ?? null,
       createdAt: at,
       updatedAt: at,
     }
     this.database.db
       .prepare(
-        `INSERT INTO jobs (id, project_id, title, kind, skill, jira_key, worktree, session_id, status, cost_usd, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO jobs (id, project_id, title, kind, skill, jira_key, worktree, session_id, status, cost_usd, model, effort, mode,
+           created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         job.id,
@@ -77,6 +104,9 @@ export class JobStore {
         null,
         job.status,
         0,
+        job.model,
+        job.effort,
+        job.mode,
         at,
         at,
       )
@@ -149,6 +179,10 @@ function toJob(row: JobRow): Job {
     costUsd: row.cost_usd,
     turnStartedAt: row.turn_started_at,
     lastOutcome: row.last_outcome,
+    model: row.model,
+    // Values a later version wrote, or a hand edit, read as no choice.
+    effort: isEffortLevel(row.effort) ? row.effort : null,
+    mode: isApprovalMode(row.mode) ? row.mode : null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   }

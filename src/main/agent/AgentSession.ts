@@ -7,7 +7,7 @@ import type {
   SpawnOptions,
   query,
 } from '@anthropic-ai/claude-agent-sdk'
-import type { ApprovalMode } from '@shared/models'
+import type { ApprovalMode, EffortLevel } from '@shared/models'
 import { MessageNormalizer, type NormalizedMessage } from './MessageNormalizer'
 import { MessageQueue } from './MessageQueue'
 
@@ -20,6 +20,10 @@ export interface SessionConfig {
   resume: string | null
   canUseTool: CanUseTool
   permissionMode: ApprovalMode
+  /** Left out: Claude Code's own default model. */
+  model?: string
+  /** Left out: the model's default effort. */
+  effort?: EffortLevel
   claudeExecutable?: string
   /** Starts Claude Code somewhere else (a Coder workspace) instead of the local CLI. */
   spawn?: (options: SpawnOptions) => SpawnedProcess
@@ -31,6 +35,10 @@ export interface Session {
   interrupt(): Promise<void>
   /** Switches the running process to another permission mode. */
   setPermissionMode(mode: ApprovalMode): Promise<void>
+  /** Switches the running process to another model; null is Claude Code's default. */
+  setModel(model: string | null): Promise<void>
+  /** Changes the running process's effort; null is the model's default. */
+  setEffort(effort: EffortLevel | null): Promise<void>
   close(): void
 }
 
@@ -65,6 +73,8 @@ export class AgentSession implements Session {
       abortController,
       canUseTool: config.canUseTool,
       permissionMode: config.permissionMode,
+      ...(config.model ? { model: config.model } : {}),
+      ...(config.effort ? { effort: config.effort } : {}),
       settingSources: ['user', 'project', 'local'],
       systemPrompt: { type: 'preset', preset: 'claude_code' },
       includePartialMessages: true,
@@ -82,6 +92,14 @@ export class AgentSession implements Session {
 
   async setPermissionMode(mode: ApprovalMode): Promise<void> {
     await this.query.setPermissionMode(mode)
+  }
+
+  async setModel(model: string | null): Promise<void> {
+    await this.query.setModel(model ?? undefined)
+  }
+
+  async setEffort(effort: EffortLevel | null): Promise<void> {
+    await this.query.applyFlagSettings({ effortLevel: effort })
   }
 
   close(): void {

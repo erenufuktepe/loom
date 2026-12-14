@@ -21,6 +21,7 @@ const api: LoomApi = {
     changes: invoke('projects.changes'),
   },
   skills: { list: invoke('skills.list') },
+  models: { list: invoke('models.list') },
   coder: { status: invoke('coder.status'), workspaces: invoke('coder.workspaces') },
   hosts: {
     list: invoke('hosts.list'),
@@ -35,6 +36,7 @@ const api: LoomApi = {
     send: invoke('jobs.send'),
     stop: invoke('jobs.stop'),
     remove: invoke('jobs.remove'),
+    setChoices: invoke('jobs.setChoices'),
     transcript: invoke('jobs.transcript'),
     changes: invoke('jobs.changes'),
     openFolder: invoke('jobs.openFolder'),
@@ -45,10 +47,7 @@ const api: LoomApi = {
     pending: invoke('permissions.pending'),
     respond: invoke('permissions.respond'),
   },
-  settings: {
-    approvalMode: invoke('settings.approvalMode'),
-    setApprovalMode: invoke('settings.setApprovalMode'),
-  },
+  settings: { chatChoices: invoke('settings.chatChoices') },
   github: { pullRequests: invoke('github.pullRequests') },
   jira: {
     status: invoke('jira.status'),
