@@ -51,6 +51,44 @@ const MIGRATIONS: readonly string[] = [
   ALTER TABLE projects ADD COLUMN root_id TEXT REFERENCES project_roots(id) ON DELETE SET NULL;
   ALTER TABLE projects ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0;
   `,
+  // Hosts, and \`UNIQUE (host_id, path)\` in place of \`path UNIQUE\`: both tables are rebuilt. Foreign keys are off while
+  // migrating (see migrate), so dropping projects does not cascade into jobs.
+  `
+  CREATE TABLE hosts (
+    id TEXT PRIMARY KEY,
+    kind TEXT NOT NULL,
+    workspace TEXT NOT NULL,
+    agent TEXT,
+    label TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    UNIQUE (kind, workspace, agent)
+  );
+  CREATE TABLE project_roots_new (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    path TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    host_id TEXT REFERENCES hosts(id),
+    UNIQUE (host_id, path)
+  );
+  INSERT INTO project_roots_new (id, name, path, created_at) SELECT id, name, path, created_at FROM project_roots;
+  DROP TABLE project_roots;
+  ALTER TABLE project_roots_new RENAME TO project_roots;
+  CREATE TABLE projects_new (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    path TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    root_id TEXT REFERENCES project_roots(id) ON DELETE SET NULL,
+    hidden INTEGER NOT NULL DEFAULT 0,
+    host_id TEXT REFERENCES hosts(id),
+    UNIQUE (host_id, path)
+  );
+  INSERT INTO projects_new (id, name, path, created_at, root_id, hidden)
+    SELECT id, name, path, created_at, root_id, hidden FROM projects;
+  DROP TABLE projects;
+  ALTER TABLE projects_new RENAME TO projects;
+  `,
 ]
 
 export class LoomDatabase {
@@ -80,11 +118,21 @@ export class LoomDatabase {
 
   private migrate(): void {
     const row = this.db.prepare('PRAGMA user_version').get() as { user_version: number }
-    for (let version = row.user_version; version < MIGRATIONS.length; version++) {
-      this.transaction(() => {
-        this.db.exec(MIGRATIONS[version]!)
-        this.db.exec(`PRAGMA user_version = ${version + 1}`)
-      })
+    if (row.user_version >= MIGRATIONS.length) return
+    // Rebuilding a table means dropping it, which would cascade into its children (projects -> jobs -> transcript).
+    // The pragma cannot change inside a transaction, so it is off around the whole run and checked at the end.
+    this.db.exec('PRAGMA foreign_keys = OFF')
+    try {
+      for (let version = row.user_version; version < MIGRATIONS.length; version++) {
+        this.transaction(() => {
+          this.db.exec(MIGRATIONS[version]!)
+          this.db.exec(`PRAGMA user_version = ${version + 1}`)
+          const broken = this.db.prepare('PRAGMA foreign_key_check').all()
+          if (broken.length > 0) throw new Error(`Migration ${version + 1} left broken foreign keys`)
+        })
+      }
+    } finally {
+      this.db.exec('PRAGMA foreign_keys = ON')
     }
   }
 }

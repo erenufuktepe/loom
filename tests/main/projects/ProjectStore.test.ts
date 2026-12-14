@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { HostStore } from '../../../src/main/machines/HostStore'
 import { ProjectStore } from '../../../src/main/projects/ProjectStore'
 import { memoryDatabase } from '../../fixtures'
 
@@ -32,6 +33,46 @@ describe('ProjectStore', () => {
     expect(store.get(project.id)).toBeNull()
   })
 
+  describe('hosts', () => {
+    it('keeps the same path on different hosts as separate projects', () => {
+      const database = memoryDatabase()
+      const host = new HostStore(database).add({ workspace: 'alice/dev', agent: null })
+      const store = new ProjectStore(database)
+      const local = store.add('/home/coder/app', null)
+      const remote = store.add('/home/coder/app', host.id)
+      expect(remote.id).not.toBe(local.id)
+      expect(local.hostId).toBeNull()
+      expect(remote.hostId).toBe(host.id)
+      expect(store.add('/home/coder/app', host.id).id).toBe(remote.id)
+      expect(store.add('/home/coder/app').id).toBe(local.id)
+      expect(store.list()).toHaveLength(2)
+    })
+
+    it('keeps the same root path on different hosts as separate roots', () => {
+      const database = memoryDatabase()
+      const host = new HostStore(database).add({ workspace: 'alice/dev', agent: null })
+      const store = new ProjectStore(database)
+      const local = store.addRoot('/home/coder')
+      const remote = store.addRoot('/home/coder', host.id)
+      expect(remote.id).not.toBe(local.id)
+      expect(remote.hostId).toBe(host.id)
+      expect(store.addRoot('/home/coder', host.id).id).toBe(remote.id)
+      expect(store.addRoot('/home/coder').id).toBe(local.id)
+      expect(store.roots()).toHaveLength(2)
+    })
+
+    it('syncs a remote root without touching a local project at the same path', () => {
+      const database = memoryDatabase()
+      const host = new HostStore(database).add({ workspace: 'alice/dev', agent: null })
+      const store = new ProjectStore(database)
+      const local = store.add('/home/coder/app')
+      const root = store.addRoot('/home/coder', host.id)
+      store.sync(root.id, ['/home/coder/app'], () => false)
+      expect(store.get(local.id)!.rootId).toBeNull()
+      expect(store.list().filter((p) => p.hostId === host.id)).toHaveLength(1)
+    })
+  })
+
   describe('linked folders', () => {
     const none = () => false
 
@@ -39,7 +80,7 @@ describe('ProjectStore', () => {
       const store = new ProjectStore(memoryDatabase())
       const root = store.addRoot('/r')
       expect(store.addRoot('/r').id).toBe(root.id)
-      expect(store.roots()).toEqual([{ id: root.id, name: 'r', path: '/r', hiddenCount: 0 }])
+      expect(store.roots()).toEqual([{ id: root.id, name: 'r', path: '/r', hiddenCount: 0, hostId: null }])
     })
 
     it('sync adds new repos under the root', () => {

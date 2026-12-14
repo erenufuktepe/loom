@@ -20,6 +20,8 @@ export interface Project {
   createdAt: number
   /** The linked folder this repo was found in; null for a project added on its own. */
   rootId: string | null
+  /** The Coder workspace the folder lives in; null for a folder on this machine. */
+  hostId: string | null
 }
 
 /** A folder whose git repos are all projects, rescanned at startup and on window focus. */
@@ -29,6 +31,16 @@ export interface ProjectRoot {
   path: string
   /** Repos you removed from the list; they stay hidden through rescans. */
   hiddenCount: number
+  hostId: string | null
+}
+
+/** A Coder workspace that projects and linked folders can live on. */
+export interface Host {
+  id: string
+  kind: 'coder'
+  workspace: string
+  agent: string | null
+  label: string
 }
 
 export interface ProjectLists {

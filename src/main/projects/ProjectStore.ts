@@ -10,6 +10,7 @@ interface ProjectRow {
   created_at: number
   root_id: string | null
   hidden: number
+  host_id: string | null
 }
 
 interface RootRow {
@@ -17,6 +18,7 @@ interface RootRow {
   name: string
   path: string
   hidden_count: number
+  host_id: string | null
 }
 
 type HasJobs = (projectId: string) => boolean
@@ -38,10 +40,11 @@ export class ProjectStore {
   }
 
   /** Adding a folder that is already a project returns the existing one. */
-  add(path: string): Project {
-    const existing = this.database.db.prepare('SELECT * FROM projects WHERE path = ?').get(path)
+  add(path: string, hostId: string | null = null): Project {
+    // NULLs are distinct in UNIQUE constraints, so the same local path is caught here rather than by the table.
+    const existing = this.database.db.prepare('SELECT * FROM projects WHERE path = ? AND host_id IS ?').get(path, hostId)
     if (existing) return toProject(existing as unknown as ProjectRow)
-    return this.insert(path, null)
+    return this.insert(path, null, hostId)
   }
 
   remove(id: string): void {
@@ -51,11 +54,17 @@ export class ProjectStore {
   roots(): ProjectRoot[] {
     const rows = this.database.db
       .prepare(
-        `SELECT r.id, r.name, r.path, (SELECT COUNT(*) FROM projects p WHERE p.root_id = r.id AND p.hidden = 1) AS hidden_count
+        `SELECT r.id, r.name, r.path, r.host_id, (SELECT COUNT(*) FROM projects p WHERE p.root_id = r.id AND p.hidden = 1) AS hidden_count
          FROM project_roots r ORDER BY r.name COLLATE NOCASE`,
       )
       .all() as unknown as RootRow[]
-    return rows.map((row) => ({ id: row.id, name: row.name, path: row.path, hiddenCount: Number(row.hidden_count) }))
+    return rows.map((row) => ({
+      id: row.id,
+      name: row.name,
+      path: row.path,
+      hiddenCount: Number(row.hidden_count),
+      hostId: row.host_id,
+    }))
   }
 
   getRoot(id: string): ProjectRoot | null {
@@ -63,14 +72,15 @@ export class ProjectStore {
   }
 
   /** Linking a folder that is already linked returns the existing root. */
-  addRoot(path: string): ProjectRoot {
-    const existing = this.roots().find((root) => root.path === path)
+  addRoot(path: string, hostId: string | null = null): ProjectRoot {
+    const existing = this.roots().find((root) => root.path === path && root.hostId === hostId)
     if (existing) return existing
     const id = randomUUID()
+    const name = basename(path) || path
     this.database.db
-      .prepare('INSERT INTO project_roots (id, name, path, created_at) VALUES (?, ?, ?, ?)')
-      .run(id, basename(path) || path, path, this.now())
-    return { id, name: basename(path) || path, path, hiddenCount: 0 }
+      .prepare('INSERT INTO project_roots (id, name, path, created_at, host_id) VALUES (?, ?, ?, ?, ?)')
+      .run(id, name, path, this.now(), hostId)
+    return { id, name, path, hiddenCount: 0, hostId }
   }
 
   /**
@@ -81,13 +91,14 @@ export class ProjectStore {
   sync(rootId: string, repoPaths: string[], hasJobs: HasJobs): boolean {
     return this.database.transaction(() => {
       let changed = false
+      const hostId = this.getRoot(rootId)?.hostId ?? null
       const found = new Set(repoPaths)
       for (const path of repoPaths) {
-        const row = this.database.db.prepare('SELECT * FROM projects WHERE path = ?').get(path) as unknown as
-          | ProjectRow
-          | undefined
+        const row = this.database.db
+          .prepare('SELECT * FROM projects WHERE path = ? AND host_id IS ?')
+          .get(path, hostId) as unknown as ProjectRow | undefined
         if (!row) {
-          this.insert(path, rootId)
+          this.insert(path, rootId, hostId)
           changed = true
         } else if (row.root_id !== rootId) {
           this.database.db.prepare('UPDATE projects SET root_id = ? WHERE id = ?').run(rootId, row.id)
@@ -125,11 +136,18 @@ export class ProjectStore {
     })
   }
 
-  private insert(path: string, rootId: string | null): Project {
-    const project: Project = { id: randomUUID(), name: basename(path) || path, path, createdAt: this.now(), rootId }
+  private insert(path: string, rootId: string | null, hostId: string | null): Project {
+    const project: Project = {
+      id: randomUUID(),
+      name: basename(path) || path,
+      path,
+      createdAt: this.now(),
+      rootId,
+      hostId,
+    }
     this.database.db
-      .prepare('INSERT INTO projects (id, name, path, created_at, root_id) VALUES (?, ?, ?, ?, ?)')
-      .run(project.id, project.name, project.path, project.createdAt, rootId)
+      .prepare('INSERT INTO projects (id, name, path, created_at, root_id, host_id) VALUES (?, ?, ?, ?, ?, ?)')
+      .run(project.id, project.name, project.path, project.createdAt, rootId, hostId)
     return project
   }
 
@@ -139,5 +157,5 @@ export class ProjectStore {
 }
 
 function toProject(row: ProjectRow): Project {
-  return { id: row.id, name: row.name, path: row.path, createdAt: row.created_at, rootId: row.root_id }
+  return { id: row.id, name: row.name, path: row.path, createdAt: row.created_at, rootId: row.root_id, hostId: row.host_id }
 }
