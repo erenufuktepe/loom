@@ -57,7 +57,7 @@ class LoomApp {
       queryFn: query,
       host: {
         emit: (event) => this.emit(event),
-        pickFolder: () => this.pickFolder(),
+        pickFolder: (title) => this.pickFolder(title),
         notify: (title, body) => this.notify(title, body),
         openFolder: (path) => this.openFolder(path),
         confirm: (question) => this.confirm(question),
@@ -87,6 +87,9 @@ class LoomApp {
       },
     })
     window.once('ready-to-show', () => window.show())
+    // Linked folders pick up repos cloned since: once the page can hear about them, then on every focus.
+    window.webContents.once('did-finish-load', () => void this.services?.rescan(true))
+    window.on('focus', () => void this.services?.rescan())
     window.on('closed', () => {
       if (this.window === window) this.window = null
     })
@@ -109,8 +112,8 @@ class LoomApp {
     this.window?.webContents.send(EVENT_CHANNEL, event)
   }
 
-  private async pickFolder(): Promise<string | null> {
-    const options = { title: 'Add a project folder', properties: ['openDirectory' as const] }
+  private async pickFolder(title = 'Add a project folder'): Promise<string | null> {
+    const options = { title, properties: ['openDirectory' as const] }
     const result = this.window
       ? await dialog.showOpenDialog(this.window, options)
       : await dialog.showOpenDialog(options)

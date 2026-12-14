@@ -11,6 +11,8 @@ import type {
   PermissionDecision,
   PermissionRequest,
   Project,
+  ProjectLists,
+  ProjectRoot,
   RepoInfo,
   SkillInfo,
   FileChange,
@@ -26,9 +28,16 @@ export interface LoomApi {
     check(): Promise<AuthState>
   }
   projects: {
-    list(): Promise<Project[]>
+    list(): Promise<ProjectLists>
     add(): Promise<Project | null>
+    /** Deletes a project added on its own; hides a repo of a linked folder. */
     remove(projectId: string): Promise<void>
+    /** Picks a folder and makes each git repo directly inside it a project. */
+    linkRoot(): Promise<ProjectRoot | null>
+    unlinkRoot(rootId: string): Promise<void>
+    /** Looks for new or deleted repos in every linked folder now. */
+    rescan(): Promise<void>
+    showHidden(rootId: string): Promise<void>
     /** Null when the folder isn't in a git repository. */
     repo(projectId: string): Promise<RepoInfo | null>
     /** What isn't committed yet in the project's repository, against HEAD. */
@@ -96,6 +105,10 @@ export const INVOKE_CHANNELS: readonly InvokeChannel[] = [
   'projects.list',
   'projects.add',
   'projects.remove',
+  'projects.linkRoot',
+  'projects.unlinkRoot',
+  'projects.rescan',
+  'projects.showHidden',
   'projects.repo',
   'projects.changes',
   'skills.list',

@@ -1,10 +1,11 @@
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { LoomServices } from '../../src/main/LoomServices'
 import { Git } from '../../src/main/git/Git'
 import { WorktreeManager } from '../../src/main/git/WorktreeManager'
+import { RepoScanner } from '../../src/main/projects/RepoScanner'
 import { FakeHost, FakeJiraAuth, FakeToolCaller, fakeQuery, memoryDatabase, tempRepo } from '../fixtures'
 
 describe('LoomServices with worktrees', () => {
@@ -190,5 +191,108 @@ describe('LoomServices with worktrees', () => {
     expect(existsSync(clean.worktree!.root)).toBe(false)
     expect(existsSync(dirty.worktree!.root)).toBe(true)
     expect(services.jobs.list()).toEqual([])
+  })
+})
+
+describe('LoomServices with linked project folders', () => {
+  class FakeScanner extends RepoScanner {
+    repos: string[] | null = []
+    calls = 0
+    override listRepos(): Promise<string[] | null> {
+      this.calls++
+      return Promise.resolve(this.repos)
+    }
+  }
+
+  let repo: ReturnType<typeof tempRepo>
+  let host: FakeHost
+  let scanner: FakeScanner
+  let clock: number
+  let services: LoomServices
+  let handlers: ReturnType<LoomServices['handlers']>
+
+  const projectEvents = () => host.events.filter((event) => event.type === 'projects').length
+
+  beforeEach(async () => {
+    repo = tempRepo()
+    host = new FakeHost()
+    host.folder = '/repos'
+    scanner = new FakeScanner()
+    scanner.repos = [repo.path, '/repos/other']
+    clock = 0
+    services = new LoomServices({
+      database: memoryDatabase(),
+      queryFn: fakeQuery().queryFn,
+      host,
+      atlassian: { mcp: new FakeToolCaller(), auth: new FakeJiraAuth() },
+      worktrees: new WorktreeManager(new Git(), tmpdir()),
+      scanner,
+      now: () => clock,
+    })
+    handlers = services.handlers()
+    await handlers['projects.linkRoot']()
+  })
+
+  afterEach(() => {
+    services.shutdown()
+    repo.cleanup()
+  })
+
+  it('links a folder and lists its repos as projects', async () => {
+    const { projects, roots } = await handlers['projects.list']()
+    expect(roots).toMatchObject([{ name: 'repos', path: '/repos', hiddenCount: 0 }])
+    expect(projects.map((p) => [p.path, p.rootId])).toEqual(
+      [repo.path, '/repos/other'].sort((a, b) => basename(a).localeCompare(basename(b))).map((p) => [p, roots[0]!.id]),
+    )
+    expect(projectEvents()).toBe(1)
+  })
+
+  it('rescan emits only when something changed', async () => {
+    await services.rescan(true)
+    expect(projectEvents()).toBe(1)
+    scanner.repos = [...scanner.repos!, '/repos/new']
+    await services.rescan(true)
+    expect(projectEvents()).toBe(2)
+  })
+
+  it('rescans within 2 s are skipped', async () => {
+    const before = scanner.calls
+    clock = 10_000
+    await services.rescan()
+    clock = 10_500
+    await services.rescan()
+    clock = 11_500
+    await services.rescan()
+    expect(scanner.calls - before).toBe(1)
+    clock = 12_500
+    await services.rescan()
+    expect(scanner.calls - before).toBe(2)
+  })
+
+  it('skips a root that is missing', async () => {
+    scanner.repos = null
+    await services.rescan(true)
+    expect((await handlers['projects.list']()).projects).toHaveLength(2)
+    expect(projectEvents()).toBe(1)
+  })
+
+  it('removing a linked repo hides it and keeps its jobs', async () => {
+    const project = (await handlers['projects.list']()).projects.find((p) => p.path === repo.path)!
+    await handlers['jobs.create']({ projectId: project.id, kind: 'chat', prompt: 'Fix it' })
+    await handlers['projects.remove'](project.id)
+    expect(services.jobs.list()).toHaveLength(1)
+    const lists = await handlers['projects.list']()
+    expect(lists.projects.map((p) => p.path)).toEqual(['/repos/other'])
+    expect(lists.roots[0]!.hiddenCount).toBe(1)
+    await handlers['projects.showHidden'](lists.roots[0]!.id)
+    expect((await handlers['projects.list']()).projects).toHaveLength(2)
+  })
+
+  it('unlinking keeps repos with jobs as projects of their own', async () => {
+    const lists = await handlers['projects.list']()
+    const project = lists.projects.find((p) => p.path === repo.path)!
+    await handlers['jobs.create']({ projectId: project.id, kind: 'chat', prompt: 'Fix it' })
+    await handlers['projects.unlinkRoot'](lists.roots[0]!.id)
+    expect(await handlers['projects.list']()).toEqual({ projects: [{ ...project, rootId: null }], roots: [] })
   })
 })

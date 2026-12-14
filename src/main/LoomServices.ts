@@ -8,6 +8,8 @@ import type {
   LoomEvent,
   NewJobInput,
   Project,
+  ProjectLists,
+  ProjectRoot,
   RepoInfo,
   SaveResult,
 } from '@shared/models'
@@ -25,12 +27,15 @@ import { JiraService, type JiraAuth } from './jira/JiraService'
 import { JobManager } from './jobs/JobManager'
 import { JobStore } from './jobs/JobStore'
 import { ProjectStore } from './projects/ProjectStore'
+import { RepoScanner } from './projects/RepoScanner'
 import { ApprovalModeSetting } from './settings/ApprovalModeSetting'
 import { SettingsStore } from './settings/SettingsStore'
 
+const RESCAN_INTERVAL_MS = 2000
+
 export interface ServiceHost {
   emit(event: LoomEvent): void
-  pickFolder(): Promise<string | null>
+  pickFolder(title?: string): Promise<string | null>
   notify(title: string, body: string): void
   openFolder(path: string): Promise<void>
   /** Asks a yes/no question in a native dialog. */
@@ -44,6 +49,8 @@ export interface LoomServicesOptions {
   atlassian: { mcp: ToolCaller; auth: JiraAuth }
   worktrees: WorktreeManager
   github?: GitHubService
+  scanner?: RepoScanner
+  now?: () => number
   files?: FileService
   claudeExecutable?: string
 }
@@ -62,9 +69,15 @@ export class LoomServices {
   readonly github: GitHubService
   readonly files: FileService
   private readonly host: ServiceHost
+  private readonly scanner: RepoScanner
+  private readonly now: () => number
+  private lastScanAt: number | null = null
 
-  constructor({ database, queryFn, host, atlassian, worktrees, github, files, claudeExecutable }: LoomServicesOptions) {
+  constructor(options: LoomServicesOptions) {
+    const { database, queryFn, host, atlassian, worktrees, github, files, claudeExecutable } = options
     this.host = host
+    this.scanner = options.scanner ?? new RepoScanner()
+    this.now = options.now ?? Date.now
     this.files = files ?? new FileService(new Git())
     this.github = github ?? new GitHubService()
     this.worktrees = worktrees
@@ -103,9 +116,20 @@ export class LoomServices {
   handlers(): Handlers {
     return {
       'auth.check': () => this.probe.auth(homedir()),
-      'projects.list': () => Promise.resolve(this.projects.list()),
+      'projects.list': () => Promise.resolve(this.projectLists()),
       'projects.add': () => this.addProject(),
       'projects.remove': (projectId) => this.removeProject(projectId),
+      'projects.linkRoot': () => this.linkRoot(),
+      'projects.unlinkRoot': (rootId) => this.unlinkRoot(rootId),
+      'projects.rescan': async () => {
+        await this.rescan(true)
+        this.emitProjects()
+      },
+      'projects.showHidden': (rootId) => {
+        this.projects.showHidden(rootId)
+        this.emitProjects()
+        return Promise.resolve()
+      },
       'projects.repo': (projectId) => this.repoInfo(projectId),
       'projects.changes': (projectId) => this.worktrees.projectChanges(this.requireProject(projectId).path),
       'skills.list': (projectId) => this.probe.skills(this.requireProject(projectId).path),
@@ -179,6 +203,12 @@ export class LoomServices {
   /** Clean worktrees go with the project; ones with uncommitted edits are left on disk. */
   private async removeProject(projectId: string): Promise<void> {
     const project = this.requireProject(projectId)
+    // A repo of a linked folder would come back on the next scan, so it's hidden instead, jobs and all.
+    if (project.rootId) {
+      this.projects.hide(projectId)
+      this.emitProjects()
+      return
+    }
     for (const job of this.jobs.list()) {
       if (job.projectId !== projectId || !job.worktree) continue
       if (!(await this.worktrees.isDirty(job.worktree).catch(() => true))) {
@@ -249,6 +279,55 @@ export class LoomServices {
     const job = this.jobs.get(jobId)
     if (!job) throw new Error('Job not found')
     return job
+  }
+
+  /**
+   * Looks for new and deleted repos in every linked folder, and tells the window when its lists changed. Scans
+   * within 2 s of the last one are skipped unless `force`, since window focus fires often.
+   */
+  async rescan(force = false): Promise<void> {
+    const startedAt = this.now()
+    if (!force && this.lastScanAt !== null && startedAt - this.lastScanAt < RESCAN_INTERVAL_MS) return
+    this.lastScanAt = startedAt
+    let changed = false
+    for (const root of this.projects.roots()) {
+      if (await this.syncRoot(root)) changed = true
+    }
+    if (changed) this.emitProjects()
+  }
+
+  private async syncRoot(root: ProjectRoot): Promise<boolean> {
+    const repos = await this.scanner.listRepos(root.path)
+    // A folder that isn't there (an unplugged drive) keeps its projects until it's back.
+    if (!repos) return false
+    return this.projects.sync(root.id, repos, (projectId) => this.hasJobs(projectId))
+  }
+
+  private async linkRoot(): Promise<ProjectRoot | null> {
+    const path = await this.host.pickFolder('Link a folder of repos')
+    if (!path) return null
+    const root = this.projects.addRoot(path)
+    await this.syncRoot(root)
+    this.emitProjects()
+    return this.projects.getRoot(root.id)
+  }
+
+  private unlinkRoot(rootId: string): Promise<void> {
+    this.projects.removeRoot(rootId, (projectId) => this.hasJobs(projectId))
+    this.emitProjects()
+    return Promise.resolve()
+  }
+
+  private hasJobs(projectId: string): boolean {
+    return this.jobs.list().some((job) => job.projectId === projectId)
+  }
+
+  private projectLists(): ProjectLists {
+    return { projects: this.projects.list(), roots: this.projects.roots() }
+  }
+
+  private emitProjects(): void {
+    this.host.emit({ type: 'projects', lists: this.projectLists() })
   }
 
   private async addProject(): Promise<Project | null> {

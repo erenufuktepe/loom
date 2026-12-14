@@ -172,6 +172,7 @@ export type LoomEvent =
   | { type: 'permission'; request: PermissionRequest }
   | { type: 'permission-resolved'; requestId: string }
   | { type: 'jira'; status: JiraStatus }
+  | { type: 'projects'; lists: ProjectLists }
 
 export interface PullRequest {
   /** owner/name */

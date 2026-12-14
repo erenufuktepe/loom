@@ -66,7 +66,7 @@ describe('real Claude Code', () => {
   })
 
   it('runs a job that writes a file through a permission prompt, then resumes it', async () => {
-    const [project] = await handlers['projects.list']()
+    const [project] = (await handlers['projects.list']()).projects
     const job = await handlers['jobs.create']({
       projectId: project!.id,
       kind: 'chat',
