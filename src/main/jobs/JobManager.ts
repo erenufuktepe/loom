@@ -1,14 +1,16 @@
-import type {
-  ChatChoices,
-  Job,
-  JobActivity,
-  JobStatus,
-  LoomEvent,
-  NewJobInput,
-  Project,
-  TranscriptItem,
-  TurnOutcome,
-  Worktree,
+import {
+  isApprovalMode,
+  type ApprovalMode,
+  type ChatChoices,
+  type Job,
+  type JobActivity,
+  type JobStatus,
+  type LoomEvent,
+  type NewJobInput,
+  type Project,
+  type TranscriptItem,
+  type TurnOutcome,
+  type Worktree,
 } from '@shared/models'
 import { errorMessage, type Session, type SessionConfig, type SessionEvent, type SessionFactory } from '../agent/AgentSession'
 import type { PermissionBroker } from '../agent/PermissionBroker'
@@ -78,6 +80,8 @@ export class JobManager {
   private readonly releases = new Map<Session, () => void>()
   /** Sessions whose choices differ from the job's stored ones: closed when their turn ends, reopened on the next message. */
   private readonly staleSessions = new Set<Session>()
+  /** Sessions with a mode change from the user on its way: the mode they report meanwhile is the old one. */
+  private readonly changingMode = new Map<Session, number>()
   private waiting: { jobId: string; text: string }[] = []
   private readonly maxConcurrent: number
   private readonly idleCloseMs: number
@@ -205,7 +209,7 @@ export class JobManager {
     const results = await Promise.allSettled([
       changed.model ? session.setModel(changed.model) : null,
       changed.effort ? session.setEffort(changed.effort) : null,
-      changed.mode !== undefined ? session.setPermissionMode(changed.mode) : null,
+      changed.mode !== undefined ? this.changeMode(session, changed.mode) : null,
     ])
     if (this.sessions.get(jobId) !== session) return updated
     if (reopen || results.some((result) => result.status === 'rejected')) {
@@ -213,6 +217,28 @@ export class JobManager {
       else this.closeSession(jobId)
     }
     return updated
+  }
+
+  private async changeMode(session: Session, mode: ApprovalMode): Promise<void> {
+    this.changingMode.set(session, (this.changingMode.get(session) ?? 0) + 1)
+    try {
+      await session.setPermissionMode(mode)
+    } finally {
+      const left = (this.changingMode.get(session) ?? 1) - 1
+      if (left > 0) this.changingMode.set(session, left)
+      else this.changingMode.delete(session)
+    }
+  }
+
+  /**
+   * Claude Code changes the mode by itself: it leaves plan mode when the user approves the plan, and Claude can enter
+   * it. The job shows and reopens with the mode its session reports, unless Loom doesn't offer it, the user's own
+   * change is still on its way, or the session will be reopened with the stored mode anyway.
+   */
+  private sessionModeChanged(jobId: string, session: Session, mode: string): void {
+    if (!isApprovalMode(mode) || this.changingMode.has(session) || this.staleSessions.has(session)) return
+    if (this.deps.jobs.get(jobId)?.mode === mode) return
+    this.updateJob(jobId, { mode })
   }
 
   /** Called when a permission request for the job opens or closes. */
@@ -328,6 +354,9 @@ export class JobManager {
         return
       case 'activity':
         this.setActivity(jobId, { phase: event.phase, tool: event.tool })
+        return
+      case 'mode':
+        this.sessionModeChanged(jobId, session, event.mode)
         return
       case 'suggestion':
         // One that arrives during a turn is already out of date.

@@ -426,6 +426,59 @@ describe('JobManager', () => {
       expect(sessions.last().config.permissionMode).toBe('auto')
     })
 
+    it('stores a mode Claude Code changes by itself, without setting it back, and reopens with it', () => {
+      const job = manager.create({ projectId, kind: 'chat', prompt: 'a', mode: 'plan' })
+      const session = sessions.last()
+      events.length = 0
+      // The user approved the plan: Claude Code leaves plan mode.
+      session.emit({ type: 'mode', mode: 'acceptEdits' })
+      expect(jobs.get(job.id)?.mode).toBe('acceptEdits')
+      expect(events).toContainEqual({ type: 'job', job: jobs.get(job.id) })
+      expect(session.modes).toEqual([])
+      session.finishTurn()
+      session.emit({ type: 'closed' })
+      manager.send(job.id, 'next')
+      expect(sessions.last()).not.toBe(session)
+      expect(sessions.last().config.permissionMode).toBe('acceptEdits')
+    })
+
+    it('stores plan mode when Claude enters it, and ignores a report of the mode already stored', () => {
+      const job = chat('a')
+      const session = sessions.last()
+      events.length = 0
+      session.emit({ type: 'mode', mode: 'auto' })
+      expect(events).toEqual([])
+      session.emit({ type: 'mode', mode: 'plan' })
+      expect(jobs.get(job.id)?.mode).toBe('plan')
+      expect(session.modes).toEqual([])
+    })
+
+    it('leaves the stored mode alone when the session reports one Loom does not offer', () => {
+      const job = chat('a')
+      for (const mode of ['bypassPermissions', 'dontAsk']) sessions.last().emit({ type: 'mode', mode })
+      expect(jobs.get(job.id)?.mode).toBe('auto')
+    })
+
+    it("ignores the session's old mode while the user's change is on its way", async () => {
+      const job = chat('a')
+      const session = sessions.last()
+      const changing = manager.setChoices(job.id, { mode: 'default' })
+      session.emit({ type: 'mode', mode: 'auto' })
+      await changing
+      expect(jobs.get(job.id)?.mode).toBe('default')
+      session.emit({ type: 'mode', mode: 'plan' })
+      expect(jobs.get(job.id)?.mode).toBe('plan')
+    })
+
+    it('ignores modes reported by a session that refused the stored one and will be reopened', async () => {
+      const job = chat('a')
+      const session = sessions.last()
+      session.choiceError = new Error('refused')
+      await manager.setChoices(job.id, { mode: 'default' })
+      session.emit({ type: 'mode', mode: 'auto' })
+      expect(jobs.get(job.id)?.mode).toBe('default')
+    })
+
     it('stores the choices of a job without an open session for its next one', async () => {
       const job = chat('a')
       sessions.last().finishTurn()

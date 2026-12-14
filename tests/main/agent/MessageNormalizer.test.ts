@@ -17,6 +17,18 @@ describe('MessageNormalizer', () => {
     ])
   })
 
+  it("reports the session's permission mode from the init and status messages", () => {
+    expect(normalizer.normalize(sdk({ type: 'system', subtype: 'init', session_id: 's-1', permissionMode: 'plan' }))).toEqual([
+      { type: 'session', sessionId: 's-1' },
+      { type: 'mode', mode: 'plan' },
+    ])
+    const status = { type: 'system', subtype: 'status', status: null, session_id: 's-1', uuid: 'u' }
+    expect(normalizer.normalize(sdk({ ...status, permissionMode: 'acceptEdits' }))).toEqual([
+      { type: 'mode', mode: 'acceptEdits' },
+    ])
+    expect(normalizer.normalize(sdk(status))).toEqual([])
+  })
+
   it('passes text deltas through, top level only', () => {
     const delta = { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Hi' } }
     expect(normalizer.normalize(sdk({ type: 'stream_event', parent_tool_use_id: null, event: delta }))).toEqual([

@@ -11,6 +11,8 @@ export type NormalizedMessage =
   | { type: 'activity'; phase: ActivityPhase; tool?: { name: string; summary: string } }
   /** Claude's guess at the user's next message, sent after a turn ends. */
   | { type: 'suggestion'; text: string }
+  /** The permission mode the session reports it is in; Claude Code changes it itself (plan mode, for one). */
+  | { type: 'mode'; mode: string }
 
 /**
  * Turns the SDK's message stream into the few shapes the UI renders.
@@ -20,7 +22,7 @@ export class MessageNormalizer {
   normalize(message: SDKMessage): NormalizedMessage[] {
     switch (message.type) {
       case 'system':
-        return message.subtype === 'init' ? [{ type: 'session', sessionId: message.session_id }] : []
+        return this.fromSystem(message)
       case 'stream_event':
         return message.parent_tool_use_id === null ? this.fromStreamEvent(message.event) : []
       case 'assistant':
@@ -34,6 +36,16 @@ export class MessageNormalizer {
       default:
         return []
     }
+  }
+
+  private fromSystem(message: Extract<SDKMessage, { type: 'system' }>): NormalizedMessage[] {
+    if (message.subtype === 'init') {
+      const out: NormalizedMessage[] = [{ type: 'session', sessionId: message.session_id }]
+      if (message.permissionMode) out.push({ type: 'mode', mode: message.permissionMode })
+      return out
+    }
+    if (message.subtype === 'status' && message.permissionMode) return [{ type: 'mode', mode: message.permissionMode }]
+    return []
   }
 
   private fromStreamEvent(event: Extract<SDKMessage, { type: 'stream_event' }>['event']): NormalizedMessage[] {
