@@ -65,8 +65,10 @@ export class JobStore {
     worktree?: Worktree | null
     model?: string | null
     effort?: EffortLevel | null
-    mode?: ApprovalMode | null
+    /** Always concrete: a job with none would follow the last choices, which other jobs change. */
+    mode: ApprovalMode
   }): Job {
+    if (!isApprovalMode(input.mode)) throw new Error('A job needs a mode')
     const at = this.now()
     const job: Job = {
       id: randomUUID(),
@@ -83,7 +85,7 @@ export class JobStore {
       lastOutcome: null,
       model: input.model ?? null,
       effort: input.effort ?? null,
-      mode: input.mode ?? null,
+      mode: input.mode,
       createdAt: at,
       updatedAt: at,
     }

@@ -140,6 +140,15 @@ describe('LoomServices with worktrees', () => {
     expect(query.calls.at(-1)?.options).not.toHaveProperty('model')
   })
 
+  it("keeps a job's mode when another job's mode changes", async () => {
+    const first = await start()
+    const second = await start()
+    await handlers['jobs.setChoices'](second.id, { mode: 'plan' })
+    const modes = new Map((await handlers['jobs.list']()).map((job) => [job.id, job.mode]))
+    expect(modes.get(first.id)).toBe('auto')
+    expect(modes.get(second.id)).toBe('plan')
+  })
+
   it('keeps the old approval mode setting as the starting mode', async () => {
     services.settings.set('jobs.approvalMode', 'acceptEdits')
     await expect(handlers['settings.chatChoices']()).resolves.toMatchObject({ mode: 'acceptEdits' })

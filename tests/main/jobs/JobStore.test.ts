@@ -17,7 +17,7 @@ describe('JobStore', () => {
     projectId = new ProjectStore(database).add('/work/app').id
   })
 
-  const newJob = () => store.create({ projectId, title: 'Fix login', kind: 'chat', skill: null })
+  const newJob = () => store.create({ projectId, title: 'Fix login', kind: 'chat', skill: null, mode: 'auto' })
 
   it('creates an idle job with no session yet', () => {
     const job = newJob()
@@ -43,25 +43,33 @@ describe('JobStore', () => {
   })
 
   it('keeps the Jira key a job was started from', () => {
-    const job = store.create({ projectId, title: 'APP-1 Fix', kind: 'chat', skill: null, jiraKey: 'APP-1' })
+    const job = store.create({ projectId, title: 'APP-1 Fix', kind: 'chat', skill: null, jiraKey: 'APP-1', mode: 'auto' })
     expect(store.get(job.id)?.jiraKey).toBe('APP-1')
     expect(newJob().jiraKey).toBeNull()
   })
 
   it('keeps the worktree a job runs in', () => {
     const worktree = { root: '/wt/x', path: '/wt/x', branch: 'x', baseRef: 'abc' }
-    const job = store.create({ projectId, title: 'X', kind: 'chat', skill: null, worktree })
+    const job = store.create({ projectId, title: 'X', kind: 'chat', skill: null, worktree, mode: 'auto' })
     expect(store.get(job.id)?.worktree).toEqual(worktree)
     expect(newJob().worktree).toBeNull()
   })
 
   it('stores the model, effort and mode a job runs with', () => {
     const plain = newJob()
-    expect(plain).toMatchObject({ model: null, effort: null, mode: null })
+    expect(plain).toMatchObject({ model: null, effort: null, mode: 'auto' })
+    expect(store.get(plain.id)?.mode).toBe('auto')
     const job = store.create({ projectId, title: 'x', kind: 'chat', skill: null, model: 'opus', effort: 'high', mode: 'plan' })
     expect(store.get(job.id)).toMatchObject({ model: 'opus', effort: 'high', mode: 'plan' })
     store.update(job.id, { model: null, effort: 'low', mode: 'auto' })
     expect(store.get(job.id)).toMatchObject({ model: null, effort: 'low', mode: 'auto' })
+  })
+
+  it('always stores a concrete mode', () => {
+    const job = store.create({ projectId, title: 'x', kind: 'chat', skill: null, mode: 'acceptEdits' })
+    expect({ ...database.db.prepare('SELECT mode FROM jobs WHERE id = ?').get(job.id) }).toEqual({ mode: 'acceptEdits' })
+    // @ts-expect-error A job is always created with a mode.
+    expect(() => store.create({ projectId, title: 'y', kind: 'chat', skill: null })).toThrow('A job needs a mode')
   })
 
   it('reads an unknown stored effort or mode as none', () => {

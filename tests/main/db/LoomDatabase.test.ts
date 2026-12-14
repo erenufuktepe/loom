@@ -23,7 +23,7 @@ describe('LoomDatabase', () => {
     const database = new LoomDatabase(file)
     const job = database.db.prepare('SELECT title, jira_key, turn_started_at, last_outcome FROM jobs').get()
     expect({ ...job }).toEqual({ title: 'Old job', jira_key: null, turn_started_at: null, last_outcome: null })
-    expect({ ...database.db.prepare('PRAGMA user_version').get() }).toEqual({ user_version: 7 })
+    expect({ ...database.db.prepare('PRAGMA user_version').get() }).toEqual({ user_version: 8 })
     database.close()
   })
 
@@ -50,7 +50,7 @@ describe('LoomDatabase', () => {
 
     const database = new LoomDatabase(file)
     const one = (sql: string) => ({ ...database.db.prepare(sql).get() })
-    expect(one('PRAGMA user_version')).toEqual({ user_version: 7 })
+    expect(one('PRAGMA user_version')).toEqual({ user_version: 8 })
     expect(one('SELECT id, root_id, hidden, host_id FROM projects')).toEqual({ id: 'p', root_id: 'r', hidden: 1, host_id: null })
     expect(one('SELECT id, host_id FROM project_roots')).toEqual({ id: 'r', host_id: null })
     expect(one('SELECT id, project_id FROM jobs')).toEqual({ id: 'j', project_id: 'p' })
@@ -59,7 +59,7 @@ describe('LoomDatabase', () => {
     database.close()
   })
 
-  it('upgrades a version 6 database and leaves old jobs with no model, effort or mode', () => {
+  it('upgrades a version 6 database: old jobs get no model or effort and the auto mode', () => {
     const file = join(mkdtempSync(join(tmpdir(), 'loom-db-')), 'loom.db')
     const old = new DatabaseSync(file)
     old.exec(`
@@ -75,13 +75,54 @@ describe('LoomDatabase', () => {
     old.close()
 
     const database = new LoomDatabase(file)
-    expect({ ...database.db.prepare('PRAGMA user_version').get() }).toEqual({ user_version: 7 })
+    expect({ ...database.db.prepare('PRAGMA user_version').get() }).toEqual({ user_version: 8 })
     expect({ ...database.db.prepare('SELECT title, model, effort, mode FROM jobs').get() }).toEqual({
       title: 'Old job',
       model: null,
       effort: null,
-      mode: null,
+      mode: 'auto',
     })
     database.close()
+  })
+
+  const version7 = (settings: string) => {
+    const file = join(mkdtempSync(join(tmpdir(), 'loom-db-')), 'loom.db')
+    const old = new DatabaseSync(file)
+    old.exec(`
+      CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+      CREATE TABLE projects (id TEXT PRIMARY KEY, name TEXT NOT NULL, path TEXT NOT NULL, created_at INTEGER NOT NULL);
+      CREATE TABLE jobs (id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE, title TEXT NOT NULL,
+        kind TEXT NOT NULL, skill TEXT, session_id TEXT, status TEXT NOT NULL, cost_usd REAL NOT NULL DEFAULT 0,
+        created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, jira_key TEXT, worktree TEXT, turn_started_at INTEGER, last_outcome TEXT,
+        model TEXT, effort TEXT, mode TEXT);
+      INSERT INTO projects VALUES ('p', 'app', '/app', 1);
+      INSERT INTO jobs (id, project_id, title, kind, status, created_at, updated_at) VALUES ('old', 'p', 'Old', 'chat', 'idle', 1, 1);
+      INSERT INTO jobs (id, project_id, title, kind, status, created_at, updated_at, mode)
+        VALUES ('new', 'p', 'New', 'chat', 'idle', 1, 1, 'acceptEdits');
+      ${settings}
+      PRAGMA user_version = 7;
+    `)
+    old.close()
+    const database = new LoomDatabase(file)
+    const modes = database.db.prepare('SELECT id, mode FROM jobs ORDER BY id').all().map((row) => ({ ...row }))
+    database.close()
+    return modes
+  }
+
+  it('upgrades a version 7 database: a job with no mode gets the last chosen mode, others keep theirs', () => {
+    const settings = `INSERT INTO settings VALUES ('jobs.lastChoices', '{"model":null,"effort":null,"mode":"plan"}');
+      INSERT INTO settings VALUES ('jobs.approvalMode', '"default"');`
+    expect(version7(settings)).toEqual([
+      { id: 'new', mode: 'acceptEdits' },
+      { id: 'old', mode: 'plan' },
+    ])
+  })
+
+  it('upgrades a version 7 database: with no last choices, a job with no mode gets the old approval mode, else auto', () => {
+    expect(version7(`INSERT INTO settings VALUES ('jobs.approvalMode', '"default"');`)).toContainEqual({ id: 'old', mode: 'default' })
+    const unknown = `INSERT INTO settings VALUES ('jobs.lastChoices', '{"mode":"bypassPermissions"}');
+      INSERT INTO settings VALUES ('jobs.approvalMode', 'not json');`
+    expect(version7(unknown)).toContainEqual({ id: 'old', mode: 'auto' })
+    expect(version7('')).toContainEqual({ id: 'old', mode: 'auto' })
   })
 })

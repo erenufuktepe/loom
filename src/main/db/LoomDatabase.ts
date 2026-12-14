@@ -94,6 +94,17 @@ const MIGRATIONS: readonly string[] = [
   ALTER TABLE jobs ADD COLUMN effort TEXT;
   ALTER TABLE jobs ADD COLUMN mode TEXT;
   `,
+  // Jobs from before modes were stored per job get the mode they ran in: the last chosen one (jobs.lastChoices), else
+  // the status bar's old one for all jobs (jobs.approvalMode), else auto. Settings are JSON; anything else is skipped.
+  `
+  UPDATE jobs SET mode = COALESCE(
+    (SELECT json_extract(CASE WHEN json_valid(value) AND json_type(value) = 'object' THEN value END, '$.mode') AS mode
+      FROM settings WHERE key = 'jobs.lastChoices' AND mode IN ('auto', 'acceptEdits', 'default', 'plan')),
+    (SELECT json_extract(CASE WHEN json_valid(value) THEN value END, '$') AS mode
+      FROM settings WHERE key = 'jobs.approvalMode' AND mode IN ('auto', 'acceptEdits', 'default', 'plan')),
+    'auto')
+  WHERE mode IS NULL;
+  `,
 ]
 
 export class LoomDatabase {

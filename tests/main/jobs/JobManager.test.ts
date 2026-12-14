@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ApprovalMode, ChatChoices, EffortLevel, LoomEvent } from '@shared/models'
 import { PermissionBroker } from '../../../src/main/agent/PermissionBroker'
 import { JobManager, type SessionContext } from '../../../src/main/jobs/JobManager'
+import type { LoomDatabase } from '../../../src/main/db/LoomDatabase'
 import { JobStore } from '../../../src/main/jobs/JobStore'
 import { HostStore } from '../../../src/main/machines/HostStore'
 import { ProjectStore } from '../../../src/main/projects/ProjectStore'
@@ -20,8 +21,10 @@ describe('JobManager', () => {
   let projectId: string
   let hostId: string
 
+  let database: LoomDatabase
+
   beforeEach(() => {
-    const database = memoryDatabase()
+    database = memoryDatabase()
     hostId = new HostStore(database).add({ workspace: 'alice/dev', agent: null }).id
     jobs = new JobStore(database)
     projects = new ProjectStore(database)
@@ -357,7 +360,9 @@ describe('JobManager', () => {
 
     it("opens an old job's session with its stored model, even one no longer offered, and the last mode when it has none", () => {
       const custom = withChoices({ model: null, effort: null, mode: 'default' })
-      const old = jobs.create({ projectId, title: 'Old', kind: 'chat', skill: null, model: 'claude-retired-1' })
+      const old = jobs.create({ projectId, title: 'Old', kind: 'chat', skill: null, model: 'claude-retired-1', mode: 'plan' })
+      // Migration 8 gives every job a mode; one with none is still read defensively.
+      database.db.prepare('UPDATE jobs SET mode = NULL WHERE id = ?').run(old.id)
       custom.send(old.id, 'hello')
       expect(sessions.last().config).toMatchObject({ model: 'claude-retired-1', permissionMode: 'default' })
       custom.shutdown()
