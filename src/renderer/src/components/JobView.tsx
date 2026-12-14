@@ -4,6 +4,7 @@ import { toolSummary } from '@shared/toolSummary'
 import { shownChoices } from '../state/chatChoices'
 import { formatDuration, jobLabel } from '../state/jobLabel'
 import { pendingToolIds } from '../state/pendingToolIds'
+import { followsBottom } from '../state/scroll'
 import { useCostVisible, useLoom } from '../state/store'
 import { useNow } from '../state/useNow'
 import { Composer } from './Composer'
@@ -39,11 +40,13 @@ export function JobView({ jobId }: { jobId: string }) {
   const scroller = useRef<HTMLDivElement>(null)
 
   const count = entries?.length ?? 0
+  // Set once the conversation has been shown at its latest message.
+  const filled = useRef(false)
   useEffect(() => {
     const el = scroller.current
-    if (!el) return
-    const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 160
-    if (nearBottom) el.scrollTop = el.scrollHeight
+    if (!el || count === 0) return
+    if (followsBottom(el, { firstFill: !filled.current })) el.scrollTop = el.scrollHeight
+    filled.current = true
   }, [count, streaming, permissions.length])
 
   if (!job) return <div className="empty">This job no longer exists.</div>
