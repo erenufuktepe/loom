@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   closeTabs,
+  closesWithProject,
   fileName,
   openTab,
   pinTab,
@@ -92,5 +93,20 @@ describe('fileName', () => {
   it('splits a path into its name and folder', () => {
     expect(fileName('src/main/a.ts')).toEqual({ name: 'a.ts', folder: 'src/main' })
     expect(fileName('a.ts')).toEqual({ name: 'a.ts', folder: '' })
+  })
+})
+
+describe('closesWithProject', () => {
+  const projectFile: EditorTab = { kind: 'file', scope: { kind: 'project', id: 'p1' }, path: 'a.ts', preview: false }
+  const kept = new Set(['p2'])
+
+  it("closes a gone project's tabs, but never one with unsaved edits", () => {
+    expect(closesWithProject(projectFile, kept, () => false)).toBe(true)
+    expect(closesWithProject(projectFile, kept, () => true)).toBe(false)
+  })
+
+  it("leaves kept projects' tabs and job tabs alone", () => {
+    expect(closesWithProject(projectFile, new Set(['p1']), () => false)).toBe(false)
+    expect(closesWithProject(job, kept, () => false)).toBe(false)
   })
 })

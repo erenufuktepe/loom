@@ -108,6 +108,7 @@ function ProjectGroup({ project, jobs, nested = false }: { project: Project; job
   const openProject = useLoom((s) => s.openProject)
   const projectOn = useLoom((s) => s.activeJobId === null && s.activeProjectId === project.id)
   const activities = useLoom((s) => s.activities)
+  const working = jobs.some((job) => job.status === 'running' || job.status === 'needs-approval' || job.status === 'queued')
 
   return (
     <section className={nested ? 'project nested' : 'pane-section'}>
@@ -124,13 +125,19 @@ function ProjectGroup({ project, jobs, nested = false }: { project: Project; job
           <button className="icon-button" onClick={() => openProject(project.id)} title={`Uncommitted changes in ${project.path}`}>
             <SourceControlIcon />
           </button>
-          <ConfirmButton
-            label="×"
-            confirmLabel={nested ? 'Hide?' : 'Remove?'}
-            title={nested ? 'Hide this repo (its jobs are kept)' : 'Remove project'}
-            className="icon-button"
-            onConfirm={() => removeProject(project.id)}
-          />
+          {nested && working ? (
+            <button className="icon-button" disabled title="A job here is still working; stop it or let it finish to hide this repo">
+              ×
+            </button>
+          ) : (
+            <ConfirmButton
+              label="×"
+              confirmLabel={nested ? 'Hide?' : 'Remove?'}
+              title={nested ? 'Hide this repo (its jobs are kept)' : 'Remove project'}
+              className="icon-button"
+              onConfirm={() => removeProject(project.id)}
+            />
+          )}
         </span>
       </div>
       {open && (

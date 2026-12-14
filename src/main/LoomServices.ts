@@ -33,6 +33,8 @@ import { SettingsStore } from './settings/SettingsStore'
 
 const RESCAN_INTERVAL_MS = 2000
 
+const isWorking = (status: Job['status']) => status === 'running' || status === 'needs-approval' || status === 'queued'
+
 export interface ServiceHost {
   emit(event: LoomEvent): void
   pickFolder(title?: string): Promise<string | null>
@@ -205,6 +207,9 @@ export class LoomServices {
     const project = this.requireProject(projectId)
     // A repo of a linked folder would come back on the next scan, so it's hidden instead, jobs and all.
     if (project.rootId) {
+      // A hidden repo's jobs aren't listed, so a running one could wait on an approval nobody can see.
+      const live = this.jobs.list().some((job) => job.projectId === projectId && isWorking(job.status))
+      if (live) throw new Error(`A job in ${project.name} is still working. Stop it or let it finish, then hide the repo.`)
       this.projects.hide(projectId)
       this.emitProjects()
       return

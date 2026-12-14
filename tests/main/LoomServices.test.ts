@@ -288,6 +288,16 @@ describe('LoomServices with linked project folders', () => {
     expect((await handlers['projects.list']()).projects).toHaveLength(2)
   })
 
+  it("won't hide a repo while one of its jobs is running or waiting for approval", async () => {
+    const project = (await handlers['projects.list']()).projects.find((p) => p.path === repo.path)!
+    const job = await handlers['jobs.create']({ projectId: project.id, kind: 'chat', prompt: 'Fix it' })
+    for (const status of ['running', 'needs-approval'] as const) {
+      services.jobs.update(job.id, { status })
+      await expect(handlers['projects.remove'](project.id)).rejects.toThrow('still working')
+      expect((await handlers['projects.list']()).projects.map((p) => p.id)).toContain(project.id)
+    }
+  })
+
   it('unlinking keeps repos with jobs as projects of their own', async () => {
     const lists = await handlers['projects.list']()
     const project = lists.projects.find((p) => p.path === repo.path)!

@@ -22,7 +22,7 @@ import type {
   TranscriptEntry,
 } from '@shared/models'
 import { compareKey, isDirty, toCompareFile, type ChangeRef, type CompareFile } from './compare'
-import { closeTabs, openTab, pinTab, sameScope, tabKey, tabScope, type EditorTab } from './editors'
+import { closeTabs, closesWithProject, openTab, pinTab, sameScope, tabKey, tabScope, type EditorTab } from './editors'
 
 type AuthView = AuthState | { status: 'checking' }
 export interface JobDraft {
@@ -676,8 +676,8 @@ type Setter = (update: (state: LoomState) => Partial<LoomState>) => void
 function putProjectLists(set: Setter, lists: ProjectLists): void {
   set((state) => {
     const kept = new Set(lists.projects.map((project) => project.id))
-    const gone = (scope: CompareScope | null) => scope?.kind === 'project' && !kept.has(scope.id)
-    const closed = closeTabs(state.tabs, state.activeTab, (tab) => gone(tabScope(tab)))
+    const dirty = (key: string) => isDirty(state.compares[key]) || isOpenFileDirty(state.openFiles[key])
+    const closed = closeTabs(state.tabs, state.activeTab, (tab) => closesWithProject(tab, kept, dirty))
     return {
       projects: lists.projects,
       roots: lists.roots,

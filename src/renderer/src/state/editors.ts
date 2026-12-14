@@ -79,3 +79,9 @@ export function fileName(path: string): { name: string; folder: string } {
   const slash = path.lastIndexOf('/')
   return { name: path.slice(slash + 1), folder: slash > 0 ? path.slice(0, slash) : '' }
 }
+
+/** Whether a tab goes when its project leaves the list (removed or hidden); one with unsaved edits stays open. */
+export function closesWithProject(tab: EditorTab, keptProjectIds: Set<string>, dirty: (key: string) => boolean): boolean {
+  const scope = tabScope(tab)
+  return scope?.kind === 'project' && !keptProjectIds.has(scope.id) && !dirty(tabKey(tab))
+}
