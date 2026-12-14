@@ -89,8 +89,16 @@ describe('withChoicesOf', () => {
   it('takes only the choices from a returned job, keeping the newer status, cost and outcome', () => {
     const current = job({ status: 'idle', lastOutcome: 'done', costUsd: 2, mode: 'auto' })
     const returned = job({ status: 'running', lastOutcome: null, costUsd: 1, model: 'opus', effort: 'high', mode: 'plan' })
-    expect(withChoicesOf(current, returned)).toEqual(
+    expect(withChoicesOf(current, returned, { model: 'opus', effort: 'high', mode: 'plan' })).toEqual(
       job({ status: 'idle', lastOutcome: 'done', costUsd: 2, model: 'opus', effort: 'high', mode: 'plan' }),
+    )
+  })
+
+  it('takes only the choices the change sent, since the others may have changed since', () => {
+    const current = job({ model: 'opus', mode: 'plan' })
+    const returned = job({ model: 'opus', effort: 'low', mode: 'auto' })
+    expect(withChoicesOf(current, returned, { model: 'opus', effort: 'low' })).toEqual(
+      job({ model: 'opus', effort: 'low', mode: 'plan' }),
     )
   })
 })

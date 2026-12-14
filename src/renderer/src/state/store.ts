@@ -132,8 +132,10 @@ export interface LoomState {
   jiraBusy: boolean
   /** The last choices used: a new job's and the mode of jobs that never chose one. Defaults until loaded. */
   chatChoices: ChatChoices
-  /** The empty chat's choices, used when its first message creates the job. */
+  /** The empty chat's and New job form's choices, used when the job is created. */
   draftChoices: ChatChoices
+  /** The user changed `draftChoices` since they were last set from the last choices: other jobs don't move them then. */
+  draftTouched: boolean
   /** Choices picked on a job that the session hasn't answered yet, by job id: the dropdowns show them meanwhile. */
   pendingChoices: Record<string, Partial<ChatChoices>>
   /** Null until the first load finishes. */
@@ -284,6 +286,7 @@ export const useLoom = create<LoomState>()((set, get) => ({
   jiraBusy: false,
   chatChoices: DEFAULT_CHOICES,
   draftChoices: DEFAULT_CHOICES,
+  draftTouched: false,
   pendingChoices: {},
   pullRequests: null,
   pullRequestsBusy: false,
@@ -299,6 +302,7 @@ export const useLoom = create<LoomState>()((set, get) => ({
     set({
       chatChoices,
       draftChoices: chatChoices,
+      draftTouched: false,
       projects: lists.projects,
       roots: lists.roots,
       jobs: Object.fromEntries(jobs.map((job) => [job.id, job])),
@@ -519,7 +523,12 @@ export const useLoom = create<LoomState>()((set, get) => ({
     const job = await api().jobs.create({ projectId, kind: 'chat', prompt: text, ...get().draftChoices })
     set((state) => {
       const closed = closeTabs(state.tabs, state.activeTab, (tab) => tab.kind === 'chat' && tab.projectId === projectId)
-      return { jobs: { ...state.jobs, [job.id]: job }, tabs: closed.tabs, activeTab: closed.active, ...remembered(state, job) }
+      return {
+        jobs: { ...state.jobs, [job.id]: job },
+        tabs: closed.tabs,
+        activeTab: closed.active,
+        ...remembered({ ...state, draftTouched: false }, job),
+      }
     })
     await get().openJob(job.id)
   },
@@ -634,8 +643,7 @@ export const useLoom = create<LoomState>()((set, get) => ({
       set((state) => {
         const current = state.jobs[jobId]
         if (!current) return {}
-        const job = withChoicesOf(current, returned)
-        return { jobs: { ...state.jobs, [jobId]: job }, ...remembered(state, job) }
+        return { jobs: { ...state.jobs, [jobId]: withChoicesOf(current, returned, patch) }, ...remembered(state, returned) }
       })
     } finally {
       // Applied: the job now holds the pick. Refused: the stored choice shows again.
@@ -644,7 +652,7 @@ export const useLoom = create<LoomState>()((set, get) => ({
   },
 
   setDraftChoices(patch) {
-    set((state) => ({ draftChoices: { ...state.draftChoices, ...patch } }))
+    set((state) => ({ draftChoices: { ...state.draftChoices, ...patch }, draftTouched: true }))
   },
 
   async openJob(jobId) {
@@ -708,7 +716,12 @@ export const useLoom = create<LoomState>()((set, get) => ({
 
   showNewJob(projectId, draft) {
     const newJobProjectId = projectId ?? get().projects[0]?.id ?? null
-    set({ newJobProjectId, newJobDraft: draft ?? null })
+    set((state) => ({
+      newJobProjectId,
+      newJobDraft: draft ?? null,
+      draftChoices: state.chatChoices,
+      draftTouched: false,
+    }))
     showTab(set, get, { kind: 'new-job' })
     if (newJobProjectId) {
       void get().loadRepo(newJobProjectId)
@@ -725,7 +738,7 @@ export const useLoom = create<LoomState>()((set, get) => ({
         tabs: closed.tabs,
         activeTab: closed.active,
         newJobProjectId: null,
-        ...remembered(state, job),
+        ...remembered({ ...state, draftTouched: false }, job),
       }
     })
     await get().openJob(job.id)
@@ -935,10 +948,16 @@ function isOpenFileDirty(file: OpenFile | undefined): boolean {
   return file?.status === 'text' && file.text !== file.saved
 }
 
-/** Main keeps a new or changed job's choices as the last ones; the store follows, and so does the next empty chat. */
-function remembered(state: LoomState, job: Job): Pick<LoomState, 'chatChoices' | 'draftChoices'> {
+/**
+ * Main keeps a new or changed job's choices as the last ones; the store follows, and so does the empty chat or New job
+ * form unless the user changed its choices.
+ */
+function remembered(
+  state: LoomState,
+  job: Job,
+): Pick<LoomState, 'chatChoices'> | Pick<LoomState, 'chatChoices' | 'draftChoices' | 'draftTouched'> {
   const choices: ChatChoices = { model: job.model, effort: job.effort, mode: job.mode ?? state.chatChoices.mode }
-  return { chatChoices: choices, draftChoices: choices }
+  return state.draftTouched ? { chatChoices: choices } : { chatChoices: choices, draftChoices: choices, draftTouched: false }
 }
 
 function scopeOfTab(state: LoomState, key: string): CompareScope | null {

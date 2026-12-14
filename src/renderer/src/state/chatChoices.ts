@@ -23,11 +23,16 @@ export function modelLabel(models: ModelOption[], value: string | null): string 
 export const isDefaultModel = (option: ModelOption) => option.value === DEFAULT_MODEL
 
 /**
- * A job with the choices of the job `jobs.setChoices` returned. Only the choices: that job was read before the
- * session applied them, so its status, cost and outcome can be older than the ones job events brought since.
+ * A job with the choices `patch` sent, as the job `jobs.setChoices` returned them. Only those: that job was read
+ * before the session applied them, so its other choices, status, cost and outcome can be older than the ones later
+ * replies and job events brought since.
  */
-export function withChoicesOf(current: Job, returned: Job): Job {
-  return { ...current, model: returned.model, effort: returned.effort, mode: returned.mode }
+export function withChoicesOf(current: Job, returned: Job, patch: Partial<ChatChoices>): Job {
+  const job = { ...current }
+  if ('model' in patch) job.model = returned.model
+  if ('effort' in patch) job.effort = returned.effort
+  if ('mode' in patch) job.mode = returned.mode
+  return job
 }
 
 /** What a job's dropdowns show: picks still on their way first, then its stored choices (null mode: the last one). */
