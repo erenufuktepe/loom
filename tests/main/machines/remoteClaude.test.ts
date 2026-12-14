@@ -1,9 +1,12 @@
+import { execFile, execFileSync, spawn } from 'node:child_process'
 import { EventEmitter } from 'node:events'
-import path from 'node:path'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path, { join } from 'node:path'
 import { PassThrough } from 'node:stream'
 import type { SpawnedProcess } from '@anthropic-ai/claude-agent-sdk'
-import { describe, expect, it, vi } from 'vitest'
-import type { MachineSpawnOptions, ProcessMachine } from '../../../src/main/machines/Machine'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { Machine, MachineSpawnOptions, ProcessMachine } from '../../../src/main/machines/Machine'
 import {
   checkRemoteClaude,
   isSupportedVersion,
@@ -12,6 +15,7 @@ import {
   parseClaudeVersion,
   remoteEnv,
   remoteSpawner,
+  START_TIME_OF,
 } from '../../../src/main/machines/remoteClaude'
 import { CommandError } from '../../../src/main/platform/runCommand'
 
@@ -52,19 +56,36 @@ function fakeMachine(exec: Exec) {
 const notFound = () => Promise.reject(new CommandError('bash: claude: command not found', 127))
 
 describe('remoteEnv', () => {
-  it('keeps only CLAUDE_CODE_* and CLAUDE_AGENT_SDK_* variables with values', () => {
+  it('keeps only the variables the SDK sets for Claude Code', () => {
+    const sdkSet = {
+      CLAUDE_CODE_ENTRYPOINT: 'sdk-ts',
+      CLAUDE_AGENT_SDK_VERSION: '0.3.337',
+      CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING: 'true',
+      CLAUDE_CODE_SDK_READS_SESSION_STATE: '1',
+      CLAUDE_CODE_SDK_READS_STARTUP_MARKS: '1',
+      CLAUDE_CODE_SDK_HAS_OAUTH_REFRESH: '1',
+      CLAUDE_CODE_SDK_HAS_HOST_AUTH_REFRESH: '1',
+      CLAUDE_CODE_QUESTION_PREVIEW_FORMAT: 'markdown',
+    }
     expect(
       remoteEnv({
-        CLAUDE_CODE_ENTRYPOINT: 'sdk-ts',
-        CLAUDE_AGENT_SDK_VERSION: '1.0.0',
+        ...sdkSet,
         CLAUDE_CODE_UNSET: undefined,
+        CLAUDE_CODE_OAUTH_TOKEN: 'local-login',
+        CLAUDE_CODE_USE_BEDROCK: '1',
+        CLAUDE_CODE_USE_VERTEX: '1',
+        CLAUDE_AGENT_SDK_ANYTHING: 'x',
         ANTHROPIC_API_KEY: 'secret',
         ANTHROPIC_BASE_URL: 'https://example.invalid',
         CLAUDE_CONFIG_DIR: '/Users/me/.claude',
         PATH: '/usr/bin',
         HOME: '/Users/me',
       }),
-    ).toEqual({ CLAUDE_CODE_ENTRYPOINT: 'sdk-ts', CLAUDE_AGENT_SDK_VERSION: '1.0.0' })
+    ).toEqual(sdkSet)
+  })
+
+  it('drops an SDK variable without a value', () => {
+    expect(remoteEnv({ CLAUDE_CODE_ENTRYPOINT: undefined })).toEqual({})
   })
 })
 
@@ -142,15 +163,20 @@ describe('checkRemoteClaude', () => {
 })
 
 describe('launcherScript', () => {
-  it('runs the resolved claude in its own process group and keeps its pid while it runs', () => {
+  it('runs the resolved claude in its own process group, in the background with stdin kept, and waits for it', () => {
     const script = launcherScript('job-1', '/home/alice/.claude/local/claude')
     expect(script).toContain('mkdir -p "$HOME/.loom/run"')
     expect(script).toContain(`"$HOME/.loom/run/"'job-1.pid'`)
-    expect(script).toContain('setsid')
-    expect(script).toContain('echo $$')
-    expect(script).toContain(`'/home/alice/.claude/local/claude' "$@"`)
-    expect(script).toContain(`exec "$@"`)
-    expect(script).toMatch(/trap 'rm -f "\$pid"' EXIT/)
+    expect(script).toContain(`$launch '/home/alice/.claude/local/claude' "$@" <&0 &`)
+    expect(script).toContain('g=$!')
+    expect(script).toContain('wait "$g"')
+  })
+
+  it('removes the pid file on exit only if it is still its own and claude is gone', () => {
+    const script = launcherScript('job-1', '/usr/bin/claude')
+    expect(script).toContain(
+      `trap 'if [ "$(cat "$pid" 2>/dev/null)" = "$me" ] && ! kill -0 "$g" 2>/dev/null; then rm -f "$pid"; fi' EXIT`,
+    )
   })
 
   it('quotes a job id and path that would break the script', () => {
@@ -161,7 +187,7 @@ describe('launcherScript', () => {
 })
 
 describe('killStale', () => {
-  it("signals the pid file's process group and removes the file, in one command", async () => {
+  it('kills the group only when its leader is still the process the launcher started, and removes the file', async () => {
     const { machine, exec } = fakeMachine(() => Promise.resolve(''))
     await killStale(machine, 'job-1')
     expect(exec).toHaveBeenCalledTimes(1)
@@ -169,13 +195,116 @@ describe('killStale', () => {
     expect(command).toBe('bash')
     expect(args[0]).toBe('-c')
     expect(args[1]).toContain(`"$HOME/.loom/run/"'job-1.pid'`)
-    expect(args[1]).toContain('kill -TERM -- -"$p"')
+    expect(args[1]).toContain('read -r p s < "$f"')
+    expect(args[1]).toContain(`if [ -n "$s" ] && [ "$(${START_TIME_OF('$p')})" = "$s" ]; then kill -TERM -- -"$p" 2>/dev/null; fi`)
     expect(args[1]).toContain('rm -f "$f"')
   })
 
   it('never throws for a missing file or process', async () => {
     const { machine } = fakeMachine(() => Promise.reject(new CommandError('kill: no such process', 1)))
     await expect(killStale(machine, 'job-1')).resolves.toBeUndefined()
+  })
+})
+
+/** Bash on this computer, where there is one (Git Bash on Windows), for running the real scripts. */
+function findBash(): string | null {
+  if (process.platform !== 'win32') return existsSync('/bin/bash') ? '/bin/bash' : null
+  const git = join(process.env.ProgramFiles ?? 'C:/Program Files', 'Git', 'bin', 'bash.exe')
+  return existsSync(git) ? git : null
+}
+
+const bash = findBash()
+const posixGroups = bash !== null && process.platform === 'linux' && existsSync('/usr/bin/setsid')
+
+describe.runIf(bash)('the scripts, run by bash', () => {
+  let home: string
+  let claude: string
+
+  beforeEach(() => {
+    home = realpathSync(mkdtempSync(join(tmpdir(), 'loom-launch-'))).replace(/\\/g, '/')
+    claude = `${home}/fake claude`
+    // Prints its arguments, waits for one line on stdin, echoes it and exits 3.
+    writeFileSync(claude, '#!/bin/bash\necho "args:$*"\nread line\necho "got:$line"\nexit 3\n', { mode: 0o755 })
+  })
+
+  afterEach(() => rmSync(home, { recursive: true, force: true, maxRetries: 5 }))
+
+  const env = () => ({ ...process.env, HOME: home })
+  const pidPath = () => join(home, '.loom', 'run', 'job-1.pid')
+  const run = (script: string) => execFileSync(bash!, ['-c', script], { env: env(), encoding: 'utf8' }).trim()
+  const alive = (pid: string) => run(`kill -0 ${pid} 2>/dev/null && echo yes || echo no`) === 'yes'
+
+  /** Machine whose commands are run by local bash with `home` as HOME. */
+  const bashMachine = (): Machine => ({
+    ...fakeMachine(() => Promise.resolve('')).machine,
+    exec: (command, args) =>
+      new Promise((resolve, reject) =>
+        execFile(command === 'bash' ? bash! : command, args, { env: env() }, (error, stdout) =>
+          error ? reject(new CommandError(error.message, typeof error.code === 'number' ? error.code : null)) : resolve(stdout),
+        ),
+      ),
+  })
+
+  const launch = (args: string[]) =>
+    spawn(bash!, ['-c', launcherScript('job-1', claude), 'claude', ...args], { env: env(), stdio: 'pipe' })
+
+  const outputOf = (child: ReturnType<typeof launch>) =>
+    new Promise<{ out: string; code: number | null }>((resolve) => {
+      let out = ''
+      child.stdout.on('data', (chunk: Buffer) => (out += chunk.toString()))
+      child.on('close', (code) => resolve({ out, code }))
+    })
+
+  const waitFor = async (check: () => boolean) => {
+    for (let i = 0; i < 100 && !check(); i++) await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(check()).toBe(true)
+  }
+
+  it('passes arguments and stdin through, returns the exit code and removes its pid file', async () => {
+    const child = launch(['--x', 'a b'])
+    const done = outputOf(child)
+    await waitFor(() => existsSync(pidPath()))
+    child.stdin.end('hello\n')
+    const { out, code } = await done
+    expect(out).toBe('args:--x a b\ngot:hello\n')
+    expect(code).toBe(3)
+    expect(existsSync(pidPath())).toBe(false)
+  })
+
+  it("leaves a newer launcher's pid file alone when it exits", async () => {
+    const child = launch([])
+    const done = outputOf(child)
+    await waitFor(() => existsSync(pidPath()))
+    writeFileSync(pidPath(), '999999 1\n')
+    child.stdin.end('bye\n')
+    await done
+    expect(readFileSync(pidPath(), 'utf8')).toBe('999999 1\n')
+  })
+
+  it('removes a pid file whose process is now something else, without signalling it', async () => {
+    const other = run('sleep 30 >/dev/null 2>&1 & echo $!')
+    try {
+      mkdirSync(join(home, '.loom', 'run'), { recursive: true })
+      writeFileSync(pidPath(), `${other} 1\n`)
+      await killStale(bashMachine(), 'job-1')
+      expect(existsSync(pidPath())).toBe(false)
+      expect(alive(other)).toBe(true)
+    } finally {
+      run(`kill ${other} 2>/dev/null; true`)
+    }
+  })
+
+  it.runIf(posixGroups)('keeps the pid file when the launcher is hung up on, so killStale can end claude', async () => {
+    const child = launch([])
+    await waitFor(() => existsSync(pidPath()))
+    const [group] = readFileSync(pidPath(), 'utf8').trim().split(' ')
+    child.kill('SIGHUP')
+    await new Promise((resolve) => child.on('close', resolve))
+    expect(existsSync(pidPath())).toBe(true)
+    expect(alive(group!)).toBe(true)
+    await killStale(bashMachine(), 'job-1')
+    await waitFor(() => !alive(group!))
+    expect(existsSync(pidPath())).toBe(false)
   })
 })
 

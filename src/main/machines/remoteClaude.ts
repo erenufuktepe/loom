@@ -13,12 +13,26 @@ export interface RemoteClaude {
 
 export type ClaudeSpawner = (options: SpawnOptions) => SpawnedProcess
 
-const FORWARDED_ENV = /^(CLAUDE_CODE_|CLAUDE_AGENT_SDK_)/
+/**
+ * The variables the SDK itself sets for the Claude Code it starts (see where `query` builds the child's env in
+ * `@anthropic-ai/claude-agent-sdk/sdk.mjs`). Nothing else from this computer goes to a workspace: not API keys or
+ * login tokens (`CLAUDE_CODE_OAUTH_TOKEN`), not provider switches (`CLAUDE_CODE_USE_BEDROCK`), not PATH or HOME.
+ */
+const SDK_SET_ENV = new Set([
+  'CLAUDE_CODE_ENTRYPOINT',
+  'CLAUDE_AGENT_SDK_VERSION',
+  'CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING',
+  'CLAUDE_CODE_SDK_READS_SESSION_STATE',
+  'CLAUDE_CODE_SDK_READS_STARTUP_MARKS',
+  'CLAUDE_CODE_SDK_HAS_OAUTH_REFRESH',
+  'CLAUDE_CODE_SDK_HAS_HOST_AUTH_REFRESH',
+  'CLAUDE_CODE_QUESTION_PREVIEW_FORMAT',
+])
 
-/** The only variables sent to a remote `claude`: never API keys, config dirs, PATH or HOME from this computer. */
+/** The only variables sent to a remote `claude`: the SDK's own, with values. */
 export function remoteEnv(env: Record<string, string | undefined>): Record<string, string> {
   const kept: Record<string, string> = {}
-  for (const [name, value] of Object.entries(env)) if (value !== undefined && FORWARDED_ENV.test(name)) kept[name] = value
+  for (const [name, value] of Object.entries(env)) if (value !== undefined && SDK_SET_ENV.has(name)) kept[name] = value
   return kept
 }
 
@@ -92,30 +106,47 @@ function pidFile(jobId: string): string {
 }
 
 /**
- * Bash run as `bash -lc <script> claude <args…>`: starts `claudePath` with the arguments as the leader of its own
- * process group (setsid), keeps that group's id in `~/.loom/run/<jobId>.pid` while it runs, and removes the file
- * when it ends. A process left behind by a dropped connection can then be killed by `killStale`.
+ * Bash that prints when process `pid` started (field 22 of /proc/<pid>/stat, read after the command name, which
+ * may hold spaces). A pid that was reused by another process has another start time. Empty without /proc.
+ */
+export const START_TIME_OF = (pid: string) => `sed 's/.*) //' "/proc/${pid}/stat" 2>/dev/null | cut -d' ' -f20`
+
+/**
+ * Bash run as `bash -lc <script> claude <args…>`. Starts `claudePath` with the arguments in the background (stdin
+ * passed on explicitly, since a background command would get /dev/null) as the leader of its own process group
+ * (setsid: a child of this shell, which has no job control, is no group leader, so setsid doesn't fork and `$!`
+ * is the group id), and waits for it. While it runs, `~/.loom/run/<jobId>.pid` holds "<group id> <start time>",
+ * so `killStale` can end what a dropped connection left behind.
+ *
+ * On exit the file is removed only if it is still this launcher's and claude is gone: a launcher hung up on by a
+ * drop keeps it (claude may outlive it), and an old launcher never removes a newer one's.
  */
 export function launcherScript(jobId: string, claudePath: string): string {
   return [
     'mkdir -p "$HOME/.loom/run"',
     `pid=${pidFile(jobId)}`,
-    `trap 'rm -f "$pid"' EXIT`,
-    // Inside setsid the shell leads the new group, so its $$ is the group id; exec keeps that pid for claude.
-    // This shell has no job control, so its child is no group leader and setsid runs in the foreground.
-    `run='echo $$ > "$0" && exec "$@"'`,
-    `if command -v setsid >/dev/null 2>&1; then launch=setsid; else launch=; fi`,
-    `$launch bash -c "$run" "$pid" ${shellQuote([claudePath])} "$@"`,
+    'if command -v setsid >/dev/null 2>&1; then launch=setsid; else launch=; fi',
+    `$launch ${shellQuote([claudePath])} "$@" <&0 &`,
+    'g=$!',
+    `me="$g $(${START_TIME_OF('$g')})"`,
+    'echo "$me" > "$pid"',
+    `trap 'if [ "$(cat "$pid" 2>/dev/null)" = "$me" ] && ! kill -0 "$g" 2>/dev/null; then rm -f "$pid"; fi' EXIT`,
+    'wait "$g"',
   ].join('\n')
 }
 
-/** Kills the process group a job's earlier launcher left running, if its pid file is there, and removes the file. */
+/**
+ * Ends what a job's earlier launcher left running, then removes its pid file. The group is signalled only when
+ * its leader is still the process that launcher started (same start time), never a process that reused the pid.
+ */
 export async function killStale(machine: Machine, jobId: string): Promise<void> {
   const script = [
     `f=${pidFile(jobId)}`,
     'if [ -f "$f" ]; then',
-    '  p=$(cat "$f" 2>/dev/null)',
-    `  case "$p" in ''|*[!0-9]*) ;; *) kill -TERM -- -"$p" 2>/dev/null ;; esac`,
+    '  read -r p s < "$f"',
+    `  case "$p" in ''|*[!0-9]*) ;; *)`,
+    `    if [ -n "$s" ] && [ "$(${START_TIME_OF('$p')})" = "$s" ]; then kill -TERM -- -"$p" 2>/dev/null; fi ;;`,
+    '  esac',
     '  rm -f "$f"',
     'fi',
     'exit 0',
