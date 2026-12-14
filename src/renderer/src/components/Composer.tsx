@@ -1,5 +1,6 @@
 import { useState, type KeyboardEvent } from 'react'
 import type { ChatChoices } from '@shared/models'
+import { composerKey } from '../state/composerKey'
 import type { ModelsView } from '../state/store'
 import { ChatControls } from './ChatControls'
 
@@ -46,15 +47,13 @@ export function Composer({ onSend, placeholder, suggestion, autoFocus = false, c
   const suggesting = !text && !!suggestion
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.key === 'Tab' && !event.shiftKey && suggesting) {
-      event.preventDefault()
-      setText(suggestion)
-      return
-    }
-    if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
-      event.preventDefault()
-      void submit()
-    }
+    const action = composerKey(
+      { key: event.key, shiftKey: event.shiftKey, isComposing: event.nativeEvent.isComposing },
+      suggesting,
+    )
+    if (action) event.preventDefault()
+    if (action === 'accept') setText(suggestion ?? '')
+    else if (action === 'send') void submit()
   }
 
   return (
