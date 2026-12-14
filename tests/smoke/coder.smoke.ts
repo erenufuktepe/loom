@@ -64,7 +64,7 @@ describe.runIf(Boolean(workspace && folder))('Coder workspace', () => {
   beforeAll(async () => {
     temporaryHost = hosts.add({ workspace: workspace!, agent })
     tools = await machines.tools(temporaryHost.id)
-  })
+  }, 60_000)
 
   afterAll(async () => {
     try {
@@ -76,7 +76,7 @@ describe.runIf(Boolean(workspace && folder))('Coder workspace', () => {
     }
     services.shutdown()
     machines.closeAll()
-  })
+  }, 60_000)
 
   const waitForIdle = async (jobId: string) => {
     for (let i = 0; i < 600; i++) {
