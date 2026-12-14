@@ -10,6 +10,7 @@ import { JobView } from './JobView'
 import { LocationPicker } from './LocationPicker'
 import { NewJob } from './NewJob'
 import { StatusDot } from './StatusDot'
+import { DraftChat } from './DraftChat'
 
 /** Tabs on top and the active one below, like VS Code's editor group. */
 export function EditorArea() {
@@ -79,9 +80,10 @@ function TabLabel({ tab }: { tab: EditorTab }) {
         </span>
       )
     case 'new-job':
+    case 'chat':
       return (
         <span className="tab-label">
-          <span className="tab-name">New job</span>
+          <span className="tab-name">{tab.kind === 'chat' ? 'New chat' : 'New job'}</span>
         </span>
       )
     case 'location-picker':
@@ -118,6 +120,8 @@ function TabContent({ tab }: { tab: EditorTab }) {
   switch (tab.kind) {
     case 'job':
       return <JobView jobId={tab.jobId} />
+    case 'chat':
+      return <DraftChat projectId={tab.projectId} />
     case 'new-job':
       return newJobProjectId ? (
         <NewJob key={`${newJobProjectId}:${newJobDraft?.jiraKey ?? ''}`} projectId={newJobProjectId} draft={newJobDraft} />

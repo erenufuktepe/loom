@@ -7,6 +7,8 @@ import { compareKey } from './compare'
  */
 export type EditorTab =
   | { kind: 'job'; jobId: string }
+  /** A repo's empty conversation: it becomes a job when its first message is sent. */
+  | { kind: 'chat'; projectId: string }
   | { kind: 'new-job' }
   /** Where to add a project (`project`) or link a folder of repos (`root`): this computer or a Coder workspace. */
   | { kind: 'location-picker'; mode: 'project' | 'root' }
@@ -17,6 +19,8 @@ export function tabKey(tab: EditorTab): string {
   switch (tab.kind) {
     case 'job':
       return `job:${tab.jobId}`
+    case 'chat':
+      return `chat:${tab.projectId}`
     case 'new-job':
       return 'new-job'
     case 'location-picker':
@@ -39,6 +43,7 @@ export function isPreview(tab: EditorTab): boolean {
 
 export function tabScope(tab: EditorTab): CompareScope | null {
   if (tab.kind === 'job') return { kind: 'job', id: tab.jobId }
+  if (tab.kind === 'chat') return { kind: 'project', id: tab.projectId }
   return tab.kind === 'file' || tab.kind === 'diff' ? tab.scope : null
 }
 
@@ -105,6 +110,8 @@ function tabName(tab: EditorTab, jobTitle: (jobId: string) => string | undefined
   switch (tab.kind) {
     case 'job':
       return jobTitle(tab.jobId)
+    case 'chat':
+      return 'New chat'
     case 'new-job':
       return 'New job'
     case 'location-picker':
@@ -114,4 +121,13 @@ function tabName(tab: EditorTab, jobTitle: (jobId: string) => string | undefined
     case 'diff':
       return `${fileName(tab.path).name} (Working Tree)`
   }
+}
+
+/** The job a click on a repo reopens: the one with the most recent activity. */
+export function latestJobId(jobs: { id: string; projectId: string; updatedAt: number }[], projectId: string): string | null {
+  let latest: { id: string; updatedAt: number } | null = null
+  for (const job of jobs) {
+    if (job.projectId === projectId && (!latest || job.updatedAt > latest.updatedAt)) latest = job
+  }
+  return latest?.id ?? null
 }

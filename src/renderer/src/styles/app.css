@@ -407,6 +407,22 @@ kbd {
   padding: 0 0 0 2px;
   text-align: left;
 }
+.pane-chevron {
+  flex: none;
+  width: 18px;
+  height: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: none;
+  border: none;
+  border-radius: 0;
+  padding: 0 0 0 2px;
+  color: inherit;
+}
+.pane-chevron:hover:not(:disabled) {
+  background: none;
+}
 .pane-toggle:hover:not(:disabled) {
   background: none;
 }
@@ -1215,6 +1231,15 @@ kbd {
   gap: 8px;
   align-items: flex-end;
   padding: 10px max(18px, calc((100% - 860px) / 2)) 14px;
+}
+.composer-error {
+  margin: 0;
+  padding: 6px max(18px, calc((100% - 860px) / 2)) 0;
+}
+.draft-chat {
+  justify-content: center;
+  align-items: center;
+  text-align: center;
 }
 .composer textarea {
   border-radius: 6px;

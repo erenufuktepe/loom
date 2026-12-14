@@ -3,6 +3,7 @@ import {
   closeTabs,
   closesWithProject,
   fileName,
+  latestJobId,
   openTab,
   pinTab,
   sameScope,
@@ -131,5 +132,28 @@ describe('windowTitle', () => {
   it('is just Loom with no tab or an unknown job', () => {
     expect(windowTitle(undefined, jobTitle)).toBe('Loom')
     expect(windowTitle({ kind: 'job', jobId: 'gone' }, jobTitle)).toBe('Loom')
+  })
+})
+
+describe('chat tabs', () => {
+  const chat: EditorTab = { kind: 'chat', projectId: 'p1' }
+
+  it('has one empty chat per project, titled New chat, in that project', () => {
+    expect(tabKey(chat)).toBe('chat:p1')
+    expect(tabScope(chat)).toEqual({ kind: 'project', id: 'p1' })
+    expect(windowTitle(chat, () => undefined)).toBe('New chat — Loom')
+  })
+})
+
+describe('latestJobId', () => {
+  const at = (id: string, projectId: string, updatedAt: number) => ({ id, projectId, updatedAt })
+
+  it("picks the project's most recently active job", () => {
+    const jobs = [at('a', 'p1', 10), at('b', 'p1', 30), at('c', 'p2', 99), at('d', 'p1', 20)]
+    expect(latestJobId(jobs, 'p1')).toBe('b')
+  })
+
+  it('is null for a project without jobs', () => {
+    expect(latestJobId([at('c', 'p2', 99)], 'p1')).toBeNull()
   })
 })

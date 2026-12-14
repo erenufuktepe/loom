@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { TranscriptEntry, TranscriptItem } from '@shared/models'
 import { toolSummary } from '@shared/toolSummary'
 import { formatDuration, jobLabel } from '../state/jobLabel'
 import { pendingToolIds } from '../state/pendingToolIds'
 import { useCostVisible, useLoom } from '../state/store'
 import { useNow } from '../state/useNow'
+import { Composer } from './Composer'
 import { BranchIcon, FolderOpenIcon } from './Icons'
 import { PermissionCard } from './PermissionCard'
 import { StatusDot } from './StatusDot'
@@ -27,6 +28,7 @@ export function JobView({ jobId }: { jobId: string }) {
   const activity = useLoom((s) => s.activities[jobId])
   const openFolder = useLoom((s) => s.openFolder)
   const setSideView = useLoom((s) => s.setSideView)
+  const send = useLoom((s) => s.send)
   const jiraSiteUrl = useLoom((s) => (s.jira?.state === 'connected' ? s.jira.site.url : null))
   const scroller = useRef<HTMLDivElement>(null)
 
@@ -76,7 +78,7 @@ export function JobView({ jobId }: { jobId: string }) {
         ))}
       </div>
       <StatusLine jobId={jobId} />
-      <Composer jobId={jobId} />
+      <Composer onSend={(text) => send(jobId, text)} placeholder="Reply to this job… (Enter to send, Shift+Enter for a new line)" />
     </section>
   )
 }
@@ -140,40 +142,5 @@ function ToolCall({ name, input, result, running }: { name: string; input: unkno
         <pre className="tool-io">{result.text.length > 8000 ? `${result.text.slice(0, 8000)}\n…` : result.text}</pre>
       )}
     </details>
-  )
-}
-
-
-function Composer({ jobId }: { jobId: string }) {
-  const [text, setText] = useState('')
-  const send = useLoom((s) => s.send)
-
-  const submit = () => {
-    const message = text.trim()
-    if (!message) return
-    setText('')
-    void send(jobId, message)
-  }
-
-  const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
-      event.preventDefault()
-      submit()
-    }
-  }
-
-  return (
-    <div className="composer">
-      <textarea
-        value={text}
-        onChange={(event) => setText(event.target.value)}
-        onKeyDown={onKeyDown}
-        placeholder="Reply to this job… (Enter to send, Shift+Enter for a new line)"
-        rows={3}
-      />
-      <button className="primary" onClick={submit} disabled={!text.trim()}>
-        Send
-      </button>
-    </div>
   )
 }

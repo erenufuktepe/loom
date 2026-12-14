@@ -27,7 +27,7 @@ import type {
 } from '@shared/models'
 import { costVisibleFor, errorText, type AuthView } from './hosts'
 import { compareKey, isDirty, toCompareFile, type ChangeRef, type CompareFile } from './compare'
-import { closeTabs, closesWithProject, openTab, pinTab, sameScope, tabKey, tabScope, type EditorTab } from './editors'
+import { closeTabs, closesWithProject, latestJobId, openTab, pinTab, sameScope, tabKey, tabScope, type EditorTab } from './editors'
 import { hostsToDropOnLeave } from './picker'
 
 export interface JobDraft {
@@ -164,6 +164,10 @@ export interface LoomState {
   reloadCompare(key: string): Promise<void>
   /** Makes a project the current one for Explorer and Source Control, keeping the side bar view. */
   selectProject(projectId: string): void
+  /** Opens a repo's latest conversation, or an empty chat when it has none. */
+  openProjectChat(projectId: string): void
+  /** Turns a repo's empty chat into a job with its first message; rejects (keeping the tab) when that fails. */
+  startChat(projectId: string, text: string): Promise<void>
   /** Shows a project in the side bar's Source Control, with no job chosen. */
   openProject(projectId: string): void
   loadFiles(scope: CompareScope): Promise<void>
@@ -488,6 +492,22 @@ export const useLoom = create<LoomState>()((set, get) => ({
     set({ activeProjectId: projectId, activeJobId: null })
     loadSideBar(get, true)
     checkHostAuthOnce(get, { kind: 'project', id: projectId })
+  },
+
+  openProjectChat(projectId) {
+    get().selectProject(projectId)
+    const latest = latestJobId(Object.values(get().jobs), projectId)
+    if (latest) void get().openJob(latest)
+    else showTab(set, get, { kind: 'chat', projectId })
+  },
+
+  async startChat(projectId, text) {
+    const job = await api().jobs.create({ projectId, kind: 'chat', prompt: text })
+    set((state) => {
+      const closed = closeTabs(state.tabs, state.activeTab, (tab) => tab.kind === 'chat' && tab.projectId === projectId)
+      return { jobs: { ...state.jobs, [job.id]: job }, tabs: closed.tabs, activeTab: closed.active }
+    })
+    await get().openJob(job.id)
   },
 
   openProject(projectId) {
