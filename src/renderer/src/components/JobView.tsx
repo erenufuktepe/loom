@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { TranscriptEntry, TranscriptItem } from '@shared/models'
 import { toolSummary } from '@shared/toolSummary'
+import { shownChoices } from '../state/chatChoices'
 import { formatDuration, jobLabel } from '../state/jobLabel'
 import { pendingToolIds } from '../state/pendingToolIds'
 import { useCostVisible, useLoom } from '../state/store'
@@ -31,6 +32,7 @@ export function JobView({ jobId }: { jobId: string }) {
   const send = useLoom((s) => s.send)
   const models = useLoom((s) => (job ? s.models[job.projectId] : undefined))
   const lastMode = useLoom((s) => s.chatChoices.mode)
+  const pendingChoices = useLoom((s) => s.pendingChoices[jobId])
   const setJobChoices = useLoom((s) => s.setJobChoices)
   const jiraSiteUrl = useLoom((s) => (s.jira?.state === 'connected' ? s.jira.site.url : null))
   const scroller = useRef<HTMLDivElement>(null)
@@ -84,8 +86,7 @@ export function JobView({ jobId }: { jobId: string }) {
       <Composer
         onSend={(text) => send(jobId, text)}
         placeholder="Reply to this job… (Enter to send, Shift+Enter for a new line)"
-        // A job from before choices were stored runs in the last chosen mode.
-        choices={{ model: job.model, effort: job.effort, mode: job.mode ?? lastMode }}
+        choices={shownChoices(job, pendingChoices, lastMode)}
         models={models}
         onChoices={(patch) => setJobChoices(jobId, patch)}
       />

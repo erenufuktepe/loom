@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import type { ChatChoices, ModelOption } from '@shared/models'
-import { effortsFor, modelLabel, withModel } from '../../src/renderer/src/state/chatChoices'
+import type { ChatChoices, Job, ModelOption } from '@shared/models'
+import {
+  effortsFor,
+  modelLabel,
+  settlePending,
+  shownChoices,
+  withChoicesOf,
+  withModel,
+} from '../../src/renderer/src/state/chatChoices'
 
 const model = (value: string, efforts: ModelOption['efforts'], displayName = value): ModelOption => ({
   value,
@@ -54,5 +61,67 @@ describe('modelLabel', () => {
     expect(modelLabel(models, null)).toBe('Default')
     expect(modelLabel(models, 'opus')).toBe('Opus')
     expect(modelLabel(models, 'claude-old-1')).toBe('claude-old-1')
+  })
+})
+
+const job = (patch: Partial<Job> = {}): Job => ({
+  id: 'j',
+  projectId: 'p',
+  title: 'Fix it',
+  kind: 'chat',
+  skill: null,
+  jiraKey: null,
+  worktree: null,
+  sessionId: null,
+  status: 'idle',
+  costUsd: 0,
+  turnStartedAt: null,
+  lastOutcome: null,
+  model: null,
+  effort: null,
+  mode: null,
+  createdAt: 0,
+  updatedAt: 0,
+  ...patch,
+})
+
+describe('withChoicesOf', () => {
+  it('takes only the choices from a returned job, keeping the newer status, cost and outcome', () => {
+    const current = job({ status: 'idle', lastOutcome: 'done', costUsd: 2, mode: 'auto' })
+    const returned = job({ status: 'running', lastOutcome: null, costUsd: 1, model: 'opus', effort: 'high', mode: 'plan' })
+    expect(withChoicesOf(current, returned)).toEqual(
+      job({ status: 'idle', lastOutcome: 'done', costUsd: 2, model: 'opus', effort: 'high', mode: 'plan' }),
+    )
+  })
+})
+
+describe('shownChoices', () => {
+  it("shows the job's choices, with the last mode for a job that never chose one", () => {
+    expect(shownChoices(job({ model: 'opus', effort: 'low' }), undefined, 'plan')).toEqual(
+      choices({ model: 'opus', effort: 'low', mode: 'plan' }),
+    )
+  })
+
+  it('shows a pending choice over the stored one until it is settled', () => {
+    const stored = job({ model: 'opus', effort: 'low', mode: 'auto' })
+    expect(shownChoices(stored, { model: 'haiku', effort: null }, 'auto')).toEqual(choices({ model: 'haiku' }))
+    expect(shownChoices(stored, { mode: 'plan' }, 'auto')).toEqual(choices({ model: 'opus', effort: 'low', mode: 'plan' }))
+  })
+})
+
+describe('settlePending', () => {
+  it('clears the settled choices, so the stored ones show again (kept on success, reverted on failure)', () => {
+    expect(settlePending({ mode: 'plan' }, { mode: 'plan' })).toBeUndefined()
+    expect(settlePending({ model: 'haiku', effort: null, mode: 'plan' }, { model: 'haiku', effort: null })).toEqual({
+      mode: 'plan',
+    })
+  })
+
+  it('keeps a newer pick of the same choice made while the first was on its way', () => {
+    expect(settlePending({ mode: 'default' }, { mode: 'plan' })).toEqual({ mode: 'default' })
+  })
+
+  it('has nothing to clear when nothing is pending', () => {
+    expect(settlePending(undefined, { mode: 'plan' })).toBeUndefined()
   })
 })

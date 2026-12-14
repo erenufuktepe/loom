@@ -30,6 +30,7 @@ import { costVisibleFor, errorText, type AuthView } from './hosts'
 import { compareKey, isDirty, toCompareFile, type ChangeRef, type CompareFile } from './compare'
 import { closeTabs, closesWithProject, latestJobId, openTab, pinTab, sameScope, tabKey, tabScope, type EditorTab } from './editors'
 import { hostsToDropOnLeave } from './picker'
+import { settlePending, withChoicesOf } from './chatChoices'
 
 export interface JobDraft {
   prompt: string
@@ -131,6 +132,8 @@ export interface LoomState {
   chatChoices: ChatChoices
   /** The empty chat's choices, used when its first message creates the job. */
   draftChoices: ChatChoices
+  /** Choices picked on a job that the session hasn't answered yet, by job id: the dropdowns show them meanwhile. */
+  pendingChoices: Record<string, Partial<ChatChoices>>
   /** Null until the first load finishes. */
   pullRequests: GitHubPullRequests | null
   pullRequestsBusy: boolean
@@ -164,7 +167,7 @@ export interface LoomState {
   showHiddenProjects(rootId: string): Promise<void>
   loadSkills(projectId: string): Promise<void>
   loadModels(projectId: string): Promise<void>
-  /** Changes a job's model, effort or mode; an open session follows. */
+  /** Changes a job's model, effort or mode, shown at once; an open session follows. Reverts and rejects on failure. */
   setJobChoices(jobId: string, patch: Partial<ChatChoices>): Promise<void>
   setDraftChoices(patch: Partial<ChatChoices>): void
   loadRepo(projectId: string): Promise<void>
@@ -278,6 +281,7 @@ export const useLoom = create<LoomState>()((set, get) => ({
   jiraBusy: false,
   chatChoices: DEFAULT_CHOICES,
   draftChoices: DEFAULT_CHOICES,
+  pendingChoices: {},
   pullRequests: null,
   pullRequestsBusy: false,
 
@@ -615,8 +619,25 @@ export const useLoom = create<LoomState>()((set, get) => ({
   },
 
   async setJobChoices(jobId, patch) {
-    const job = await api().jobs.setChoices(jobId, patch)
-    set((state) => ({ jobs: { ...state.jobs, [job.id]: job }, ...remembered(state, job) }))
+    const putPending = (next: (pending: Partial<ChatChoices> | undefined) => Partial<ChatChoices> | undefined) =>
+      set((state) => {
+        const { [jobId]: current, ...others } = state.pendingChoices
+        const pending = next(current)
+        return { pendingChoices: pending ? { ...others, [jobId]: pending } : others }
+      })
+    putPending((pending) => ({ ...pending, ...patch }))
+    try {
+      const returned = await api().jobs.setChoices(jobId, patch)
+      set((state) => {
+        const current = state.jobs[jobId]
+        if (!current) return {}
+        const job = withChoicesOf(current, returned)
+        return { jobs: { ...state.jobs, [jobId]: job }, ...remembered(state, job) }
+      })
+    } finally {
+      // Applied: the job now holds the pick. Refused: the stored choice shows again.
+      putPending((pending) => settlePending(pending, patch))
+    }
   },
 
   setDraftChoices(patch) {
