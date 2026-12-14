@@ -278,12 +278,22 @@ export class LoomServices {
     return job
   }
 
-  /** Deletes the job and its worktree (never its branch); asks first when that would lose edits. */
+  /**
+   * Deletes the job and its worktree (never its branch); asks first when that would lose edits. On a workspace that
+   * can't be reached (stopped, deleted, offline) only the job goes: its worktree is left there untouched.
+   */
   private async removeJob(jobId: string): Promise<void> {
     const job = this.requireJob(jobId)
     const project = this.projects.get(job.projectId)
-    if (job.worktree && project) {
-      const { worktrees } = await this.toolsOf(project)
+    const tools =
+      job.worktree && project
+        ? await this.toolsOf(project).catch((error: unknown) => {
+            if (project.hostId === null) throw error
+            return null
+          })
+        : null
+    if (job.worktree && project && tools) {
+      const { worktrees } = tools
       const dirty = await worktrees.isDirty(job.worktree)
       if (dirty) {
         const sure = await this.host.confirm({

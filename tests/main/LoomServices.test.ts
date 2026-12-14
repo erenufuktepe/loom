@@ -488,6 +488,17 @@ describe('LoomServices with a remote host', () => {
     expect(existsSync(job.worktree!.root)).toBe(false)
   })
 
+  it("deletes a job whose workspace is stopped, leaving its worktree on the workspace untouched", async () => {
+    const project = (await addProject())!
+    const job = await handlers['jobs.create']({ projectId: project.id, kind: 'chat', prompt: 'Fix it', branch: 'app-3' })
+    machines.closeAll()
+    coder.workspaceStatus = 'stopped'
+    await expect(handlers['jobs.remove'](job.id)).resolves.toBeUndefined()
+    expect((await handlers['jobs.list']()).map((listed) => listed.id)).not.toContain(job.id)
+    expect(existsSync(job.worktree!.root)).toBe(true)
+    expect(host.questions).toEqual([])
+  })
+
   it('rejects file access with the stopped message when the workspace is stopped', async () => {
     const project = (await addProject())!
     machines.closeAll()
