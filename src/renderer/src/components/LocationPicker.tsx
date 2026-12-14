@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { CoderStatus, CoderWorkspace, FolderListing, Host, HostConnection } from '@shared/models'
 import { pickerTitle, tabKey } from '../state/editors'
 import { errorText } from '../state/hosts'
+import { agentChoice, hostOfWorkspace } from '../state/picker'
 import { useLoom } from '../state/store'
 import { DesktopIcon, RefreshIcon, RemoteIcon } from './Icons'
 import { RemoteFolderBrowser } from './RemoteFolderBrowser'
@@ -44,6 +45,7 @@ export function LocationPicker({ mode }: { mode: Mode }) {
   const addProject = useLoom((s) => s.addProject)
   const linkRoot = useLoom((s) => s.linkRoot)
   const closeTab = useLoom((s) => s.closeTab)
+  const leavePicker = useLoom((s) => s.leavePicker)
   const close = () => closeTab(tabKey({ kind: 'location-picker', mode }))
 
   const pickLocal = async () => {
@@ -70,7 +72,10 @@ export function LocationPicker({ mode }: { mode: Mode }) {
           host={browsing.host}
           initial={browsing.listing}
           initialError={browsing.error}
-          onBack={() => setBrowsing(null)}
+          onBack={() => {
+            leavePicker()
+            setBrowsing(null)
+          }}
           onDone={close}
         />
       ) : (
@@ -141,22 +146,26 @@ function coderProblem(coder: Exclude<CoderStatus, { state: 'ready' }>): string {
   }
 }
 
-/** A workspace: choosing a running one browses its folders (asking which agent when it has several); a stopped one offers Start. */
+/**
+ * A workspace: choosing a running one browses its folders; a stopped one offers Start. A workspace with several
+ * agents asks which one first, so no host is added for the wrong agent.
+ */
 function WorkspaceRow({ workspace, onBrowse }: { workspace: CoderWorkspace; onBrowse: (browsing: Browsing) => void }) {
   const [busy, setBusy] = useState<'opening' | 'starting' | null>(null)
-  const [askAgent, setAskAgent] = useState(false)
+  const [asking, setAsking] = useState<'open' | 'start' | null>(null)
   const [error, setError] = useState<string | null>(null)
   const hosts = useLoom((s) => s.hosts)
-  const addHost = useLoom((s) => s.addHost)
+  const addPickerHost = useLoom((s) => s.addPickerHost)
   const startHost = useLoom((s) => s.startHost)
   const loadCoderWorkspaces = useLoom((s) => s.loadCoderWorkspaces)
   const { status, agents } = workspace
 
   const open = async (agent: string | null) => {
+    setAsking(null)
     setBusy('opening')
     setError(null)
     try {
-      const host = await addHost(workspace.workspace, agent)
+      const host = await addPickerHost(workspace.workspace, agent)
       try {
         onBrowse({ host, listing: await window.loom.hosts.browse(host.id, null), error: null })
       } catch (reason) {
@@ -169,12 +178,13 @@ function WorkspaceRow({ workspace, onBrowse }: { workspace: CoderWorkspace; onBr
     }
   }
 
-  const start = async () => {
+  const start = async (agent: string | null) => {
+    setAsking(null)
     setBusy('starting')
     setError(null)
     try {
-      // Starting is per workspace, so any host of it will do; a new one has no agent until one is chosen.
-      const host = hosts.find((known) => known.workspace === workspace.workspace) ?? (await addHost(workspace.workspace, null))
+      // Starting is per workspace, so a host Loom already has for it will do.
+      const host = hostOfWorkspace(hosts, workspace.workspace) ?? (await addPickerHost(workspace.workspace, agent))
       await startHost(host.id)
       await loadCoderWorkspaces()
     } catch (reason) {
@@ -184,31 +194,38 @@ function WorkspaceRow({ workspace, onBrowse }: { workspace: CoderWorkspace; onBr
     }
   }
 
-  const choose = () => {
-    if (agents.length > 1) setAskAgent(!askAgent)
-    else void open(null)
+  const run = (action: 'open' | 'start') => {
+    const needsHost = action === 'open' || !hostOfWorkspace(hosts, workspace.workspace)
+    const choice = agentChoice(workspace)
+    if (needsHost && choice.ask) return setAsking(asking === action ? null : action)
+    void (action === 'open' ? open(null) : start(null))
   }
 
   return (
     <li className="picker-item">
       <div className="picker-row-wrap">
-        <button className="picker-row" disabled={status !== 'running' || busy !== null} onClick={choose}>
+        <button className="picker-row" disabled={status !== 'running' || busy !== null} onClick={() => run('open')}>
           <RemoteIcon />
           <span className="picker-name">{workspace.workspace}</span>
           <HostDot connection={WORKSPACE_DOT[status]} />
           <span className="picker-state">{busy === 'opening' ? 'Opening…' : busy === 'starting' ? 'Starting…' : WORKSPACE_TEXT[status]}</span>
         </button>
         {status === 'stopped' && (
-          <button className="small" disabled={busy !== null} onClick={() => void start()}>
+          <button className="small" disabled={busy !== null} onClick={() => run('start')}>
             Start
           </button>
         )}
       </div>
-      {askAgent && status === 'running' && (
+      {asking && (
         <div className="picker-agents">
           <span className="muted">Which agent?</span>
           {agents.map((agent) => (
-            <button key={agent} className="small" disabled={busy !== null} onClick={() => void open(agent)}>
+            <button
+              key={agent}
+              className="small"
+              disabled={busy !== null}
+              onClick={() => void (asking === 'open' ? open(agent) : start(agent))}
+            >
               {agent}
             </button>
           ))}

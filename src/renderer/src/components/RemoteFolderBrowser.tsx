@@ -26,6 +26,7 @@ export function RemoteFolderBrowser({ mode, host, initial, initialError, onBack,
   const stopped = useLoom((s) => needsStart(s.hostStates, host.id))
   const addProject = useLoom((s) => s.addProject)
   const linkRoot = useLoom((s) => s.linkRoot)
+  const keepPickerHost = useLoom((s) => s.keepPickerHost)
 
   const open = async (path: string | null) => {
     const id = ++request.current
@@ -46,7 +47,10 @@ export function RemoteFolderBrowser({ mode, host, initial, initialError, onBack,
     setError(null)
     try {
       const target = { hostId: host.id, path }
-      if (await (mode === 'project' ? addProject(target) : linkRoot(target))) return onDone()
+      if (await (mode === 'project' ? addProject(target) : linkRoot(target))) {
+        keepPickerHost(host.id)
+        return onDone()
+      }
     } catch (reason) {
       setError(errorText(reason))
     }

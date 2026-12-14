@@ -28,6 +28,7 @@ import type {
 import { costVisibleFor, errorText, type AuthView } from './hosts'
 import { compareKey, isDirty, toCompareFile, type ChangeRef, type CompareFile } from './compare'
 import { closeTabs, closesWithProject, openTab, pinTab, sameScope, tabKey, tabScope, type EditorTab } from './editors'
+import { hostsToDropOnLeave } from './picker'
 
 export interface JobDraft {
   prompt: string
@@ -83,6 +84,8 @@ export interface LoomState {
   coder: CoderStatus | null
   /** The Coder workspaces offered by the location picker; loaded when it opens. */
   coderWorkspaces: CoderWorkspacesView
+  /** Hosts the location picker added during this visit; the ones left without projects go when it's left. */
+  pickerHosts: string[]
   projects: Project[]
   /** Linked folders: every git repo directly inside is a project. */
   roots: ProjectRoot[]
@@ -130,6 +133,12 @@ export interface LoomState {
   removeHost(hostId: string): Promise<void>
   /** Adds a Coder workspace to Loom (or returns the one already there). */
   addHost(workspace: string, agent: string | null): Promise<Host>
+  /** `addHost` for the location picker, which removes the host again if it's left without adding anything there. */
+  addPickerHost(workspace: string, agent: string | null): Promise<Host>
+  /** Something was added on this host: leaving the picker keeps it. */
+  keepPickerHost(hostId: string): void
+  /** Back, close or switch away: removes the hosts this visit added that still hold nothing. */
+  leavePicker(): void
   /** Opens the tab that asks where to add a project or link a folder: this computer or a Coder workspace. */
   showLocationPicker(mode: 'project' | 'root'): void
   /** Re-reads the Coder CLI's login state and, when logged in, its workspaces. */
@@ -217,6 +226,7 @@ export const useLoom = create<LoomState>()((set, get) => ({
   hostStates: {},
   coder: null,
   coderWorkspaces: { status: 'idle' },
+  pickerHosts: [],
   projects: [],
   roots: [],
   jobs: {},
@@ -316,6 +326,25 @@ export const useLoom = create<LoomState>()((set, get) => ({
       return { hosts: [...state.hosts, host].sort((a, b) => a.label.localeCompare(b.label)) }
     })
     return host
+  },
+
+  async addPickerHost(workspace, agent) {
+    const known = new Set(get().hosts.map((host) => host.id))
+    const host = await get().addHost(workspace, agent)
+    if (!known.has(host.id)) set((state) => ({ pickerHosts: [...state.pickerHosts, host.id] }))
+    return host
+  },
+
+  keepPickerHost(hostId) {
+    set((state) => ({ pickerHosts: state.pickerHosts.filter((id) => id !== hostId) }))
+  },
+
+  leavePicker() {
+    const { pickerHosts, projects, roots } = get()
+    if (pickerHosts.length === 0) return
+    set({ pickerHosts: [] })
+    // Main refuses a host that holds projects, so a race with a late add can't remove a used one.
+    for (const hostId of hostsToDropOnLeave(pickerHosts, projects, roots)) void get().removeHost(hostId).catch(() => undefined)
   },
 
   showLocationPicker(mode) {
@@ -563,6 +592,7 @@ export const useLoom = create<LoomState>()((set, get) => ({
   },
 
   closeTab(key) {
+    if (key.startsWith('location-picker:')) get().leavePicker()
     const unsaved = isDirty(get().compares[key]) || isOpenFileDirty(get().openFiles[key])
     if (unsaved && !window.confirm('This file has unsaved changes. Close it anyway and lose them?')) return
     set((state) => {
@@ -817,6 +847,8 @@ function scopeOfTab(state: LoomState, key: string): CompareScope | null {
 /** Opens or focuses a tab, and points the side bar at its job or project. */
 function showTab(set: Setter, get: () => LoomState, tab: EditorTab): void {
   const before = workScope(get())
+  const leaving = get().activeTab
+  if (leaving?.startsWith('location-picker:') && leaving !== tabKey(tab)) get().leavePicker()
   set((state) => {
     const keep = (key: string) => isDirty(state.compares[key]) || isOpenFileDirty(state.openFiles[key])
     const tabs = openTab(state.tabs, state.activeTab, tab, keep)
