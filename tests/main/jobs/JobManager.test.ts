@@ -375,8 +375,35 @@ describe('JobManager', () => {
       expect(session.modes).toEqual(['acceptEdits'])
       expect(session.interrupted).toBe(0)
       expect(session.closed).toBe(false)
+    })
+
+    it("goes back to Claude Code's default model or effort by reopening an idle session, not live", async () => {
+      const job = manager.create({ projectId, kind: 'chat', prompt: 'a', model: 'opus', effort: 'high' })
+      const session = sessions.last()
+      session.finishTurn()
       await manager.setChoices(job.id, { model: null })
-      expect(session.models).toEqual([null])
+      expect(session.models).toEqual([])
+      expect(session.closed).toBe(true)
+      manager.send(job.id, 'next')
+      expect(sessions.last()).not.toBe(session)
+      expect(sessions.last().config).not.toHaveProperty('model')
+      expect(sessions.last().config).toMatchObject({ effort: 'high' })
+    })
+
+    it("goes back to the default effort during a turn by reopening once the turn ends, keeping live changes meanwhile", async () => {
+      const job = manager.create({ projectId, kind: 'chat', prompt: 'a', model: 'opus', effort: 'high' })
+      const session = sessions.last()
+      await manager.setChoices(job.id, { effort: null, mode: 'default' })
+      expect(session.efforts).toEqual([])
+      expect(session.modes).toEqual(['default'])
+      expect(session.closed).toBe(false)
+      expect(session.interrupted).toBe(0)
+      session.finishTurn()
+      expect(session.closed).toBe(true)
+      manager.send(job.id, 'next')
+      expect(sessions.last()).not.toBe(session)
+      expect(sessions.last().config).toMatchObject({ model: 'opus', permissionMode: 'default' })
+      expect(sessions.last().config).not.toHaveProperty('effort')
     })
 
     it('switches to Plan and back, in the job and its session', async () => {
@@ -416,6 +443,29 @@ describe('JobManager', () => {
       expect(busy!.closed).toBe(false)
       expect(jobs.get(idleJob.id)?.mode).toBe('default')
       expect(jobs.get(busyJob.id)?.mode).toBe('default')
+    })
+
+    it('reopens a session that refused a change during a turn once the turn ends, with the stored choices', async () => {
+      const job = chat('busy')
+      const session = sessions.last()
+      session.choiceError = new Error('refused')
+      await manager.setChoices(job.id, { mode: 'default' })
+      expect(session.closed).toBe(false)
+      expect(session.interrupted).toBe(0)
+      session.finishTurn()
+      expect(session.closed).toBe(true)
+      manager.send(job.id, 'next')
+      expect(sessions.last()).not.toBe(session)
+      expect(sessions.last().config.permissionMode).toBe('default')
+    })
+
+    it('still applies the other changes when one is refused', async () => {
+      const job = chat('busy')
+      const session = sessions.last()
+      session.modelError = new Error('unknown model')
+      await manager.setChoices(job.id, { model: 'opus', effort: 'low', mode: 'plan' })
+      expect(session.efforts).toEqual(['low'])
+      expect(session.modes).toEqual(['plan'])
     })
 
     it('refuses unknown choices and unknown jobs', async () => {

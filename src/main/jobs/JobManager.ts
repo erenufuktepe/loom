@@ -74,6 +74,8 @@ export class JobManager {
   /** Messages for sessions whose context is still being prepared, by job. */
   private readonly opening = new Map<string, string[]>()
   private readonly releases = new Map<Session, () => void>()
+  /** Sessions whose choices differ from the job's stored ones: closed when their turn ends, reopened on the next message. */
+  private readonly staleSessions = new Set<Session>()
   private waiting: { jobId: string; text: string }[] = []
   private readonly maxConcurrent: number
   private readonly idleCloseMs: number
@@ -173,8 +175,10 @@ export class JobManager {
   }
 
   /**
-   * Stores the job's new choices and applies the changed ones to its open session, without interrupting a turn. An
-   * idle session that refuses is closed, so the next message opens one with the stored choices.
+   * Stores the job's new choices and applies the changed ones to its open session, without interrupting a turn.
+   * Going back to a default (null) model or effort, or a change the session refuses, is applied by reopening the
+   * session with the stored choices: now when it's idle, or when its turn ends. A live reset would go to Claude Code's
+   * built-in default and skip the user's own settings, which a new session honours.
    */
   async setChoices(jobId: string, patch: Partial<ChatChoices>): Promise<Job> {
     assertChoices(patch)
@@ -188,12 +192,21 @@ export class JobManager {
     const updated = this.updateJob(jobId, changed) ?? job
     const session = this.sessions.get(jobId)
     if (!session) return updated
-    try {
-      if (changed.model !== undefined) await session.setModel(changed.model)
-      if (changed.effort !== undefined) await session.setEffort(changed.effort)
-      if (changed.mode !== undefined) await session.setPermissionMode(changed.mode)
-    } catch {
-      if (!this.active.has(jobId) && this.sessions.get(jobId) === session) this.closeSession(jobId)
+    const reopen = changed.model === null || changed.effort === null
+    if (reopen && !this.active.has(jobId)) {
+      this.closeSession(jobId)
+      return updated
+    }
+    // Each change is tried even when another one is refused.
+    const results = await Promise.allSettled([
+      changed.model ? session.setModel(changed.model) : null,
+      changed.effort ? session.setEffort(changed.effort) : null,
+      changed.mode !== undefined ? session.setPermissionMode(changed.mode) : null,
+    ])
+    if (this.sessions.get(jobId) !== session) return updated
+    if (reopen || results.some((result) => result.status === 'rejected')) {
+      if (this.active.has(jobId)) this.staleSessions.add(session)
+      else this.closeSession(jobId)
     }
     return updated
   }
@@ -325,6 +338,7 @@ export class JobManager {
       case 'closed':
         this.sessions.delete(jobId)
         this.reportedCost.delete(session)
+        this.staleSessions.delete(session)
         this.release(session)
         this.deps.broker.forgetJob(jobId)
         if (this.active.has(jobId)) this.finishTurn(jobId, this.stopping.has(jobId) ? 'stopped' : 'failed')
@@ -337,7 +351,9 @@ export class JobManager {
     this.stopping.delete(jobId)
     if (this.activities.delete(jobId)) this.deps.emit({ type: 'activity', jobId, activity: null })
     const job = this.updateJob(jobId, { status: outcome === 'failed' ? 'failed' : 'idle', lastOutcome: outcome })
-    if (this.sessions.has(jobId)) this.scheduleIdleClose(jobId)
+    const session = this.sessions.get(jobId)
+    if (session && this.staleSessions.has(session)) this.closeSession(jobId)
+    else if (session) this.scheduleIdleClose(jobId)
     if (job) this.deps.onTurnEnd?.(job)
     this.drain()
   }
@@ -416,6 +432,7 @@ export class JobManager {
     if (!session) return
     this.sessions.delete(jobId)
     this.reportedCost.delete(session)
+    this.staleSessions.delete(session)
     this.release(session)
     session.close()
   }

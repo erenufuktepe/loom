@@ -21,6 +21,8 @@ export class FakeSession implements Session {
   readonly efforts: (string | null)[] = []
   /** Makes setModel, setEffort and setPermissionMode fail. */
   choiceError: Error | null = null
+  /** Makes setModel alone fail. */
+  modelError: Error | null = null
   interrupted = 0
   closed = false
 
@@ -45,7 +47,7 @@ export class FakeSession implements Session {
   }
 
   setModel(model: string | null): Promise<void> {
-    if (this.choiceError) return Promise.reject(this.choiceError)
+    if (this.choiceError ?? this.modelError) return Promise.reject(this.choiceError ?? this.modelError)
     this.models.push(model)
     return Promise.resolve()
   }
@@ -129,6 +131,8 @@ export function fakeQuery(
     account?: Awaited<ReturnType<Query['accountInfo']>>
     commands?: Awaited<ReturnType<Query['supportedCommands']>>
     models?: Awaited<ReturnType<Query['supportedModels']>>
+    /** Makes supportedModels reject, as a Claude Code too old to list models would. */
+    modelsError?: Error
   } = {},
 ): { queryFn: QueryFn; calls: FakeQueryCall[] } {
   const calls: FakeQueryCall[] = []
@@ -157,7 +161,7 @@ export function fakeQuery(
       },
       accountInfo: () => Promise.resolve(script.account ?? {}),
       supportedCommands: () => Promise.resolve(script.commands ?? []),
-      supportedModels: () => Promise.resolve(script.models ?? []),
+      supportedModels: () => (script.modelsError ? Promise.reject(script.modelsError) : Promise.resolve(script.models ?? [])),
     }) as unknown as Query
   }) as QueryFn
   return { queryFn, calls }

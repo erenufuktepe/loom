@@ -107,6 +107,18 @@ describe('ClaudeProbe', () => {
     expect(calls).toHaveLength(1)
   })
 
+  it('keeps skills and the login check working when Claude Code cannot list models', async () => {
+    const { queryFn } = fakeQuery({
+      account: { email: 'me@example.com' },
+      commands: [{ name: 'deploy', description: 'Deploy', argumentHint: '' }],
+      modelsError: new Error('Unknown request: supported_models'),
+    })
+    const probe = new ClaudeProbe(queryFn)
+    await expect(probe.skills('/a')).resolves.toMatchObject([{ name: 'deploy' }])
+    await expect(probe.auth('/a', {})).resolves.toMatchObject({ status: 'ok', label: 'me@example.com' })
+    await expect(probe.models('/a')).resolves.toEqual([])
+  })
+
   it('lists the models of a workspace through its spawner', async () => {
     const { queryFn, calls } = fakeQuery({ models: [{ value: 'opus', displayName: 'Opus', description: '' }] })
     const spawn = vi.fn()

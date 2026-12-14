@@ -78,9 +78,10 @@ export class ClaudeProbe {
       const [account, commands, models] = await Promise.all([
         query.accountInfo(),
         query.supportedCommands(),
-        query.supportedModels(),
+        // A Claude Code too old to list models must not break skills and the login check.
+        query.supportedModels().catch(() => []),
       ])
-      return { account, commands, models }
+      return { account, commands, models: models ?? [] }
     } finally {
       input.close()
       query.close()
