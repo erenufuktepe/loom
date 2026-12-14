@@ -29,6 +29,9 @@ export function JobView({ jobId }: { jobId: string }) {
   const openFolder = useLoom((s) => s.openFolder)
   const setSideView = useLoom((s) => s.setSideView)
   const send = useLoom((s) => s.send)
+  const models = useLoom((s) => (job ? s.models[job.projectId] : undefined))
+  const lastMode = useLoom((s) => s.chatChoices.mode)
+  const setJobChoices = useLoom((s) => s.setJobChoices)
   const jiraSiteUrl = useLoom((s) => (s.jira?.state === 'connected' ? s.jira.site.url : null))
   const scroller = useRef<HTMLDivElement>(null)
 
@@ -78,7 +81,14 @@ export function JobView({ jobId }: { jobId: string }) {
         ))}
       </div>
       <StatusLine jobId={jobId} />
-      <Composer onSend={(text) => send(jobId, text)} placeholder="Reply to this job… (Enter to send, Shift+Enter for a new line)" />
+      <Composer
+        onSend={(text) => send(jobId, text)}
+        placeholder="Reply to this job… (Enter to send, Shift+Enter for a new line)"
+        // A job from before choices were stored runs in the last chosen mode.
+        choices={{ model: job.model, effort: job.effort, mode: job.mode ?? lastMode }}
+        models={models}
+        onChoices={(patch) => setJobChoices(jobId, patch)}
+      />
     </section>
   )
 }

@@ -1,4 +1,3 @@
-import { APPROVAL_MODES, isApprovalMode } from '@shared/models'
 import { compareKey } from '../state/compare'
 import { connectionText, costVisibleFor } from '../state/hosts'
 import { useLoom, workScope } from '../state/store'
@@ -8,10 +7,8 @@ import { HostDot } from './StatusDot'
 export function StatusBar() {
   const auth = useLoom((s) => s.auth)
   const jobs = useLoom((s) => s.jobs)
-  const approvalMode = useLoom((s) => s.approvalMode)
   const auths = useLoom((s) => s.auths)
   const projects = useLoom((s) => s.projects)
-  const setApprovalMode = useLoom((s) => s.setApprovalMode)
   const all = Object.values(jobs)
   const running = all.filter((job) => job.status === 'running' || job.status === 'needs-approval').length
   const queued = all.filter((job) => job.status === 'queued').length
@@ -66,23 +63,6 @@ export function StatusBar() {
         )
       })}
       <span className="spacer" />
-      {approvalMode && (
-        <label className="approval-mode status-item" title={APPROVAL_MODES.find((entry) => entry.mode === approvalMode)?.hint}>
-          Approvals
-          <select
-            value={approvalMode}
-            onChange={(event) => {
-              if (isApprovalMode(event.target.value)) void setApprovalMode(event.target.value).catch(() => undefined)
-            }}
-          >
-            {APPROVAL_MODES.map((entry) => (
-              <option key={entry.mode} value={entry.mode} title={entry.hint}>
-                {entry.label}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
       <span className="status-item">
         {running} running · {queued} queued
       </span>

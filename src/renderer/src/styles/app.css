@@ -1227,10 +1227,18 @@ kbd {
   flex-direction: column;
 }
 .composer {
-  display: flex;
-  gap: 8px;
-  align-items: flex-end;
   padding: 10px max(18px, calc((100% - 860px) / 2)) 14px;
+}
+/* One rounded box: the text, then a row of choices and Send. */
+.composer-box {
+  display: flex;
+  flex-direction: column;
+  background: var(--input);
+  border: 1px solid var(--input-line);
+  border-radius: 8px;
+}
+.composer-box:focus-within {
+  border-color: var(--focus);
 }
 .composer-error {
   margin: 0;
@@ -1241,8 +1249,55 @@ kbd {
   align-items: center;
   text-align: center;
 }
-.composer textarea {
-  border-radius: 6px;
+.composer-box textarea {
+  background: transparent;
+  border: none;
+  border-radius: 8px 8px 0 0;
+  padding: 8px 10px 4px;
+  resize: none;
+}
+.composer-box textarea:focus-visible {
+  outline: none;
+}
+.composer-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px 6px;
+}
+/* Compact dropdowns like VS Code's chat pickers: text until hovered. */
+.chat-controls {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+.chat-controls select {
+  width: auto;
+  /* As wide as the chosen option, not the longest one. */
+  field-sizing: content;
+  max-width: 180px;
+  font-size: 12px;
+  color: var(--muted);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  padding: 2px 4px;
+  cursor: pointer;
+}
+.chat-controls select:hover {
+  color: var(--text);
+  background: rgba(90, 93, 94, 0.31);
+}
+.chat-controls select:focus {
+  border-color: transparent;
+}
+.chat-controls option {
+  color: var(--text);
+  background: var(--input);
+}
+.new-job .chat-controls {
+  margin-left: -4px;
 }
 
 /* New job */
@@ -1388,17 +1443,6 @@ kbd {
 }
 button.status-item:hover:not(:disabled) {
   background: rgba(255, 255, 255, 0.12);
-}
-.approval-mode {
-  gap: 6px;
-}
-.approval-mode select {
-  width: auto;
-  font: inherit;
-  color: var(--text);
-  background: transparent;
-  border: none;
-  padding: 0 2px;
 }
 
 /* Jira and GitHub (right side bar) */

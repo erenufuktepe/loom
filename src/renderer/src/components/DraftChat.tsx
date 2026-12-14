@@ -5,6 +5,9 @@ import { Composer } from './Composer'
 export function DraftChat({ projectId }: { projectId: string }) {
   const project = useLoom((s) => s.projects.find((p) => p.id === projectId))
   const startChat = useLoom((s) => s.startChat)
+  const choices = useLoom((s) => s.draftChoices)
+  const models = useLoom((s) => s.models[projectId])
+  const setDraftChoices = useLoom((s) => s.setDraftChoices)
   if (!project) return <div className="empty">This project no longer exists.</div>
 
   return (
@@ -20,6 +23,9 @@ export function DraftChat({ projectId }: { projectId: string }) {
         onSend={(text) => startChat(projectId, text)}
         placeholder="Message Claude… (Enter to send, Shift+Enter for a new line)"
         autoFocus
+        choices={choices}
+        models={models}
+        onChoices={setDraftChoices}
       />
     </section>
   )

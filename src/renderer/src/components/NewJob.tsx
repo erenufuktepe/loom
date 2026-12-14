@@ -2,14 +2,19 @@ import { useMemo, useState } from 'react'
 import { branchName } from '@shared/branchName'
 import type { JobKind, SkillInfo } from '@shared/models'
 import { useLoom, type JobDraft } from '../state/store'
+import { ChatControls } from './ChatControls'
 
 export function NewJob({ projectId: initialProjectId, draft }: { projectId: string; draft: JobDraft | null }) {
   const projects = useLoom((s) => s.projects)
   const createJob = useLoom((s) => s.createJob)
   const loadSkills = useLoom((s) => s.loadSkills)
   const loadRepo = useLoom((s) => s.loadRepo)
+  const loadModels = useLoom((s) => s.loadModels)
+  const choices = useLoom((s) => s.draftChoices)
+  const setDraftChoices = useLoom((s) => s.setDraftChoices)
   const [projectId, setProjectId] = useState(initialProjectId)
   const repoView = useLoom((s) => s.repos[projectId])
+  const models = useLoom((s) => s.models[projectId])
   const [kind, setKind] = useState<JobKind>('chat')
   const [skill, setSkill] = useState<SkillInfo | null>(null)
   const [prompt, setPrompt] = useState(draft?.prompt ?? '')
@@ -37,6 +42,7 @@ export function NewJob({ projectId: initialProjectId, draft }: { projectId: stri
         title: kind === 'chat' ? draft?.title : undefined,
         jiraKey: draft?.jiraKey,
         branch: useWorktree ? branch.trim() : undefined,
+        ...choices,
       })
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
@@ -55,6 +61,7 @@ export function NewJob({ projectId: initialProjectId, draft }: { projectId: stri
             setProjectId(event.target.value)
             setSkill(null)
             void loadRepo(event.target.value)
+            void loadModels(event.target.value)
             if (kind === 'skill') void loadSkills(event.target.value)
           }}
         >
@@ -136,6 +143,11 @@ export function NewJob({ projectId: initialProjectId, draft }: { projectId: stri
           )}
         </div>
       )}
+
+      <div className="field">
+        <span>Model, effort and mode</span>
+        <ChatControls choices={choices} models={models} onChoices={setDraftChoices} />
+      </div>
 
       {error && <pre className="error-text">{error}</pre>}
       <div className="row">

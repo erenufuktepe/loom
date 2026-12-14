@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import type {
-  ApprovalMode,
+  ChatChoices,
   CoderStatus,
   CoderWorkspace,
   CompareScope,
@@ -15,6 +15,7 @@ import type {
   JiraCard,
   JiraStatus,
   LoomEvent,
+  ModelOption,
   PermissionDecision,
   PermissionRequest,
   Project,
@@ -73,6 +74,11 @@ type CoderWorkspacesView =
 
 type SkillsView = { status: 'loading' } | { status: 'ready'; skills: SkillInfo[] } | { status: 'error'; message: string }
 
+export type ModelsView =
+  | { status: 'loading' }
+  | { status: 'ready'; models: ModelOption[] }
+  | { status: 'error'; message: string }
+
 export interface LoomState {
   /** The local machine's login, for the login screen. */
   auth: AuthView
@@ -96,6 +102,8 @@ export interface LoomState {
   activities: Record<string, JobActivity>
   permissions: Record<string, PermissionRequest>
   skills: Record<string, SkillsView>
+  /** The models Claude Code offers, by project: each project's machine has its own list. */
+  models: Record<string, ModelsView>
   repos: Record<string, RepoView>
   /** Changed files by `compareKey`: a job's worktree against where its branch started, a project's folder against `HEAD`. */
   changes: Record<string, ChangesView>
@@ -119,8 +127,10 @@ export interface LoomState {
   jira: JiraStatus | null
   jiraCards: JiraCardsView
   jiraBusy: boolean
-  /** Null until loaded. */
-  approvalMode: ApprovalMode | null
+  /** The last choices used: a new job's and the mode of jobs that never chose one. Defaults until loaded. */
+  chatChoices: ChatChoices
+  /** The empty chat's choices, used when its first message creates the job. */
+  draftChoices: ChatChoices
   /** Null until the first load finishes. */
   pullRequests: GitHubPullRequests | null
   pullRequestsBusy: boolean
@@ -144,7 +154,6 @@ export interface LoomState {
   /** Re-reads the Coder CLI's login state and, when logged in, its workspaces. */
   loadCoderWorkspaces(): Promise<void>
   bypassAuth(): void
-  setApprovalMode(mode: ApprovalMode): Promise<void>
   /** Adds a folder on a workspace, or with no target one picked on this computer; false when nothing was added. */
   addProject(target?: RemoteFolder): Promise<boolean>
   removeProject(projectId: string): Promise<void>
@@ -154,6 +163,10 @@ export interface LoomState {
   rescanProjects(): Promise<void>
   showHiddenProjects(rootId: string): Promise<void>
   loadSkills(projectId: string): Promise<void>
+  loadModels(projectId: string): Promise<void>
+  /** Changes a job's model, effort or mode; an open session follows. */
+  setJobChoices(jobId: string, patch: Partial<ChatChoices>): Promise<void>
+  setDraftChoices(patch: Partial<ChatChoices>): void
   loadRepo(projectId: string): Promise<void>
   loadChanges(scope: CompareScope): Promise<void>
   /** Opens a diff tab, as a preview unless `keep`. */
@@ -209,6 +222,8 @@ const api = () => window.loom
 
 const DIFF_LAYOUT_KEY = 'loom.diffLayout'
 
+const DEFAULT_CHOICES: ChatChoices = { model: null, effort: null, mode: 'auto' }
+
 /** Explorer and Source Control's folder: a job's worktree, the project folder for a job without one, or a project. */
 export function workScope(state: Pick<LoomState, 'activeJobId' | 'activeProjectId' | 'jobs'>): CompareScope | null {
   const job = state.activeJobId ? state.jobs[state.activeJobId] : undefined
@@ -241,6 +256,7 @@ export const useLoom = create<LoomState>()((set, get) => ({
   activities: {},
   permissions: {},
   skills: {},
+  models: {},
   repos: {},
   changes: {},
   files: {},
@@ -260,20 +276,22 @@ export const useLoom = create<LoomState>()((set, get) => ({
   jira: null,
   jiraCards: { status: 'idle' },
   jiraBusy: false,
-  approvalMode: null,
+  chatChoices: DEFAULT_CHOICES,
+  draftChoices: DEFAULT_CHOICES,
   pullRequests: null,
   pullRequestsBusy: false,
 
   async init() {
     api().onEvent((event) => get().apply(event))
-    const [lists, jobs, pending, approvalMode] = await Promise.all([
+    const [lists, jobs, pending, chatChoices] = await Promise.all([
       api().projects.list(),
       api().jobs.list(),
       api().permissions.pending(),
-      api().settings.approvalMode(),
+      api().settings.chatChoices(),
     ])
     set({
-      approvalMode,
+      chatChoices,
+      draftChoices: chatChoices,
       projects: lists.projects,
       roots: lists.roots,
       jobs: Object.fromEntries(jobs.map((job) => [job.id, job])),
@@ -375,17 +393,6 @@ export const useLoom = create<LoomState>()((set, get) => ({
 
   bypassAuth() {
     set({ authBypassed: true })
-  },
-
-  async setApprovalMode(mode) {
-    const previous = get().approvalMode
-    set({ approvalMode: mode })
-    try {
-      await api().settings.setApprovalMode(mode)
-    } catch (error) {
-      set({ approvalMode: previous })
-      throw error
-    }
   },
 
   async addProject(target) {
@@ -502,10 +509,10 @@ export const useLoom = create<LoomState>()((set, get) => ({
   },
 
   async startChat(projectId, text) {
-    const job = await api().jobs.create({ projectId, kind: 'chat', prompt: text })
+    const job = await api().jobs.create({ projectId, kind: 'chat', prompt: text, ...get().draftChoices })
     set((state) => {
       const closed = closeTabs(state.tabs, state.activeTab, (tab) => tab.kind === 'chat' && tab.projectId === projectId)
-      return { jobs: { ...state.jobs, [job.id]: job }, tabs: closed.tabs, activeTab: closed.active }
+      return { jobs: { ...state.jobs, [job.id]: job }, tabs: closed.tabs, activeTab: closed.active, ...remembered(state, job) }
     })
     await get().openJob(job.id)
   },
@@ -595,6 +602,27 @@ export const useLoom = create<LoomState>()((set, get) => ({
     }
   },
 
+  async loadModels(projectId) {
+    const current = get().models[projectId]
+    if (current?.status === 'ready' || current?.status === 'loading') return
+    const put = (view: ModelsView) => set((state) => ({ models: { ...state.models, [projectId]: view } }))
+    put({ status: 'loading' })
+    try {
+      put({ status: 'ready', models: await api().models.list(projectId) })
+    } catch (error) {
+      put({ status: 'error', message: messageOf(error) })
+    }
+  },
+
+  async setJobChoices(jobId, patch) {
+    const job = await api().jobs.setChoices(jobId, patch)
+    set((state) => ({ jobs: { ...state.jobs, [job.id]: job }, ...remembered(state, job) }))
+  },
+
+  setDraftChoices(patch) {
+    set((state) => ({ draftChoices: { ...state.draftChoices, ...patch } }))
+  },
+
   async openJob(jobId) {
     const alreadyLoaded = Boolean(get().transcripts[jobId])
     showTab(set, get, { kind: 'job', jobId })
@@ -658,14 +686,23 @@ export const useLoom = create<LoomState>()((set, get) => ({
     const newJobProjectId = projectId ?? get().projects[0]?.id ?? null
     set({ newJobProjectId, newJobDraft: draft ?? null })
     showTab(set, get, { kind: 'new-job' })
-    if (newJobProjectId) void get().loadRepo(newJobProjectId)
+    if (newJobProjectId) {
+      void get().loadRepo(newJobProjectId)
+      void get().loadModels(newJobProjectId)
+    }
   },
 
   async createJob(input) {
     const job = await api().jobs.create(input)
     set((state) => {
       const closed = closeTabs(state.tabs, state.activeTab, (tab) => tab.kind === 'new-job')
-      return { jobs: { ...state.jobs, [job.id]: job }, tabs: closed.tabs, activeTab: closed.active, newJobProjectId: null }
+      return {
+        jobs: { ...state.jobs, [job.id]: job },
+        tabs: closed.tabs,
+        activeTab: closed.active,
+        newJobProjectId: null,
+        ...remembered(state, job),
+      }
     })
     await get().openJob(job.id)
   },
@@ -867,6 +904,12 @@ function isOpenFileDirty(file: OpenFile | undefined): boolean {
   return file?.status === 'text' && file.text !== file.saved
 }
 
+/** Main keeps a new or changed job's choices as the last ones; the store follows, and so does the next empty chat. */
+function remembered(state: LoomState, job: Job): Pick<LoomState, 'chatChoices' | 'draftChoices'> {
+  const choices: ChatChoices = { model: job.model, effort: job.effort, mode: job.mode ?? state.chatChoices.mode }
+  return { chatChoices: choices, draftChoices: choices }
+}
+
 function scopeOfTab(state: LoomState, key: string): CompareScope | null {
   const tab = state.tabs.find((open) => tabKey(open) === key)
   return tab ? tabScope(tab) : null
@@ -888,6 +931,9 @@ function showTab(set: Setter, get: () => LoomState, tab: EditorTab): void {
   })
   loadSideBar(get, !sameScope(before, workScope(get())))
   checkHostAuthOnce(get, tabScope(tab))
+  // A conversation's Model dropdown lists what its project's machine offers.
+  const projectId = tab.kind === 'job' ? get().jobs[tab.jobId]?.projectId : tab.kind === 'chat' ? tab.projectId : undefined
+  if (projectId) void get().loadModels(projectId)
 }
 
 /** The Coder workspace a job's or project's folder lives on; null on this computer. */
