@@ -43,9 +43,15 @@ describe('digestTranscript', () => {
       line('user', '2026-12-11T09:00:00Z', 'side', { isSidechain: true }),
       line('user', '2026-12-11T09:00:00Z', '<command-name>/mcp</command-name>'),
       line('user', '2026-12-11T09:00:00Z', [{ type: 'tool_result', tool_use_id: 't', content: 'output' }]),
+      line('user', '2026-12-11T09:00:00Z', text('[Request interrupted by user]')),
+      line('user', '2026-12-11T09:00:00Z', 'This session is being continued…', { isCompactSummary: true }),
+      line('user', '2026-12-11T09:00:00Z', 'only in transcript', { isVisibleInTranscriptOnly: true }),
       line('assistant', '2026-12-11T09:01:00Z', text('Done.')),
+      line('assistant', '2026-12-11T09:02:00Z', text('API Error: overloaded'), { isApiErrorMessage: true }),
     ].join('\n')
-    expect(digestTranscript(transcript, SINCE)?.prompts).toEqual([])
+    const digest = digestTranscript(transcript, SINCE)
+    expect(digest?.prompts).toEqual([])
+    expect(digest?.lastReply).toBe('Done.')
   })
 
   it('uses the custom title over the AI title', () => {

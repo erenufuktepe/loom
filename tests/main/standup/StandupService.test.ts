@@ -1,7 +1,7 @@
 import path from 'node:path'
 import type { Host, StandupActivity } from '@shared/models'
 import { DEFAULT_STANDUP_STYLE } from '@shared/standup'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { DirEntry, FileInfo, Machine } from '../../../src/main/machines/Machine'
 import type { MachineTools } from '../../../src/main/machines/MachineRegistry'
 import { WorkspaceStoppedError } from '../../../src/main/machines/MachineRegistry'
@@ -76,7 +76,8 @@ const host = (id: string, label: string): Host => ({ id, kind: 'coder', workspac
 
 function setup(options: {
   local?: FakeMachine
-  remotes?: Record<string, FakeMachine | Error>
+  remotes?: Record<string, FakeMachine | Error | Promise<never>>
+  now?: () => number
   github?: { pullRequests: StandupActivity['pullRequests']; note: string | null }
 }) {
   const local = options.local ?? new FakeMachine(null, {})
@@ -91,6 +92,7 @@ function setup(options: {
           return Promise.resolve({ machine: local } as unknown as MachineTools)
         }
         const remote = remotes[hostId]!
+        if (remote instanceof Promise) return remote
         return remote instanceof Error
           ? Promise.reject(remote)
           : Promise.resolve({ machine: remote } as unknown as MachineTools)
@@ -105,7 +107,7 @@ function setup(options: {
       },
     },
     settings: new SettingsStore(memoryDatabase()),
-    now: () => NOW,
+    now: options.now ?? (() => NOW),
   })
   return { service, writes, gathers: () => gathers }
 }
@@ -171,6 +173,41 @@ describe('StandupService', () => {
     const activity = await service.activity()
     expect(activity.githubNote).toBe('Run "gh auth login"')
     expect(activity.sessions).toHaveLength(1)
+  })
+
+  it('skips one unreadable transcript and keeps the rest', async () => {
+    const local = new FakeMachine(null, {
+      [`${P}/-x/a.jsonl`]: { text: transcript('good', IN_WINDOW), mtime: IN_WINDOW },
+      [`${P}/-x/gone.jsonl`]: { text: transcript('gone', IN_WINDOW), mtime: IN_WINDOW },
+    })
+    const read = local.readFile.bind(local)
+    local.readFile = (file: string) => (file.endsWith('gone.jsonl') ? Promise.reject(new Error('ENOENT')) : read(file))
+    const { service } = setup({ local })
+    const activity = await service.activity()
+    expect(activity.sessions.map((s) => s.prompts[0])).toEqual(['good'])
+    expect(activity.skipped).toEqual([])
+  })
+
+  it('skips a workspace that does not answer in time', async () => {
+    vi.useFakeTimers({ now: NOW })
+    try {
+      const { service } = setup({ remotes: { h1: new Promise<never>(() => {}) } })
+      const pending = service.activity()
+      await vi.advanceTimersByTimeAsync(20_000)
+      expect((await pending).skipped).toEqual([{ label: 'ws-h1', reason: "didn't answer in 20 s" }])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('gathers again when writing from an old activity', async () => {
+    let now = NOW
+    const local = new FakeMachine(null, { [`${P}/-x/a.jsonl`]: { text: transcript('hi', IN_WINDOW), mtime: IN_WINDOW } })
+    const { service, gathers } = setup({ local, now: () => now })
+    await service.activity()
+    now += 6 * 60_000
+    await service.write([])
+    expect(gathers()).toBe(2)
   })
 
   it('stores and clears the style', () => {

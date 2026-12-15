@@ -14,6 +14,9 @@ interface Entry {
   gitBranch?: unknown
   isMeta?: unknown
   isSidechain?: unknown
+  isCompactSummary?: unknown
+  isVisibleInTranscriptOnly?: unknown
+  isApiErrorMessage?: unknown
   message?: { content?: unknown }
 }
 
@@ -40,11 +43,11 @@ export function digestTranscript(text: string, since: number): TranscriptDigest 
     if (typeof entry.cwd === 'string') folder = entry.cwd
     if (typeof entry.gitBranch === 'string' && entry.gitBranch) branch = entry.gitBranch
     const at = typeof entry.timestamp === 'string' ? Date.parse(entry.timestamp) : NaN
-    if (!(at >= since) || entry.isSidechain === true) continue
+    if (!(at >= since) || isSynthetic(entry)) continue
     const said = textOf(entry.message?.content)
     if (entry.type === 'assistant') {
       if (said) lastReply = said
-    } else if (entry.isMeta !== true && said && !said.startsWith('<')) {
+    } else if (said && !said.startsWith('<') && !said.startsWith('[Request interrupted')) {
       prompts.push(said)
     } else {
       continue
@@ -61,6 +64,17 @@ export function digestTranscript(text: string, since: number): TranscriptDigest 
     lastReply: lastReply === null ? null : cut(lastReply, REPLY_CHARS),
     lastActiveAt,
   }
+}
+
+/** Lines Claude Code writes itself: meta, subagents, compact summaries, transcript-only notes and API errors. */
+function isSynthetic(entry: Entry): boolean {
+  return (
+    entry.isMeta === true ||
+    entry.isSidechain === true ||
+    entry.isCompactSummary === true ||
+    entry.isVisibleInTranscriptOnly === true ||
+    entry.isApiErrorMessage === true
+  )
 }
 
 /** A message's text: the string itself, or its `text` blocks joined; tool results and thinking count as none. */
