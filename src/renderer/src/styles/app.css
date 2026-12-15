@@ -1833,18 +1833,35 @@ a.card-body:focus-visible {
   display: flex;
   gap: 6px;
 }
-.standup-text {
-  margin: 0;
-  padding: 6px 8px;
-  max-height: 320px;
+.standup-post {
+  max-height: 360px;
   overflow: auto;
-  white-space: pre-wrap;
-  font-family: var(--mono);
-  font-size: 12px;
+  font-size: 12.5px;
   line-height: 1.45;
-  background: var(--input-bg, rgba(255, 255, 255, 0.04));
-  border: 1px solid var(--line);
-  border-radius: 4px;
+}
+
+.standup-section h4 {
+  margin: 6px 0 2px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.standup-section:first-child h4 {
+  margin-top: 0;
+}
+
+.standup-section ul {
+  margin: 0;
+  padding-left: 16px;
+}
+
+.standup-section li {
+  margin: 1px 0;
+}
+
+.standup-posted {
+  margin: 0;
+  color: var(--muted);
 }
 .standup-draft p {
   margin: 0;

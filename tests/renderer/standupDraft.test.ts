@@ -24,6 +24,18 @@ describe('standupDraft', () => {
     expect(standupDraft(entries({ kind: 'assistant', text: '```text\n*Today*\n• Meetings\n```' }))).toBe('*Today*\n• Meetings')
   })
 
+  it('keeps the post from before a later reply without one (after posting)', () => {
+    expect(
+      standupDraft(
+        entries(
+          { kind: 'assistant', text: '```\n*Today*\n• Meetings\n```' },
+          { kind: 'user', text: 'post it' },
+          { kind: 'assistant', text: 'Posted: https://team.slack.com/archives/C1/p2' },
+        ),
+      ),
+    ).toBe('*Today*\n• Meetings')
+  })
+
   it('falls back to the whole reply when it has no code block', () => {
     expect(standupDraft(entries({ kind: 'assistant', text: '  *Today*\n• Meetings  ' }))).toBe('*Today*\n• Meetings')
   })

@@ -271,6 +271,7 @@ describe('store standup', () => {
   let transcript: TranscriptEntry[]
   let transcriptCalls: number
   let saved: Map<string, string>
+  let sent: [string, string][]
 
   beforeEach(() => {
     creates = []
@@ -278,6 +279,7 @@ describe('store standup', () => {
     transcript = []
     transcriptCalls = 0
     saved = new Map()
+    sent = []
     ;(globalThis as { localStorage?: unknown }).localStorage = {
       getItem: (key: string) => saved.get(key) ?? null,
       setItem: (key: string, value: string) => saved.set(key, value),
@@ -294,6 +296,10 @@ describe('store standup', () => {
           transcriptCalls++
           return Promise.resolve(transcript)
         },
+        send: (jobId: string, text: string) => {
+          sent.push([jobId, text])
+          return Promise.resolve()
+        },
       },
     }
     ;(globalThis as { window?: unknown }).window = { loom: loom as unknown as LoomApi }
@@ -302,6 +308,7 @@ describe('store standup', () => {
       standupStarting: false,
       standupJobId: null,
       standupDraft: null,
+      standupPost: null,
       activeJobId: null,
       jobs: {},
       tabs: [],
@@ -391,6 +398,57 @@ describe('store standup', () => {
     useLoom.setState({ standupJobId: 'standup', standupDraft: 'old', jobs: { standup: job('standup', { status: 'running' }) } })
     useLoom.getState().apply({ type: 'job', job: job('standup', { status: 'idle' }) })
     await vi.waitFor(() => expect(useLoom.getState().standupDraft).toBe('*Today*\n• Meetings'))
+  })
+
+  it('asks the standup job to post the draft in the thread', async () => {
+    useLoom.setState({ standupJobId: 'standup', standupDraft: '*Today*', jobs: { standup: job('standup', { status: 'idle' }) } })
+    await useLoom.getState().postStandup()
+    expect(sent).toHaveLength(1)
+    expect(sent[0]![0]).toBe('standup')
+    expect(sent[0]![1]).toMatch(/post it in the standup thread/i)
+    expect(useLoom.getState().standupPost).toEqual({ status: 'posting' })
+  })
+
+  it("shows the reply's link once posted, keeps the draft, and remembers it for the day", async () => {
+    saved.set('loom.standup', JSON.stringify({ date: today(), jobId: 'standup' }))
+    transcript = [
+      { seq: 1, item: { kind: 'assistant', text: '```\n*Today*\n```' } },
+      { seq: 2, item: { kind: 'assistant', text: 'Posted: https://team.slack.com/archives/C1/p2' } },
+    ]
+    useLoom.setState({
+      standupJobId: 'standup',
+      standupDraft: '*Today*',
+      standupPost: { status: 'posting' },
+      jobs: { standup: job('standup', { status: 'running' }) },
+    })
+    useLoom.getState().apply({ type: 'job', job: job('standup', { status: 'idle' }) })
+    await vi.waitFor(() =>
+      expect(useLoom.getState().standupPost).toEqual({ status: 'posted', link: 'https://team.slack.com/archives/C1/p2' }),
+    )
+    expect(useLoom.getState().standupDraft).toBe('*Today*')
+    expect(JSON.parse(saved.get('loom.standup')!).posted).toBe('https://team.slack.com/archives/C1/p2')
+  })
+
+  it("says why when the skill didn't post", async () => {
+    transcript = [{ seq: 1, item: { kind: 'assistant', text: "The bot hasn't posted today's thread yet." } }]
+    useLoom.setState({ standupJobId: 'standup', standupPost: { status: 'posting' }, jobs: { standup: job('standup', { status: 'running' }) } })
+    useLoom.getState().apply({ type: 'job', job: job('standup', { status: 'idle' }) })
+    await vi.waitFor(() =>
+      expect(useLoom.getState().standupPost).toEqual({ status: 'not-posted', message: "The bot hasn't posted today's thread yet." }),
+    )
+  })
+
+  it("shows today's post as posted after a restart", async () => {
+    saved.set('loom.standup', JSON.stringify({ date: today(), jobId: 'old', posted: 'https://team.slack.com/archives/C1/p2' }))
+    useLoom.setState({ jobs: { old: job('old', { status: 'idle', lastOutcome: 'done' }) } })
+    await useLoom.getState().ensureStandup()
+    expect(useLoom.getState().standupPost).toEqual({ status: 'posted', link: 'https://team.slack.com/archives/C1/p2' })
+  })
+
+  it('forgets the post when the standup is written again', async () => {
+    useLoom.setState({ standupPost: { status: 'posted', link: 'x' } })
+    await useLoom.getState().writeStandup()
+    expect(useLoom.getState().standupPost).toBeNull()
   })
 
   it('ignores turn ends of other jobs', async () => {

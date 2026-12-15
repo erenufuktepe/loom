@@ -1,4 +1,5 @@
-import { standupDraft } from './standupDraft'
+import { lastReply, standupDraft } from './standupDraft'
+import { postedLink } from './standupFormat'
 import { create } from 'zustand'
 import { branchName } from '@shared/branchName'
 import type {
@@ -78,6 +79,18 @@ type CoderWorkspacesView =
 /** The user's standup skill (their scrum plugin); run in draft mode, it never posts. */
 const STANDUP_SKILL = 'scrum:daily'
 const STANDUP_KEY = 'loom.standup'
+/** The yes the skill waits for before posting; it replies in the thread and gives the link. */
+const STANDUP_POST_MESSAGE =
+  'Yes, post it in the standup thread now, unchanged. Afterwards give the link to the posted reply, or say why it was not posted.'
+
+/** The day's standup job, and the link to its reply in the thread once posted. */
+interface SavedStandup {
+  date: string
+  jobId: string
+  posted?: string
+}
+
+export type StandupPost = { status: 'posting' } | { status: 'posted'; link: string } | { status: 'not-posted'; message: string }
 
 type SkillsView = { status: 'loading' } | { status: 'ready'; skills: SkillInfo[] } | { status: 'error'; message: string }
 
@@ -159,6 +172,8 @@ export interface LoomState {
   standupJobId: string | null
   /** The post from that job's last reply. */
   standupDraft: string | null
+  /** Posting the draft in today's standup thread (through the skill), and how it went. */
+  standupPost: StandupPost | null
 
   init(): Promise<void>
   checkAuth(): Promise<void>
@@ -251,6 +266,8 @@ export interface LoomState {
    * background; its post shows in the panel when the turn ends.
    */
   writeStandup(): Promise<void>
+  /** Asks the standup job to reply with its draft in today's standup thread. */
+  postStandup(): Promise<void>
   startFromCard(card: JiraCard): void
   /**
    * One click on a To Do card: a job on the card's own branch in the project remembered for its Jira project, then the
@@ -330,6 +347,7 @@ export const useLoom = create<LoomState>()((set, get) => ({
   standupStarting: false,
   standupJobId: null,
   standupDraft: null,
+  standupPost: null,
 
   async init() {
     api().onEvent((event) => get().apply(event))
@@ -817,7 +835,10 @@ export const useLoom = create<LoomState>()((set, get) => ({
         const before = get().jobs[event.job.id]
         set((state) => ({ jobs: { ...state.jobs, [event.job.id]: event.job } }))
         if (before && turnEnded(before.status, event.job.status)) {
-          if (event.job.id === get().standupJobId) void loadStandupDraft(set, event.job.id)
+          if (event.job.id === get().standupJobId) {
+            if (get().standupPost?.status === 'posting') void loadPostResult(set, event.job.id)
+            else void loadStandupDraft(set, event.job.id)
+          }
           // A job without its own worktree edits the project folder itself.
           const scope = jobScope(event.job)
           const key = compareKey(scope)
@@ -966,9 +987,20 @@ export const useLoom = create<LoomState>()((set, get) => ({
     if (!job || job.lastOutcome === 'stopped' || job.lastOutcome === 'failed') {
       return get().writeStandup()
     }
-    set({ standupJobId: job.id })
+    set({ standupJobId: job.id, standupPost: saved?.posted ? { status: 'posted', link: saved.posted } : null })
     // Still running: its turn end loads the post.
     if (job.status === 'idle' || job.status === 'failed') await loadStandupDraft(set, job.id)
+  },
+
+  async postStandup() {
+    const { standupJobId, standupDraft, standupPost } = get()
+    if (!standupJobId || standupDraft === null || standupPost?.status === 'posting') return
+    set({ standupPost: { status: 'posting' } })
+    try {
+      await api().jobs.send(standupJobId, STANDUP_POST_MESSAGE)
+    } catch (error) {
+      set({ standupPost: { status: 'not-posted', message: errorText(error) } })
+    }
   },
 
   async writeStandup() {
@@ -993,8 +1025,8 @@ export const useLoom = create<LoomState>()((set, get) => ({
         // Plan mode would stop the routine before it gathers anything.
         mode: draftChoices.mode === 'plan' ? 'default' : draftChoices.mode,
       })
-      set((state) => ({ jobs: { ...state.jobs, [job.id]: job }, standupJobId: job.id, standupDraft: null }))
-      globalThis.localStorage?.setItem(STANDUP_KEY, JSON.stringify({ date: localDay(), jobId: job.id }))
+      set((state) => ({ jobs: { ...state.jobs, [job.id]: job }, standupJobId: job.id, standupDraft: null, standupPost: null }))
+      saveStandup({ date: localDay(), jobId: job.id })
     } catch (error) {
       set({ standupError: errorText(error) })
     } finally {
@@ -1215,14 +1247,33 @@ function messageOf(error: unknown): string {
 }
 
 /** The day's standup job, saved so a restart shows its post instead of running the skill again. */
-function savedStandup(): { date: string; jobId: string } | null {
+function savedStandup(): SavedStandup | null {
   try {
     const value = JSON.parse(globalThis.localStorage?.getItem(STANDUP_KEY) ?? 'null') as unknown
     if (typeof value !== 'object' || value === null) return null
-    const { date, jobId } = value as Record<string, unknown>
-    return typeof date === 'string' && typeof jobId === 'string' ? { date, jobId } : null
+    const { date, jobId, posted } = value as Record<string, unknown>
+    if (typeof date !== 'string' || typeof jobId !== 'string') return null
+    return typeof posted === 'string' ? { date, jobId, posted } : { date, jobId }
   } catch {
     return null
+  }
+}
+
+function saveStandup(entry: SavedStandup): void {
+  globalThis.localStorage?.setItem(STANDUP_KEY, JSON.stringify(entry))
+}
+
+/** After a post request: the reply's Slack link, else the skill's answer saying why it didn't post. */
+async function loadPostResult(set: Setter, jobId: string): Promise<void> {
+  try {
+    const reply = lastReply(await api().jobs.transcript(jobId)) ?? ''
+    const link = postedLink(reply)
+    if (!link) return set(() => ({ standupPost: { status: 'not-posted', message: reply || 'It did not post.' } }))
+    set(() => ({ standupPost: { status: 'posted', link } }))
+    const saved = savedStandup()
+    if (saved?.jobId === jobId) saveStandup({ ...saved, posted: link })
+  } catch (error) {
+    set(() => ({ standupPost: { status: 'not-posted', message: errorText(error) } }))
   }
 }
 
