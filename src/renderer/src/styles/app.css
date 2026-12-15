@@ -829,7 +829,7 @@ kbd {
   display: flex;
   align-items: center;
   gap: 4px;
-  max-width: 240px;
+  max-width: 300px;
   min-width: 80px;
   padding: 0 4px 0 10px;
   background: var(--panel);
@@ -871,6 +871,27 @@ kbd {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* A project's tabs share its colour: a line along the top (stronger on the active tab) and the repo name. */
+.tab.coloured::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: var(--tab-colour);
+  opacity: 0.45;
+}
+.tab.coloured.active::before {
+  opacity: 1;
+}
+.tab-repo {
+  color: var(--tab-colour, var(--muted));
+}
+.tab-repo::after {
+  content: ' · ';
+  color: var(--muted);
 }
 .tab-suffix {
   color: var(--muted);

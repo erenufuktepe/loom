@@ -1,6 +1,7 @@
-import type { MouseEvent } from 'react'
+import type { CSSProperties, MouseEvent } from 'react'
 import { isDirty } from '../state/compare'
 import { fileName, pickerTitle, tabKey, type EditorTab } from '../state/editors'
+import { projectColour, tabProjectId } from '../state/projectColour'
 import { useLoom } from '../state/store'
 import { DiffPane } from './DiffPane'
 import { FilePane } from './FilePane'
@@ -42,6 +43,9 @@ function Tab({ tab, active }: { tab: EditorTab; active: boolean }) {
     return isDirty(s.compares[key]) || (file?.status === 'text' && file.text !== file.saved)
   })
   const preview = (tab.kind === 'file' || tab.kind === 'diff') && tab.preview
+  // Each project's tabs share a colour, so they're easy to pick out.
+  const projectId = useLoom((s) => tabProjectId(tab, s.jobs))
+  const style = projectId ? ({ '--tab-colour': projectColour(projectId) } as CSSProperties) : undefined
   const close = (event: MouseEvent) => {
     event.stopPropagation()
     closeTab(key)
@@ -49,7 +53,8 @@ function Tab({ tab, active }: { tab: EditorTab; active: boolean }) {
 
   return (
     <div
-      className={['tab', active ? 'active' : '', preview ? 'preview' : '', dirty ? 'dirty' : ''].join(' ')}
+      className={['tab', active ? 'active' : '', preview ? 'preview' : '', dirty ? 'dirty' : '', projectId ? 'coloured' : ''].join(' ')}
+      style={style}
       role="tab"
       aria-selected={active}
       onClick={() => activateTab(key)}
@@ -58,7 +63,7 @@ function Tab({ tab, active }: { tab: EditorTab; active: boolean }) {
       onAuxClick={(event) => event.button === 1 && close(event)}
       title={tabTitle(tab)}
     >
-      <TabLabel tab={tab} />
+      <TabLabel tab={tab} projectId={projectId} />
       <button className="tab-close" onClick={close} aria-label="Close" title="Close (Ctrl+W)">
         <span className="tab-dirty" aria-hidden>
           ●
@@ -69,21 +74,30 @@ function Tab({ tab, active }: { tab: EditorTab; active: boolean }) {
   )
 }
 
-function TabLabel({ tab }: { tab: EditorTab }) {
+function TabLabel({ tab, projectId }: { tab: EditorTab; projectId: string | null }) {
   const job = useLoom((s) => (tab.kind === 'job' ? s.jobs[tab.jobId] : undefined))
+  const repo = useLoom((s) => s.projects.find((project) => project.id === projectId)?.name)
+  // Conversations lead with their repo, so tabs of different repos with similar titles tell apart.
+  const repoPrefix = repo && <span className="tab-repo">{repo}</span>
   switch (tab.kind) {
     case 'job':
       return (
         <span className="tab-label">
           {job && <StatusDot status={job.status} />}
-          <span className="tab-name">{job?.title ?? 'Job'}</span>
+          <span className="tab-name">
+            {repoPrefix}
+            {job?.title ?? 'Job'}
+          </span>
         </span>
       )
     case 'new-job':
     case 'chat':
       return (
         <span className="tab-label">
-          <span className="tab-name">{tab.kind === 'chat' ? 'New chat' : 'New job'}</span>
+          <span className="tab-name">
+            {tab.kind === 'chat' && repoPrefix}
+            {tab.kind === 'chat' ? 'New chat' : 'New job'}
+          </span>
         </span>
       )
     case 'location-picker':
