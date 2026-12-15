@@ -337,11 +337,14 @@ describe.runIf(bash)('the scripts, run by bash', () => {
   )
 
   it.runIf(posixGroups)('keeps the pid file when the launcher is hung up on, so killStale can end claude', async () => {
+    // A busy claude that outlives its stdin: Node closes the launcher's stdin when it dies, which would end the
+    // usual fake. Wait for the launcher's 'exit', since 'close' waits for claude too (it holds stdout).
+    writeFileSync(claude, '#!/bin/bash\nsleep 30\n', { mode: 0o755 })
     const child = launch([])
     await waitFor(() => existsSync(pidPath()))
     const [group] = readFileSync(pidPath(), 'utf8').trim().split(' ')
     child.kill('SIGHUP')
-    await new Promise((resolve) => child.on('close', resolve))
+    await new Promise((resolve) => child.on('exit', resolve))
     expect(existsSync(pidPath())).toBe(true)
     expect(alive(group!)).toBe(true)
     await killStale(bashMachine(), 'job-1')
