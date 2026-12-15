@@ -42,7 +42,6 @@ import { checkRemoteClaude, killStale, remoteSpawner, type RemoteClaude } from '
 import { ProjectStore } from './projects/ProjectStore'
 import { ChatChoicesSetting } from './settings/ChatChoicesSetting'
 import { SettingsStore } from './settings/SettingsStore'
-import { StandupService } from './standup/StandupService'
 
 const RESCAN_INTERVAL_MS = 2000
 
@@ -88,7 +87,6 @@ export class LoomServices {
   readonly chatChoices: ChatChoicesSetting
   readonly jira: JiraService
   readonly github: GitHubService
-  readonly standup: StandupService
   private readonly hosts: HostStore
   private readonly machines: MachineRegistry
   private readonly coder: CoderCli
@@ -115,13 +113,6 @@ export class LoomServices {
     this.jira = new JiraService(atlassian.mcp, this.settings, atlassian.auth, (status) =>
       host.emit({ type: 'jira', status }),
     )
-    this.standup = new StandupService({
-      machines: this.machines,
-      hosts: this.hosts,
-      github: this.github,
-      now: this.now,
-      skipFolders: [this.standupFolder],
-    })
     this.projects = new ProjectStore(database)
     this.jobs = new JobStore(database)
     this.jobs.resetInterrupted()
@@ -218,7 +209,6 @@ export class LoomServices {
       'permissions.respond': (requestId, decision) => Promise.resolve(this.broker.respond(requestId, decision)),
       'settings.chatChoices': () => Promise.resolve(this.chatChoices.get()),
       'github.pullRequests': () => this.github.pullRequests(),
-      'standup.activity': () => this.standup.activity(),
       'standup.project': () => Promise.resolve(this.standupProject()),
       'jira.status': () => Promise.resolve(this.jira.status()),
       'jira.connect': () => this.jira.connect(),

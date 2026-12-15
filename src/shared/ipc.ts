@@ -27,7 +27,6 @@ import type {
   FileList,
   SaveResult,
   GitHubPullRequests,
-  StandupActivity,
   TranscriptEntry,
 } from './models'
 
@@ -116,8 +115,6 @@ export interface LoomApi {
     pullRequests(): Promise<GitHubPullRequests>
   }
   standup: {
-    /** What you did since the last working day began: Claude Code sessions here and on running workspaces, and PRs. */
-    activity(): Promise<StandupActivity>
     /** Loom's hidden project on this computer that standup jobs run in (an empty folder of its own); its id. */
     project(): Promise<string>
   }
@@ -180,7 +177,6 @@ export const INVOKE_CHANNELS: readonly InvokeChannel[] = [
   'permissions.respond',
   'settings.chatChoices',
   'github.pullRequests',
-  'standup.activity',
   'standup.project',
   'jira.status',
   'jira.connect',

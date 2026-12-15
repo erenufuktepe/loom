@@ -10,7 +10,6 @@ import type {
   FileContent,
   FileList,
   GitHubPullRequests,
-  StandupActivity,
   Host,
   HostState,
   Job,
@@ -78,6 +77,7 @@ type CoderWorkspacesView =
 
 /** The user's standup skill (their scrum plugin); run in draft mode, it never posts. */
 const STANDUP_SKILL = 'scrum:daily'
+const STANDUP_KEY = 'loom.standup'
 
 type SkillsView = { status: 'loading' } | { status: 'ready'; skills: SkillInfo[] } | { status: 'error'; message: string }
 
@@ -151,9 +151,6 @@ export interface LoomState {
   /** Null until the first load finishes. */
   pullRequests: GitHubPullRequests | null
   pullRequestsBusy: boolean
-  /** Null until the first load finishes. */
-  standup: StandupActivity | null
-  standupBusy: boolean
   /** Why the last load or draft failed. */
   standupError: string | null
   /** Write update is creating the /scrum:daily job. */
@@ -247,7 +244,8 @@ export interface LoomState {
   disconnectJira(): Promise<void>
   loadJiraCards(refresh: boolean): Promise<void>
   loadPullRequests(): Promise<void>
-  loadStandup(): Promise<void>
+  /** Writes the day's standup the first time the panel shows that day; a restart shows the saved one again. */
+  ensureStandup(): Promise<void>
   /**
    * Starts your `/scrum:daily` skill in draft mode as a job in Loom's hidden standup project on this computer, in the
    * background; its post shows in the panel when the turn ends.
@@ -328,8 +326,6 @@ export const useLoom = create<LoomState>()((set, get) => ({
   pendingChoices: {},
   pullRequests: null,
   pullRequestsBusy: false,
-  standup: null,
-  standupBusy: false,
   standupError: null,
   standupStarting: false,
   standupJobId: null,
@@ -353,7 +349,7 @@ export const useLoom = create<LoomState>()((set, get) => ({
       permissions: Object.fromEntries(pending.map((request) => [request.id, request])),
     })
     void get().loadPullRequests()
-    if (get().rightPanelOpen) void get().loadStandup()
+    if (get().rightPanelOpen) void get().ensureStandup()
     void get().loadHosts()
     void api()
       .jira.status()
@@ -759,7 +755,7 @@ export const useLoom = create<LoomState>()((set, get) => ({
 
   toggleRightPanel() {
     set((state) => ({ rightPanelOpen: !state.rightPanelOpen }))
-    if (get().rightPanelOpen && !get().standup) void get().loadStandup()
+    if (get().rightPanelOpen) void get().ensureStandup()
   },
 
   setDiffLayout(layout) {
@@ -962,16 +958,14 @@ export const useLoom = create<LoomState>()((set, get) => ({
     }
   },
 
-  async loadStandup() {
-    if (get().standupBusy) return
-    set({ standupBusy: true, standupError: null })
-    try {
-      set({ standup: await api().standup.activity() })
-    } catch (error) {
-      set({ standupError: error instanceof Error ? error.message : String(error) })
-    } finally {
-      set({ standupBusy: false })
-    }
+  async ensureStandup() {
+    if (get().standupJobId || get().standupStarting) return
+    const saved = savedStandup()
+    const job = saved && saved.date === localDay() ? get().jobs[saved.jobId] : undefined
+    if (!job) return get().writeStandup()
+    set({ standupJobId: job.id })
+    // Still running: its turn end loads the post.
+    if (job.status === 'idle' || job.status === 'failed') await loadStandupDraft(set, job.id)
   },
 
   async writeStandup() {
@@ -996,6 +990,7 @@ export const useLoom = create<LoomState>()((set, get) => ({
         mode: draftChoices.mode === 'plan' ? 'default' : draftChoices.mode,
       })
       set((state) => ({ jobs: { ...state.jobs, [job.id]: job }, standupJobId: job.id, standupDraft: null }))
+      globalThis.localStorage?.setItem(STANDUP_KEY, JSON.stringify({ date: localDay(), jobId: job.id }))
     } catch (error) {
       set({ standupError: errorText(error) })
     } finally {
@@ -1213,6 +1208,25 @@ function fromDisk(path: string, content: FileContent, version: number): OpenFile
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
+}
+
+/** The day's standup job, saved so a restart shows its post instead of running the skill again. */
+function savedStandup(): { date: string; jobId: string } | null {
+  try {
+    const value = JSON.parse(globalThis.localStorage?.getItem(STANDUP_KEY) ?? 'null') as unknown
+    if (typeof value !== 'object' || value === null) return null
+    const { date, jobId } = value as Record<string, unknown>
+    return typeof date === 'string' && typeof jobId === 'string' ? { date, jobId } : null
+  } catch {
+    return null
+  }
+}
+
+/** Today as `YYYY-MM-DD`, local time. */
+function localDay(): string {
+  const now = new Date()
+  const pad = (value: number) => String(value).padStart(2, '0')
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
 }
 
 /** Reads the standup job's transcript and shows its post; a failed read leaves the last draft. */

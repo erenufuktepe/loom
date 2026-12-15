@@ -1846,19 +1846,6 @@ a.card-body:focus-visible {
   border: 1px solid var(--line);
   border-radius: 4px;
 }
-.standup-draft > button {
-  align-self: flex-start;
-}
 .standup-draft p {
   margin: 0;
-}
-.standup-prs {
-  font-size: 12px;
-}
-.host-badge {
-  margin-right: 6px;
-  padding: 0 5px;
-  border: 1px solid var(--line);
-  border-radius: 3px;
-  font-size: 10.5px;
 }

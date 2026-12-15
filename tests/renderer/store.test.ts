@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { ChatChoices, JiraCard, Job, NewJobInput, Project, StandupActivity, TranscriptEntry } from '@shared/models'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { ChatChoices, JiraCard, Job, NewJobInput, Project, TranscriptEntry } from '@shared/models'
 import type { LoomApi } from '../../src/shared/ipc'
 import { rememberedProject, useLoom } from '../../src/renderer/src/state/store'
 
@@ -266,38 +266,29 @@ describe('store start working', () => {
 
 
 describe('store standup', () => {
-  let activityCalls: number
-  let activityReply: ReturnType<typeof deferred<StandupActivity>>
   let creates: NewJobInput[]
   let skills: { name: string }[]
   let transcript: TranscriptEntry[]
   let transcriptCalls: number
-
-  const activity: StandupActivity = { since: 1, sessions: [], pullRequests: [], githubNote: null, skipped: [] }
-  const local = (id: string) => ({ id, hostId: null }) as Project
-  const remote = (id: string) => ({ id, hostId: 'h1' }) as Project
+  let saved: Map<string, string>
 
   beforeEach(() => {
-    activityCalls = 0
-    activityReply = deferred<StandupActivity>()
     creates = []
     skills = [{ name: 'scrum:daily' }]
     transcript = []
     transcriptCalls = 0
+    saved = new Map()
+    ;(globalThis as { localStorage?: unknown }).localStorage = {
+      getItem: (key: string) => saved.get(key) ?? null,
+      setItem: (key: string, value: string) => saved.set(key, value),
+    }
     const loom = {
       skills: { list: () => Promise.resolve(skills) },
-      standup: {
-        activity: () => {
-          activityCalls++
-          return activityReply.promise
-        },
-        project: () => Promise.resolve('standup-project'),
-      },
-      projects: { repo: () => Promise.resolve(null) },
+      standup: { project: () => Promise.resolve('standup-project') },
       jobs: {
         create: (input: NewJobInput) => {
           creates.push(input)
-          return Promise.resolve(job('standup', { projectId: input.projectId }))
+          return Promise.resolve(job(`standup-${creates.length}`, { projectId: input.projectId, status: 'running' }))
         },
         transcript: () => {
           transcriptCalls++
@@ -307,14 +298,10 @@ describe('store standup', () => {
     }
     ;(globalThis as { window?: unknown }).window = { loom: loom as unknown as LoomApi }
     useLoom.setState({
-      standup: null,
-      standupBusy: false,
       standupError: null,
       standupStarting: false,
       standupJobId: null,
       standupDraft: null,
-      projects: [remote('ws'), local('here')],
-      activeProjectId: null,
       activeJobId: null,
       jobs: {},
       tabs: [],
@@ -324,15 +311,14 @@ describe('store standup', () => {
     })
   })
 
-  it('loads standup activity once while busy', async () => {
-    const first = useLoom.getState().loadStandup()
-    void useLoom.getState().loadStandup()
-    activityReply.resolve(activity)
-    await first
-    expect(activityCalls).toBe(1)
-    expect(useLoom.getState().standup).toEqual(activity)
-    expect(useLoom.getState().standupBusy).toBe(false)
+  afterEach(() => {
+    delete (globalThis as { localStorage?: unknown }).localStorage
   })
+
+  const today = () => {
+    const now = new Date()
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+  }
 
   it("starts /scrum:daily in draft mode in Loom's hidden standup project, in the background", async () => {
     await useLoom.getState().writeStandup()
@@ -348,24 +334,36 @@ describe('store standup', () => {
         mode: 'auto',
       },
     ])
-    expect(useLoom.getState().standupJobId).toBe('standup')
+    expect(useLoom.getState().standupJobId).toBe('standup-1')
     expect(useLoom.getState().activeJobId).toBeNull()
     expect(useLoom.getState().tabs).toEqual([])
-    expect(useLoom.getState().standupStarting).toBe(false)
+    expect(JSON.parse(saved.get('loom.standup')!)).toEqual({ date: today(), jobId: 'standup-1' })
   })
 
-  it("shows the draft from the job's last reply when its turn ends", async () => {
+  it('writes the standup once a day when the panel shows', async () => {
+    await useLoom.getState().ensureStandup()
+    await useLoom.getState().ensureStandup()
+    expect(creates).toHaveLength(1)
+  })
+
+  it("shows today's standup again after a restart without running it again", async () => {
+    saved.set('loom.standup', JSON.stringify({ date: today(), jobId: 'old' }))
     transcript = [{ seq: 1, item: { kind: 'assistant', text: '```\n*Today*\n• Meetings\n```' } }]
-    useLoom.setState({ standupJobId: 'standup', standupDraft: 'old', jobs: { standup: job('standup', { status: 'running' }) } })
-    useLoom.getState().apply({ type: 'job', job: job('standup', { status: 'idle' }) })
-    await vi.waitFor(() => expect(useLoom.getState().standupDraft).toBe('*Today*\n• Meetings'))
+    useLoom.setState({ jobs: { old: job('old', { status: 'idle' }) } })
+    await useLoom.getState().ensureStandup()
+    expect(creates).toEqual([])
+    expect(useLoom.getState().standupJobId).toBe('old')
+    expect(useLoom.getState().standupDraft).toBe('*Today*\n• Meetings')
   })
 
-  it('ignores turn ends of other jobs', async () => {
-    useLoom.setState({ standupJobId: 'standup', standupDraft: null, jobs: { other: job('other', { status: 'running' }) } })
-    useLoom.getState().apply({ type: 'job', job: job('other', { status: 'idle' }) })
-    await Promise.resolve()
-    expect(transcriptCalls).toBe(0)
+  it('runs again when the saved standup is from another day or gone', async () => {
+    saved.set('loom.standup', JSON.stringify({ date: '2020-01-01', jobId: 'old' }))
+    useLoom.setState({ jobs: { old: job('old', { status: 'idle' }) } })
+    await useLoom.getState().ensureStandup()
+    saved.set('loom.standup', JSON.stringify({ date: today(), jobId: 'deleted' }))
+    useLoom.setState({ standupJobId: null })
+    await useLoom.getState().ensureStandup()
+    expect(creates).toHaveLength(2)
   })
 
   it('asks before tools instead of planning when the last mode was plan', async () => {
@@ -381,4 +379,17 @@ describe('store standup', () => {
     expect(useLoom.getState().standupError).toMatch(/scrum plugin/)
   })
 
+  it("shows the draft from the job's last reply when its turn ends", async () => {
+    transcript = [{ seq: 1, item: { kind: 'assistant', text: '```\n*Today*\n• Meetings\n```' } }]
+    useLoom.setState({ standupJobId: 'standup', standupDraft: 'old', jobs: { standup: job('standup', { status: 'running' }) } })
+    useLoom.getState().apply({ type: 'job', job: job('standup', { status: 'idle' }) })
+    await vi.waitFor(() => expect(useLoom.getState().standupDraft).toBe('*Today*\n• Meetings'))
+  })
+
+  it('ignores turn ends of other jobs', async () => {
+    useLoom.setState({ standupJobId: 'standup', jobs: { other: job('other', { status: 'running' }) } })
+    useLoom.getState().apply({ type: 'job', job: job('other', { status: 'idle' }) })
+    await Promise.resolve()
+    expect(transcriptCalls).toBe(0)
+  })
 })

@@ -58,3 +58,9 @@ The one-call Haiku draft read thin (a workspace timed out, so it saw only PRs, a
 - **Workspaces are read with one filtering command** (drop tool calls, tool results and thinking, keep the last 2 MB
   per file) instead of SFTP per file; 60 s per workspace.
 - The session list stays as the at-a-glance view.
+
+## Revision 2 (2026-12-15)
+
+The panel shows only the skill's post. Loom's own session/PR list and its gathering code are gone. `/scrum:daily
+draft` runs as a background job in a hidden project on an empty folder of Loom's own (no local project needed), once a
+day when the panel first shows (a restart reuses that day's job), and again on ↻.
