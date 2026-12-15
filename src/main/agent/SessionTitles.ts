@@ -82,7 +82,7 @@ export class SessionTitles {
  * `{"type":"custom-title","customTitle":"…"}` and `{"type":"ai-title","aiTitle":"…"}`. Later lines win; a cut-off
  * first line (from reading only the end) doesn't parse and is skipped.
  */
-function transcriptTitles(text: string): { customTitle?: string; aiTitle?: string } {
+export function transcriptTitles(text: string): { customTitle?: string; aiTitle?: string } {
   const found: { customTitle?: string; aiTitle?: string } = {}
   for (const line of text.split('\n')) {
     if (!line.includes('"customTitle"') && !line.includes('"aiTitle"')) continue
