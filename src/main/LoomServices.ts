@@ -22,9 +22,11 @@ import type {
   SaveResult,
   AuthState,
   SkillInfo,
+  TranscriptEntry,
 } from '@shared/models'
 import { AgentSession, errorMessage, type QueryFn } from './agent/AgentSession'
 import { ClaudeProbe, type ProbeHost } from './agent/ClaudeProbe'
+import { GeneralChatTools } from './agent/GeneralChatTools'
 import { PermissionBroker } from './agent/PermissionBroker'
 import { SessionTitles } from './agent/SessionTitles'
 import { ExternalSessions } from './sessions/ExternalSessions'
@@ -78,6 +80,8 @@ export interface LoomServicesOptions {
   externalSessions?: Pick<ExternalSessions, 'list' | 'transcript'>
   /** The empty folder standup jobs run in, on this computer; default `<tmp>/loom-standup`. */
   standupFolder?: string
+  /** Where a general chat runs when no folder of repos is linked; default `<tmp>/loom-general`. */
+  generalFolder?: string
 }
 
 /** Builds the main-process object graph and exposes it as IPC handlers. */
@@ -98,6 +102,8 @@ export class LoomServices {
   private readonly titles: Pick<SessionTitles, 'read' | 'rename'>
   private readonly now: () => number
   private readonly standupFolder: string
+  private readonly generalFolder: string
+  private readonly generalTools: GeneralChatTools
   private readonly externalSessions: Pick<ExternalSessions, 'list' | 'transcript'>
   private lastScanAt: number | null = null
   /** Each workspace's Claude Code, checked once per run of Loom (a failed check is tried again). */
@@ -112,6 +118,7 @@ export class LoomServices {
     this.titles = options.titles ?? new SessionTitles()
     this.now = options.now ?? Date.now
     this.standupFolder = options.standupFolder ?? join(tmpdir(), 'loom-standup')
+    this.generalFolder = options.generalFolder ?? join(tmpdir(), 'loom-general')
     this.externalSessions =
       options.externalSessions ??
       new ExternalSessions({
@@ -152,6 +159,13 @@ export class LoomServices {
         host.notify(job.title, job.status === 'failed' ? 'Job failed' : 'Job finished')
         void this.refreshTitle(job.id).catch(() => undefined)
       },
+    })
+    this.generalTools = new GeneralChatTools({
+      repos: () => this.projects.list().map((project) => ({ ...project, where: this.machineName(project.hostId) })),
+      jobs: () => this.jobs.list(),
+      startJob: (input) => this.createJob(input),
+      lastReply: (jobId) => lastReply(this.jobs.transcript(jobId)),
+      ask: (jobId, toolName, input, title) => this.broker.ask(jobId, toolName, input, title),
     })
     this.machines.onConnectionLost((hostId) =>
       this.manager.connectionLost(hostId, this.hosts.get(hostId)?.workspace ?? 'the workspace'),
@@ -221,6 +235,7 @@ export class LoomServices {
       'settings.chatChoices': () => Promise.resolve(this.chatChoices.get()),
       'github.pullRequests': () => this.github.pullRequests(),
       'standup.project': () => Promise.resolve(this.standupProject()),
+      'general.project': (rootId) => Promise.resolve().then(() => this.generalProject(rootId)),
       'sessions.list': (projectId) => this.externalSessions.list(this.requireProject(projectId)),
       'sessions.import': (projectId, session) => this.importSession(projectId, session),
       'jira.status': () => Promise.resolve(this.jira.status()),
@@ -241,8 +256,33 @@ export class LoomServices {
   /** A local job runs in its folder here; a workspace job runs Claude Code in the workspace, holding its connection. */
   private sessionContext(job: Job, project: Project): SessionContext | Promise<SessionContext> {
     const cwd = job.worktree?.path ?? project.path
-    if (project.hostId === null) return { cwd }
-    return this.remoteSessionContext(project.hostId, job.id, cwd)
+    const extras = this.projects.isGeneral(project.id)
+      ? this.generalTools.extras(job.id, `${cwd} on ${this.machineName(project.hostId)}`)
+      : undefined
+    if (project.hostId === null) return { cwd, extras }
+    return this.remoteSessionContext(project.hostId, job.id, cwd).then((context) => ({ ...context, extras }))
+  }
+
+  private machineName(hostId: string | null): string {
+    return hostId === null ? 'this computer' : (this.hosts.get(hostId)?.label ?? 'a Coder workspace')
+  }
+
+  /**
+   * The project a general chat runs in: the top of linked folder `rootId` (on its machine), or with null Loom's own
+   * folder on this computer.
+   */
+  private generalProject(rootId: string | null): string {
+    let project: Project
+    if (rootId === null) {
+      mkdirSync(this.generalFolder, { recursive: true })
+      project = this.projects.generalProject(this.generalFolder, null)
+    } else {
+      const root = this.projects.getRoot(rootId)
+      if (!root) throw new Error('That folder is no longer linked.')
+      project = this.projects.generalProject(root.path, root.hostId)
+    }
+    this.emitProjects()
+    return project.id
   }
 
   private async remoteSessionContext(hostId: string, jobId: string, cwd: string): Promise<SessionContext> {
@@ -563,7 +603,7 @@ export class LoomServices {
   }
 
   private projectLists(): ProjectLists {
-    return { projects: this.projects.list(), roots: this.projects.roots() }
+    return { projects: this.projects.list(), roots: this.projects.roots(), general: this.projects.generalProjects() }
   }
 
   private emitProjects(): void {
@@ -632,4 +672,13 @@ function coderOpenUrl(host: Host, folder: string): string {
   ]
   if (host.agent) params.push(`agent=${encodeURIComponent(host.agent)}`)
   return `vscode://coder.coder-remote/open?${params.join('&')}`
+}
+
+/** The text of the latest assistant message in a transcript. */
+export function lastReply(entries: TranscriptEntry[]): string | null {
+  for (let index = entries.length - 1; index >= 0; index--) {
+    const item = entries[index]!.item
+    if (item.kind === 'assistant' && item.text.trim()) return item.text
+  }
+  return null
 }

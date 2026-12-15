@@ -5,7 +5,7 @@ import { hostLabel } from '../state/hosts'
 import { formatDuration, jobLabel } from '../state/jobLabel'
 import { homePullRequests } from '../state/prBadges'
 import { projectColour } from '../state/projectColour'
-import { useLoom } from '../state/store'
+import { projectById, useLoom } from '../state/store'
 import { StandupPanel } from './StandupPanel'
 import { useNow } from './useNow'
 
@@ -16,10 +16,12 @@ export function HomeView() {
   const jobs = useLoom((s) => s.jobs)
   const projects = useLoom((s) => s.projects)
   const showNewJob = useLoom((s) => s.showNewJob)
+  const newGeneralChat = useLoom((s) => s.newGeneralChat)
+  const generalProjects = useLoom((s) => s.generalProjects)
   const now = useNow(1000)
   const sections = useMemo(
-    () => homeSections(Object.values(jobs), new Set(projects.map((project) => project.id)), now),
-    [jobs, projects, now],
+    () => homeSections(Object.values(jobs), new Set([...projects, ...generalProjects].map((project) => project.id)), now),
+    [jobs, projects, generalProjects, now],
   )
   const attention = sections.needsYou.length + sections.failed.length
 
@@ -31,7 +33,10 @@ export function HomeView() {
           <h1>{homeHeadline(sections.working.length, sections.needsYou.length)}</h1>
         </div>
         <span className="spacer" />
-        <button className="primary" onClick={() => showNewJob(null)} disabled={projects.length === 0}>
+        <button onClick={() => showNewJob(null)} disabled={projects.length === 0} title="A job in one repo, set up first">
+          Job in a repo…
+        </button>
+        <button className="primary" onClick={newGeneralChat}>
           New job
         </button>
       </header>
@@ -89,7 +94,7 @@ function HomeSection(props: { title: string; count?: number; tone?: 'attention';
 
 /** A job's repo name and colour, for the small label rows carry. */
 function useRepo(job: Job): { name: string; host: string; style: CSSProperties } {
-  const project = useLoom((s) => s.projects.find((p) => p.id === job.projectId))
+  const project = useLoom((s) => projectById(s, job.projectId))
   const hosts = useLoom((s) => s.hosts)
   return {
     name: project?.name ?? '',

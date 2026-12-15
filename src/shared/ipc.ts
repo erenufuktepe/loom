@@ -125,6 +125,10 @@ export interface LoomApi {
     /** Loom's hidden project on this computer that standup jobs run in (an empty folder of its own); its id. */
     project(): Promise<string>
   }
+  general: {
+    /** The hidden project a general chat runs in: linked folder `rootId`'s top, or with null Loom's own folder; its id. */
+    project(rootId: string | null): Promise<string>
+  }
   jira: {
     status(): Promise<JiraStatus>
     connect(): Promise<JiraStatus>
@@ -185,6 +189,7 @@ export const INVOKE_CHANNELS: readonly InvokeChannel[] = [
   'settings.chatChoices',
   'github.pullRequests',
   'standup.project',
+  'general.project',
   'sessions.list',
   'sessions.import',
   'jira.status',

@@ -2,7 +2,7 @@ import type { CSSProperties, MouseEvent } from 'react'
 import { isDirty } from '../state/compare'
 import { fileName, pickerTitle, tabKey, type EditorTab } from '../state/editors'
 import { projectColour, tabProjectId } from '../state/projectColour'
-import { useLoom } from '../state/store'
+import { projectById, useLoom } from '../state/store'
 import { DiffPane } from './DiffPane'
 import { FilePane } from './FilePane'
 import { FileIcon } from './FileIcon'
@@ -12,6 +12,7 @@ import { LocationPicker } from './LocationPicker'
 import { NewJob } from './NewJob'
 import { StatusDot } from './StatusDot'
 import { DraftChat } from './DraftChat'
+import { GeneralChat } from './GeneralChat'
 
 /** Tabs on top and the active one below, like VS Code's editor group. */
 export function EditorArea() {
@@ -76,7 +77,7 @@ function Tab({ tab, active }: { tab: EditorTab; active: boolean }) {
 
 function TabLabel({ tab, projectId }: { tab: EditorTab; projectId: string | null }) {
   const job = useLoom((s) => (tab.kind === 'job' ? s.jobs[tab.jobId] : undefined))
-  const repo = useLoom((s) => s.projects.find((project) => project.id === projectId)?.name)
+  const repo = useLoom((s) => projectById(s, projectId)?.name)
   // Conversations lead with their repo, so tabs of different repos with similar titles tell apart.
   const repoPrefix = repo && <span className="tab-repo">{repo}</span>
   switch (tab.kind) {
@@ -92,11 +93,12 @@ function TabLabel({ tab, projectId }: { tab: EditorTab; projectId: string | null
       )
     case 'new-job':
     case 'chat':
+    case 'general':
       return (
         <span className="tab-label">
           <span className="tab-name">
             {tab.kind === 'chat' && repoPrefix}
-            {tab.kind === 'chat' ? 'New chat' : 'New job'}
+            {tab.kind === 'new-job' ? 'New job' : 'New chat'}
           </span>
         </span>
       )
@@ -136,6 +138,8 @@ function TabContent({ tab }: { tab: EditorTab }) {
       return <JobView jobId={tab.jobId} />
     case 'chat':
       return <DraftChat projectId={tab.projectId} />
+    case 'general':
+      return <GeneralChat />
     case 'new-job':
       return newJobProjectId ? (
         <NewJob key={`${newJobProjectId}:${newJobDraft?.jiraKey ?? ''}`} projectId={newJobProjectId} draft={newJobDraft} />

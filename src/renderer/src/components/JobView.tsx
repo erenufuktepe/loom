@@ -5,7 +5,7 @@ import { shownChoices } from '../state/chatChoices'
 import { formatDuration, jobLabel } from '../state/jobLabel'
 import { pendingToolIds } from '../state/pendingToolIds'
 import { followsBottom } from '../state/scroll'
-import { useCostVisible, useLoom } from '../state/store'
+import { projectById, useCostVisible, useLoom } from '../state/store'
 import { useNow } from '../state/useNow'
 import { Composer } from './Composer'
 import { BranchIcon, FolderOpenIcon } from './Icons'
@@ -19,7 +19,7 @@ type ToolResult = Extract<TranscriptItem, { kind: 'tool-result' }>
 
 export function JobView({ jobId }: { jobId: string }) {
   const job = useLoom((s) => s.jobs[jobId])
-  const project = useLoom((s) => s.projects.find((p) => p.id === job?.projectId))
+  const project = useLoom((s) => projectById(s, job?.projectId))
   const entries = useLoom((s) => s.transcripts[jobId])
   const streaming = useLoom((s) => s.streaming[jobId] ?? '')
   const allPermissions = useLoom((s) => s.permissions)

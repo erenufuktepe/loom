@@ -74,6 +74,7 @@ class LoomApp {
       database: this.database,
       queryFn: query,
       standupFolder: join(userData, 'standup'),
+      generalFolder: join(userData, 'general'),
       host: {
         emit: (event) => this.emit(event),
         pickFolder: (title) => this.pickFolder(title),

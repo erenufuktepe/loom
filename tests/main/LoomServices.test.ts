@@ -170,6 +170,46 @@ describe('LoomServices standup', () => {
   })
 })
 
+describe('LoomServices general chat', () => {
+  it("runs in Loom's own folder, or a linked folder's top, with Loom's tools; other jobs get none", async () => {
+    const base = mkdtempSync(join(tmpdir(), 'loom-'))
+    const folder = join(base, 'general')
+    const database = memoryDatabase()
+    const host = new FakeHost()
+    const { queryFn, calls } = fakeQuery()
+    const services = new LoomServices({
+      database,
+      queryFn,
+      host,
+      atlassian: { mcp: new FakeToolCaller(), auth: new FakeJiraAuth() },
+      generalFolder: folder,
+      ...machinesFor(database, machineTools(machine, tmpdir())),
+    })
+    const handlers = services.handlers()
+    const id = await handlers['general.project'](null)
+    expect(statSync(folder).isDirectory()).toBe(true)
+    expect(services.projects.get(id)).toMatchObject({ path: folder, hostId: null })
+    expect(host.events.at(-1)).toMatchObject({ type: 'projects', lists: { projects: [], general: [{ id }] } })
+
+    const root = services.projects.addRoot(base)
+    const rootProject = await handlers['general.project'](root.id)
+    expect(services.projects.get(rootProject)).toMatchObject({ path: base, name: `General · ${basename(base)}` })
+    await expect(handlers['general.project']('gone')).rejects.toThrow('no longer linked')
+
+    await handlers['jobs.create']({ projectId: id, kind: 'chat', prompt: 'Which repo has the cart code?' })
+    await vi.waitFor(() => expect(calls).toHaveLength(1))
+    expect(calls[0]?.options).toMatchObject({ cwd: folder, mcpServers: { loom: expect.anything() } })
+    expect(calls[0]?.options?.allowedTools).toContain('mcp__loom__start_job')
+
+    const repo = services.projects.add(base + '-repo')
+    await handlers['jobs.create']({ projectId: repo.id, kind: 'chat', prompt: 'Hi' })
+    await vi.waitFor(() => expect(calls).toHaveLength(2))
+    expect(calls[1]?.options?.mcpServers).toBeUndefined()
+    services.shutdown()
+    rmSync(base, { recursive: true, force: true })
+  })
+})
+
 describe('LoomServices job titles', () => {
   let repo: ReturnType<typeof tempRepo>
   let host: FakeHost
@@ -627,7 +667,7 @@ describe('LoomServices with linked project folders', () => {
     const project = lists.projects.find((p) => p.path === repo.path)!
     await handlers['jobs.create']({ projectId: project.id, kind: 'chat', prompt: 'Fix it' })
     await handlers['projects.unlinkRoot'](lists.roots[0]!.id)
-    expect(await handlers['projects.list']()).toEqual({ projects: [{ ...project, rootId: null }], roots: [] })
+    expect(await handlers['projects.list']()).toEqual({ projects: [{ ...project, rootId: null }], roots: [], general: [] })
   })
 })
 

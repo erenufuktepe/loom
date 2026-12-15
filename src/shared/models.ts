@@ -94,6 +94,8 @@ export interface HostState {
 export interface ProjectLists {
   projects: Project[]
   roots: ProjectRoot[]
+  /** Hidden projects general chats run in (a linked folder's top, or Loom's own folder); their jobs still show. */
+  general: Project[]
 }
 
 export interface Job {

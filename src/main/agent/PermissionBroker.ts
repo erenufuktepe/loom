@@ -30,6 +30,15 @@ export class PermissionBroker {
       this.request({ jobId, toolName, input, title: options.title, description: options.description }, options.signal)
   }
 
+  /**
+   * Asks the user directly, for a tool that checks for itself (Loom's own tools skip canUseTool). "For this job"
+   * covers later asks of the same tool in the job.
+   */
+  async ask(jobId: string, toolName: string, input: Record<string, unknown>, title?: string): Promise<boolean> {
+    const result = await this.request({ jobId, toolName, input, title }, new AbortController().signal)
+    return result.behavior === 'allow'
+  }
+
   pendingRequests(): PermissionRequest[] {
     return [...this.pending.values()].map((entry) => entry.request)
   }

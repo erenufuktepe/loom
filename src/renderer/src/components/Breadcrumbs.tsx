@@ -1,12 +1,12 @@
 import type { ReactNode } from 'react'
 import type { CompareScope } from '@shared/models'
-import { useLoom } from '../state/store'
+import { projectById, useLoom } from '../state/store'
 import { FileIcon } from './FileIcon'
 
 /** VS Code's breadcrumbs under the tabs: the job or project, then each folder down to the file. */
 export function Breadcrumbs({ scope, path, children }: { scope: CompareScope; path: string; children?: ReactNode }) {
   const root = useLoom((s) =>
-    scope.kind === 'project' ? s.projects.find((p) => p.id === scope.id)?.name : s.jobs[scope.id]?.worktree?.branch,
+    scope.kind === 'project' ? projectById(s, scope.id)?.name : s.jobs[scope.id]?.worktree?.branch,
   )
   const parts = path.split('/')
   return (

@@ -1,5 +1,6 @@
 import type {
   CanUseTool,
+  McpServerConfig,
   Options,
   Query,
   SDKUserMessage,
@@ -27,6 +28,15 @@ export interface SessionConfig {
   claudeExecutable?: string
   /** Starts Claude Code somewhere else (a Coder workspace) instead of the local CLI. */
   spawn?: (options: SpawnOptions) => SpawnedProcess
+  extras?: SessionExtras
+}
+
+/** What a general chat adds to a session: Loom's own tools and a note on where it runs. */
+export interface SessionExtras {
+  mcpServers: Record<string, McpServerConfig>
+  /** Tools that never go through canUseTool (they ask the user themselves when they need to). */
+  allowedTools: string[]
+  appendSystemPrompt: string
 }
 
 /** What JobManager needs from a session; AgentSession is the real one, tests use fakes. */
@@ -76,7 +86,12 @@ export class AgentSession implements Session {
       ...(config.model ? { model: config.model } : {}),
       ...(config.effort ? { effort: config.effort } : {}),
       settingSources: ['user', 'project', 'local'],
-      systemPrompt: { type: 'preset', preset: 'claude_code' },
+      systemPrompt: {
+        type: 'preset',
+        preset: 'claude_code',
+        ...(config.extras ? { append: config.extras.appendSystemPrompt } : {}),
+      },
+      ...(config.extras ? { mcpServers: config.extras.mcpServers, allowedTools: config.extras.allowedTools } : {}),
       includePartialMessages: true,
       promptSuggestions: true,
       ...start,

@@ -34,6 +34,7 @@ import { costVisibleFor, errorText, type AuthView } from './hosts'
 import { compareKey, isDirty, toCompareFile, type ChangeRef, type CompareFile } from './compare'
 import { closeTabs, closesWithProject, latestJobId, newChatProjectId, openTab, pinTab, sameScope, tabKey, tabScope, type EditorTab } from './editors'
 import { hostsToDropOnLeave } from './picker'
+import { defaultGeneralRoot } from './general'
 import { settlePending, withChoicesOf } from './chatChoices'
 
 export interface JobDraft {
@@ -126,6 +127,10 @@ export interface LoomState {
   projects: Project[]
   /** Linked folders: every git repo directly inside is a project. */
   roots: ProjectRoot[]
+  /** Hidden projects general chats run in; their jobs show like any other. */
+  generalProjects: Project[]
+  /** Where the next general chat runs: a linked folder's id, null for Loom's own folder, undefined to pick for you. */
+  generalRootId: string | null | undefined
   jobs: Record<string, Job>
   transcripts: Record<string, TranscriptEntry[]>
   streaming: Record<string, string>
@@ -237,6 +242,10 @@ export interface LoomState {
   openProjectChat(projectId: string): void
   /** Opens an empty chat for a repo (the + buttons); with no repo given, the current one. */
   newChat(projectId: string | null): void
+  /** Opens a new general chat (New job): it runs above your repos and can start jobs in them. */
+  newGeneralChat(): void
+  setGeneralRoot(rootId: string | null): void
+  startGeneralChat(text: string): Promise<void>
   /** Turns a repo's empty chat into a job with its first message; rejects (keeping the tab) when that fails. */
   startChat(projectId: string, text: string): Promise<void>
   /** Shows a project in the side bar's Source Control, with no job chosen. */
@@ -332,6 +341,8 @@ export const useLoom = create<LoomState>()((set, get) => ({
   pickerHosts: [],
   projects: [],
   roots: [],
+  generalProjects: [],
+  generalRootId: undefined,
   jobs: {},
   transcripts: {},
   streaming: {},
@@ -390,6 +401,7 @@ export const useLoom = create<LoomState>()((set, get) => ({
       draftTouched: false,
       projects: lists.projects,
       roots: lists.roots,
+      generalProjects: lists.general,
       jobs: Object.fromEntries(jobs.map((job) => [job.id, job])),
       permissions: Object.fromEntries(pending.map((request) => [request.id, request])),
     })
@@ -603,6 +615,31 @@ export const useLoom = create<LoomState>()((set, get) => ({
     if (!target) return
     get().selectProject(target)
     showTab(set, get, { kind: 'chat', projectId: target })
+  },
+
+  newGeneralChat() {
+    set((state) => ({ generalRootId: undefined, draftChoices: state.chatChoices, draftTouched: false }))
+    showTab(set, get, { kind: 'general' })
+  },
+
+  setGeneralRoot(rootId) {
+    set({ generalRootId: rootId })
+  },
+
+  async startGeneralChat(text) {
+    const state = get()
+    const projectId = await api().general.project(generalRootOf(state))
+    const job = await api().jobs.create({ projectId, kind: 'chat', prompt: text, ...get().draftChoices })
+    set((current) => {
+      const closed = closeTabs(current.tabs, current.activeTab, (tab) => tab.kind === 'general')
+      return {
+        jobs: { ...current.jobs, [job.id]: job },
+        tabs: closed.tabs,
+        activeTab: closed.active,
+        ...remembered({ ...current, draftTouched: false }, job),
+      }
+    })
+    await get().openJob(job.id)
   },
 
   openProjectChat(projectId) {
@@ -1213,12 +1250,13 @@ type Setter = (update: (state: LoomState) => Partial<LoomState>) => void
 /** Takes new project lists, closing tabs and the side bar view of projects that are gone or hidden. */
 function putProjectLists(set: Setter, lists: ProjectLists): void {
   set((state) => {
-    const kept = new Set(lists.projects.map((project) => project.id))
+    const kept = new Set([...lists.projects, ...lists.general].map((project) => project.id))
     const dirty = (key: string) => isDirty(state.compares[key]) || isOpenFileDirty(state.openFiles[key])
     const closed = closeTabs(state.tabs, state.activeTab, (tab) => closesWithProject(tab, kept, dirty))
     return {
       projects: lists.projects,
       roots: lists.roots,
+      generalProjects: lists.general,
       activeProjectId: state.activeProjectId && kept.has(state.activeProjectId) ? state.activeProjectId : null,
       tabs: closed.tabs,
       activeTab: closed.active,
@@ -1277,9 +1315,29 @@ function showTab(set: Setter, get: () => LoomState, tab: EditorTab): void {
 }
 
 /** The Coder workspace a job's or project's folder lives on; null on this computer. */
-export function scopeHostId(state: Pick<LoomState, 'jobs' | 'projects'>, scope: CompareScope): string | null {
+export function scopeHostId(
+  state: Pick<LoomState, 'jobs' | 'projects' | 'generalProjects'>,
+  scope: CompareScope,
+): string | null {
   const projectId = scope.kind === 'project' ? scope.id : state.jobs[scope.id]?.projectId
-  return state.projects.find((project) => project.id === projectId)?.hostId ?? null
+  return projectById(state, projectId)?.hostId ?? null
+}
+
+/** A project by id, general chats' hidden ones included. */
+export function projectById(
+  state: Pick<LoomState, 'projects' | 'generalProjects'>,
+  projectId: string | null | undefined,
+): Project | undefined {
+  if (!projectId) return undefined
+  return (
+    state.projects.find((project) => project.id === projectId) ??
+    state.generalProjects.find((project) => project.id === projectId)
+  )
+}
+
+/** The linked folder the next general chat runs in (null: Loom's own folder). */
+function generalRootOf(state: LoomState): string | null {
+  return state.generalRootId === undefined ? defaultGeneralRoot(state.roots, state.hostStates) : state.generalRootId
 }
 
 /** Checks the Claude login of the workspace a scope lives on, the first time one of its jobs or projects opens. */

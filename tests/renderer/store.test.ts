@@ -578,3 +578,64 @@ describe('store home layout', () => {
     expect(useLoom.getState()).toMatchObject({ layout: 'home', homeOpen: true })
   })
 })
+
+describe('store general chat', () => {
+  let creates: NewJobInput[]
+  let places: (string | null)[]
+
+  beforeEach(() => {
+    creates = []
+    places = []
+    const loom = {
+      general: {
+        project: (rootId: string | null) => {
+          places.push(rootId)
+          return Promise.resolve('general-1')
+        },
+      },
+      jobs: {
+        create: (input: NewJobInput) => {
+          creates.push(input)
+          return Promise.resolve(job('g1', { projectId: 'general-1' }))
+        },
+        transcript: () => Promise.resolve([]),
+      },
+    }
+    ;(globalThis as { window?: unknown }).window = { loom: loom as unknown as LoomApi }
+    useLoom.setState({
+      jobs: {},
+      tabs: [],
+      activeTab: null,
+      transcripts: {},
+      projects: [project('p1')],
+      generalProjects: [],
+      roots: [
+        { id: 'local', name: 'repos', path: '/work', hiddenCount: 0, hostId: null },
+        { id: 'remote', name: 'src', path: '/home/me/src', hiddenCount: 0, hostId: 'h1' },
+      ],
+      hostStates: { h1: { hostId: 'h1', connection: 'connected', message: null } },
+      chatChoices: { model: null, effort: null, mode: 'auto' },
+      generalRootId: 'local',
+    })
+  })
+
+  it('opens a fresh draft that picks its place for you', () => {
+    useLoom.getState().newGeneralChat()
+    expect(useLoom.getState()).toMatchObject({ activeTab: 'general', generalRootId: undefined })
+  })
+
+  it('starts the chat in the chosen place and swaps the draft for the job', async () => {
+    useLoom.getState().newGeneralChat()
+    useLoom.getState().setGeneralRoot(null)
+    await useLoom.getState().startGeneralChat('Which repo owns checkout?')
+    expect(places).toEqual([null])
+    expect(creates).toEqual([expect.objectContaining({ projectId: 'general-1', kind: 'chat', prompt: 'Which repo owns checkout?' })])
+    expect(useLoom.getState().tabs).toEqual([{ kind: 'job', jobId: 'g1' }])
+  })
+
+  it('runs on the connected workspace when you leave the place alone', async () => {
+    useLoom.getState().newGeneralChat()
+    await useLoom.getState().startGeneralChat('Hi')
+    expect(places).toEqual(['remote'])
+  })
+})

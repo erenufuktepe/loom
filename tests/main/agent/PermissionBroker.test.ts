@@ -76,4 +76,22 @@ describe('PermissionBroker', () => {
   it('ignores answers to unknown requests', () => {
     expect(() => broker.respond('nope', 'allow')).not.toThrow()
   })
+
+  it("asks for Loom's own tools directly and answers true or false", async () => {
+    const yes = broker.ask('job-1', 'Start job', { repo: 'app' }, 'Start a job in app')
+    expect(requested[0]).toMatchObject({ jobId: 'job-1', toolName: 'Start job', title: 'Start a job in app' })
+    broker.respond('req-1', 'allow')
+    await expect(yes).resolves.toBe(true)
+    const no = broker.ask('job-1', 'Start job', { repo: 'app' }, 'Start a job in app')
+    broker.respond('req-2', 'deny')
+    await expect(no).resolves.toBe(false)
+  })
+
+  it('lets "for this job" cover later asks of the same tool', async () => {
+    const first = broker.ask('job-1', 'Start job', {}, 'Start')
+    broker.respond('req-1', 'allow-session')
+    await first
+    await expect(broker.ask('job-1', 'Start job', {}, 'Start')).resolves.toBe(true)
+    expect(requested).toHaveLength(1)
+  })
 })

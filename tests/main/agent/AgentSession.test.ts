@@ -26,6 +26,24 @@ describe('AgentSession', () => {
     })
   })
 
+  it("adds a general chat's tool server, allowed tools and note to the preset prompt", () => {
+    const { queryFn, calls } = fakeQuery()
+    const extras = { mcpServers: {}, allowedTools: ['mcp__loom__list_repos'], appendSystemPrompt: 'You are above the repos.' }
+    new AgentSession({ ...config, extras }, () => {}, queryFn)
+    expect(calls[0]?.options).toMatchObject({
+      systemPrompt: { type: 'preset', preset: 'claude_code', append: 'You are above the repos.' },
+      mcpServers: {},
+      allowedTools: ['mcp__loom__list_repos'],
+    })
+  })
+
+  it('leaves tool servers and allowed tools out of an ordinary job', () => {
+    const { queryFn, calls } = fakeQuery()
+    new AgentSession(config, () => {}, queryFn)
+    expect(calls[0]?.options?.mcpServers).toBeUndefined()
+    expect(calls[0]?.options?.allowedTools).toBeUndefined()
+  })
+
   it('starts the bundled CLI at the given path when there is no spawner', () => {
     const { queryFn, calls } = fakeQuery()
     new AgentSession({ ...config, claudeExecutable: '/app/claude' }, () => {}, queryFn)

@@ -4,7 +4,7 @@ import { sidebarGroups } from '../state/home'
 import { connectionText, needsStart } from '../state/hosts'
 import { jobLabel } from '../state/jobLabel'
 import { projectColour } from '../state/projectColour'
-import { useLoom } from '../state/store'
+import { projectById, useLoom } from '../state/store'
 import { LinkFolderIcon, PlusIcon } from './Icons'
 import { HostDot, StatusDot } from './StatusDot'
 import { useNow } from './useNow'
@@ -15,11 +15,12 @@ export function AppSidebar() {
   const projects = useLoom((s) => s.projects)
   const homeOpen = useLoom((s) => s.homeOpen)
   const showHome = useLoom((s) => s.showHome)
-  const showNewJob = useLoom((s) => s.showNewJob)
+  const newGeneralChat = useLoom((s) => s.newGeneralChat)
+  const generalProjects = useLoom((s) => s.generalProjects)
   const now = useNow(60_000)
   const groups = useMemo(
-    () => sidebarGroups(Object.values(jobs), new Set(projects.map((project) => project.id)), now),
-    [jobs, projects, now],
+    () => sidebarGroups(Object.values(jobs), new Set([...projects, ...generalProjects].map((project) => project.id)), now),
+    [jobs, projects, generalProjects, now],
   )
   const waiting = groups.needsYou.filter((job) => job.status === 'needs-approval').length
 
@@ -31,7 +32,7 @@ export function AppSidebar() {
         </span>
         Loom
       </div>
-      <button className="app-new-job" onClick={() => showNewJob(null)} disabled={projects.length === 0}>
+      <button className="app-new-job" onClick={newGeneralChat}>
         New job
       </button>
       <button className={`app-nav${homeOpen ? ' on' : ''}`} onClick={showHome} aria-current={homeOpen ? 'page' : undefined}>
@@ -64,7 +65,7 @@ function JobGroup({ title, jobs }: { title: string; jobs: Job[] }) {
 function JobRow({ job }: { job: Job }) {
   const activity = useLoom((s) => s.activities[job.id])
   const on = useLoom((s) => !s.homeOpen && s.activeJobId === job.id)
-  const repo = useLoom((s) => s.projects.find((project) => project.id === job.projectId)?.name)
+  const repo = useLoom((s) => projectById(s, job.projectId)?.name)
   const openJob = useLoom((s) => s.openJob)
   const label = jobLabel(job, activity)
   return (

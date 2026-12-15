@@ -2426,3 +2426,17 @@ button.accent:hover:not(:disabled) {
     animation: none;
   }
 }
+
+/* General chat: where it runs, chosen before the first message. */
+.general-place {
+  display: flex;
+  white-space: nowrap;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  font-size: 12px;
+}
+
+.general-place select {
+  max-width: 260px;
+}

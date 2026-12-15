@@ -109,6 +109,10 @@ const MIGRATIONS: readonly string[] = [
   ALTER TABLE jobs ADD COLUMN title_source TEXT NOT NULL DEFAULT 'auto';
   UPDATE jobs SET title_source = 'jira' WHERE jira_key IS NOT NULL;
   `,
+  // 'general': the hidden project a general chat runs in (a linked folder's top, or Loom's own folder).
+  `
+  ALTER TABLE projects ADD COLUMN role TEXT;
+  `,
 ]
 
 export class LoomDatabase {

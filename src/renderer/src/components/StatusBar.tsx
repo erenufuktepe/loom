@@ -1,6 +1,6 @@
 import { compareKey } from '../state/compare'
 import { connectionText, costVisibleFor } from '../state/hosts'
-import { useLoom, workScope } from '../state/store'
+import { projectById, useLoom, workScope } from '../state/store'
 import { BranchIcon } from './Icons'
 import { HostDot } from './StatusDot'
 
@@ -21,7 +21,7 @@ export function StatusBar() {
     const job = s.activeJobId ? s.jobs[s.activeJobId] : undefined
     if (job?.worktree) return job.worktree.branch
     const projectId = job?.projectId ?? s.activeProjectId
-    return s.projects.find((p) => p.id === projectId)?.name ?? null
+    return projectById(s, projectId)?.name ?? null
   })
   const changed = useLoom((s) => {
     const scope = workScope(s)

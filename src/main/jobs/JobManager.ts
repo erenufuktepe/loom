@@ -28,6 +28,7 @@ export interface Timers {
 export interface SessionContext {
   cwd: string
   spawn?: SessionConfig['spawn']
+  extras?: SessionConfig['extras']
   release?: () => void
 }
 
@@ -362,6 +363,7 @@ export class JobManager {
         ...(job.effort ? { effort: job.effort } : {}),
         claudeExecutable: this.deps.claudeExecutable,
         ...(context.spawn ? { spawn: context.spawn } : {}),
+        ...(context.extras ? { extras: context.extras } : {}),
       },
       (event) => {
         // Events from a session we already replaced or closed are stale.

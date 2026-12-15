@@ -26,6 +26,28 @@ describe('ProjectStore', () => {
     expect(store.list().map((p) => p.name)).toEqual(['Alpha', 'beta', 'zeta'])
   })
 
+  it('makes one hidden general project per folder and machine, listed apart from the repos', () => {
+    const database = memoryDatabase()
+    const host = new HostStore(database).add({ workspace: 'alice/dev', agent: null })
+    const store = new ProjectStore(database)
+    const local = store.generalProject('/work', null)
+    expect(local).toMatchObject({ name: 'General · work', path: '/work', hostId: null })
+    expect(store.generalProject('/work', null).id).toBe(local.id)
+    const remote = store.generalProject('/work', host.id)
+    expect(remote.id).not.toBe(local.id)
+    expect(store.list()).toEqual([])
+    expect(store.generalProjects().map((project) => project.id).sort()).toEqual([local.id, remote.id].sort())
+    expect(store.isGeneral(local.id)).toBe(true)
+  })
+
+  it('runs a general chat in a folder that is already a visible project without hiding it', () => {
+    const store = new ProjectStore(memoryDatabase())
+    const project = store.add('/work/app')
+    expect(store.generalProject('/work/app', null)).toEqual(project)
+    expect(store.list()).toEqual([project])
+    expect(store.isGeneral(project.id)).toBe(false)
+  })
+
   it('keeps one hidden project for a folder, out of the list', () => {
     const store = new ProjectStore(memoryDatabase())
     const first = store.hiddenProject('/data/standup')

@@ -11,6 +11,7 @@ interface ProjectRow {
   root_id: string | null
   hidden: number
   host_id: string | null
+  role: string | null
 }
 
 interface RootRow {
@@ -52,6 +53,30 @@ export class ProjectStore {
     const project = this.add(path)
     this.hide(project.id)
     return project
+  }
+
+  /**
+   * The hidden project a general chat runs in at `path` (a linked folder's top, or Loom's own folder). A folder that is
+   * already one of your projects stays as it is, so its jobs keep showing under it.
+   */
+  generalProject(path: string, hostId: string | null): Project {
+    const row = this.database.db
+      .prepare('SELECT * FROM projects WHERE path = ? AND host_id IS ?')
+      .get(path, hostId) as unknown as ProjectRow | undefined
+    if (row && !row.hidden && row.role !== 'general') return toProject(row)
+    const project = row ? toProject(row) : this.insert(path, null, hostId)
+    const name = `General · ${basename(path) || path}`
+    this.database.db.prepare("UPDATE projects SET role = 'general', hidden = 1, name = ? WHERE id = ?").run(name, project.id)
+    return { ...project, name }
+  }
+
+  /** Projects general chats run in; hidden from the repo lists, their jobs still show. */
+  generalProjects(): Project[] {
+    return this.rows("SELECT * FROM projects WHERE role = 'general' ORDER BY name COLLATE NOCASE").map(toProject)
+  }
+
+  isGeneral(id: string): boolean {
+    return this.database.db.prepare("SELECT 1 FROM projects WHERE id = ? AND role = 'general'").get(id) !== undefined
   }
 
   remove(id: string): void {

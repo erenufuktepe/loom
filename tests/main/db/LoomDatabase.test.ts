@@ -23,7 +23,7 @@ describe('LoomDatabase', () => {
     const database = new LoomDatabase(file)
     const job = database.db.prepare('SELECT title, jira_key, turn_started_at, last_outcome FROM jobs').get()
     expect({ ...job }).toEqual({ title: 'Old job', jira_key: null, turn_started_at: null, last_outcome: null })
-    expect({ ...database.db.prepare('PRAGMA user_version').get() }).toEqual({ user_version: 9 })
+    expect({ ...database.db.prepare('PRAGMA user_version').get() }).toEqual({ user_version: 10 })
     database.close()
   })
 
@@ -50,7 +50,7 @@ describe('LoomDatabase', () => {
 
     const database = new LoomDatabase(file)
     const one = (sql: string) => ({ ...database.db.prepare(sql).get() })
-    expect(one('PRAGMA user_version')).toEqual({ user_version: 9 })
+    expect(one('PRAGMA user_version')).toEqual({ user_version: 10 })
     expect(one('SELECT id, root_id, hidden, host_id FROM projects')).toEqual({ id: 'p', root_id: 'r', hidden: 1, host_id: null })
     expect(one('SELECT id, host_id FROM project_roots')).toEqual({ id: 'r', host_id: null })
     expect(one('SELECT id, project_id FROM jobs')).toEqual({ id: 'j', project_id: 'p' })
@@ -75,7 +75,7 @@ describe('LoomDatabase', () => {
     old.close()
 
     const database = new LoomDatabase(file)
-    expect({ ...database.db.prepare('PRAGMA user_version').get() }).toEqual({ user_version: 9 })
+    expect({ ...database.db.prepare('PRAGMA user_version').get() }).toEqual({ user_version: 10 })
     expect({ ...database.db.prepare('SELECT title, model, effort, mode FROM jobs').get() }).toEqual({
       title: 'Old job',
       model: null,
@@ -143,7 +143,7 @@ describe('LoomDatabase', () => {
     `)
     old.close()
     const database = new LoomDatabase(file)
-    expect({ ...database.db.prepare('PRAGMA user_version').get() }).toEqual({ user_version: 9 })
+    expect({ ...database.db.prepare('PRAGMA user_version').get() }).toEqual({ user_version: 10 })
     const rows = database.db.prepare('SELECT id, title, title_source FROM jobs ORDER BY id').all().map((row) => ({ ...row }))
     expect(rows).toEqual([
       { id: 'card', title: 'APP-1 Login', title_source: 'jira' },
