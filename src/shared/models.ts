@@ -281,11 +281,17 @@ export interface PullRequest {
   draft: boolean
   author: string
   updatedAt: string
+  /** GitHub's review decision, or worked out from the reviews when the repo requires none. */
+  reviewState: 'approved' | 'changes-requested' | 'waiting'
+  approvedBy: string[]
+  changesRequestedBy: string[]
+  /** The last commit's checks; null when it has none. */
+  checks: 'passing' | 'failing' | 'running' | null
 }
 
-/** A PR someone else opened that you're on as a reviewer: still requested, or already reviewed and not merged. */
+/** A PR someone else opened that you're on as a reviewer: still requested, or your latest review, and not merged. */
 export interface ReviewPullRequest extends PullRequest {
-  review: 'requested' | 'reviewed'
+  review: 'requested' | 'approved' | 'changes-requested' | 'commented'
 }
 
 export type GitHubPullRequests =

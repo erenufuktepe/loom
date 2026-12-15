@@ -1866,3 +1866,36 @@ a.card-body:focus-visible {
 .standup-draft p {
   margin: 0;
 }
+
+.pr-badges {
+  grid-column: 2;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 2px;
+}
+
+.pr-badge {
+  padding: 0 6px;
+  border: 1px solid currentColor;
+  border-radius: 9px;
+  font-size: 10.5px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+.pr-badge.ok {
+  color: var(--ok);
+}
+
+.pr-badge.bad {
+  color: var(--failed);
+}
+
+.pr-badge.wait {
+  color: var(--approval);
+}
+
+.pr-badge.muted {
+  color: var(--muted);
+}

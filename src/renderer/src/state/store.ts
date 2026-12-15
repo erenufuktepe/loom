@@ -82,8 +82,8 @@ const STANDUP_KEY = 'loom.standup'
 /** The yes the skill waits for before posting; it replies in the thread and gives the link. */
 const STANDUP_POST_MESSAGE =
   "Yes, post it now: reply in the thread of today's message from the configured standup bot in the configured channel, " +
-  'with the text exactly as shown. If there is no such message today, or more than one, or I already replied in that ' +
-  'thread today, do not post and say why. ' +
+  "with the draft's words exactly (in the skill's posted form). " +
+  'If there is no such message today, or more than one, or I already replied in that thread today, do not post and say why. ' +
   'Afterwards give the link to the posted reply.'
 
 /** The day's standup job, and the link to its reply in the thread once posted. */

@@ -27,10 +27,10 @@ export function GitHubPanel() {
   return (
     <>
       <PrSection title="My PRs" count={pullRequests.mine.length}>
-        <PrList prs={pullRequests.mine} empty="No open pull requests." meta={mineMeta} />
+        <PrList prs={pullRequests.mine} empty="No open pull requests." meta={mineMeta} badges={mineBadges} />
       </PrSection>
       <PrSection title="To review" count={pullRequests.reviewing.length}>
-        <PrList prs={pullRequests.reviewing} empty="Nothing waiting on your review." meta={reviewMeta} />
+        <PrList prs={pullRequests.reviewing} empty="Nothing waiting on your review." meta={reviewMeta} badges={reviewBadges} />
       </PrSection>
     </>
   )
@@ -63,7 +63,23 @@ function PrSection({ title, count, children }: { title: string; count?: number; 
   )
 }
 
-function PrList<T extends PullRequest>({ prs, empty, meta }: { prs: T[]; empty: string; meta: (pr: T) => string }) {
+interface Badge {
+  label: string
+  tone: 'ok' | 'bad' | 'wait' | 'muted'
+  title?: string
+}
+
+function PrList<T extends PullRequest>({
+  prs,
+  empty,
+  meta,
+  badges,
+}: {
+  prs: T[]
+  empty: string
+  meta: (pr: T) => string
+  badges: (pr: T) => Badge[]
+}) {
   if (prs.length === 0) return <p className="panel-note muted">{empty}</p>
   return (
     <ul className="card-list">
@@ -79,6 +95,13 @@ function PrList<T extends PullRequest>({ prs, empty, meta }: { prs: T[]; empty: 
             <span className="card-key">#{pr.number}</span>
             <span className="card-summary">{pr.title}</span>
             <span className="card-status">{meta(pr)}</span>
+            <span className="pr-badges">
+              {badges(pr).map((badge) => (
+                <span key={badge.label} className={`pr-badge ${badge.tone}`} title={badge.title}>
+                  {badge.label}
+                </span>
+              ))}
+            </span>
           </a>
         </li>
       ))}
@@ -89,10 +112,41 @@ function PrList<T extends PullRequest>({ prs, empty, meta }: { prs: T[]; empty: 
 const repoName = (pr: PullRequest) => pr.repo.split('/').pop() ?? pr.repo
 
 function mineMeta(pr: PullRequest): string {
-  return [repoName(pr), pr.draft && 'draft', timeAgo(pr.updatedAt)].filter(Boolean).join(' · ')
+  return [repoName(pr), timeAgo(pr.updatedAt)].join(' · ')
 }
 
 function reviewMeta(pr: ReviewPullRequest): string {
-  const review = pr.review === 'requested' ? 'review requested' : 'reviewed'
-  return [repoName(pr), pr.author && `@${pr.author}`, review, timeAgo(pr.updatedAt)].filter(Boolean).join(' · ')
+  return [repoName(pr), pr.author && `@${pr.author}`, timeAgo(pr.updatedAt)].filter(Boolean).join(' · ')
+}
+
+const people = (verb: string, logins: string[]) => (logins.length ? `${verb} by ${logins.join(', ')}` : undefined)
+
+/** Your PR: draft or its review state (hover: who), then its checks. */
+function mineBadges(pr: PullRequest): Badge[] {
+  const review: Badge = pr.draft
+    ? { label: 'Draft', tone: 'muted' }
+    : pr.reviewState === 'approved'
+      ? { label: 'Approved', tone: 'ok', title: people('Approved', pr.approvedBy) }
+      : pr.reviewState === 'changes-requested'
+        ? { label: 'Changes requested', tone: 'bad', title: people('Changes requested', pr.changesRequestedBy) }
+        : { label: 'Review needed', tone: 'muted' }
+  return [review, ...checksBadge(pr)]
+}
+
+/** A PR you review: your own status on it, then its checks. */
+function reviewBadges(pr: ReviewPullRequest): Badge[] {
+  const mine: Record<ReviewPullRequest['review'], Badge> = {
+    requested: { label: 'Requested', tone: 'wait', title: 'Your review is requested' },
+    approved: { label: 'You approved', tone: 'ok' },
+    'changes-requested': { label: 'You requested changes', tone: 'bad' },
+    commented: { label: 'You commented', tone: 'muted' },
+  }
+  return [mine[pr.review], ...checksBadge(pr)]
+}
+
+function checksBadge(pr: PullRequest): Badge[] {
+  if (pr.checks === 'passing') return [{ label: '✓ Checks', tone: 'ok', title: 'Checks passed' }]
+  if (pr.checks === 'failing') return [{ label: '✗ Checks', tone: 'bad', title: 'Checks failed' }]
+  if (pr.checks === 'running') return [{ label: '● Checks', tone: 'wait', title: 'Checks running' }]
+  return []
 }
