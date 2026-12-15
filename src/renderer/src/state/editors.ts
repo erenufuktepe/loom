@@ -14,6 +14,8 @@ export type EditorTab =
   | { kind: 'new-job' }
   /** Your Jira cards in a column per status. */
   | { kind: 'board' }
+  /** Several jobs side by side, live. */
+  | { kind: 'watch' }
   /** Where to add a project (`project`) or link a folder of repos (`root`): this computer or a Coder workspace. */
   | { kind: 'location-picker'; mode: 'project' | 'root' }
   | { kind: 'file'; scope: CompareScope; path: string; preview: boolean }
@@ -31,6 +33,8 @@ export function tabKey(tab: EditorTab): string {
       return 'new-job'
     case 'board':
       return 'board'
+    case 'watch':
+      return 'watch'
     case 'location-picker':
       return `location-picker:${tab.mode}`
     case 'file':
@@ -125,6 +129,8 @@ function tabName(tab: EditorTab, jobTitle: (jobId: string) => string | undefined
       return 'New job'
     case 'board':
       return 'Board'
+    case 'watch':
+      return 'Watch'
     case 'location-picker':
       return pickerTitle(tab.mode)
     case 'file':

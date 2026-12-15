@@ -37,6 +37,7 @@ import { hostsToDropOnLeave } from './picker'
 import { defaultGeneralRoot } from './general'
 import { dropAction, withCardIn, type BoardColumn } from './board'
 import { jobOfWorkKey, keyKept, NO_SELECTION, workKey, type WorkSelection } from './workspace'
+import { toggleWatched, watchCandidates, watchedJobs } from './watch'
 import { jobForCard } from './home'
 import { settlePending, withChoicesOf } from './chatChoices'
 
@@ -156,6 +157,8 @@ export interface LoomState {
   workSelection: Record<string, WorkSelection>
   /** Whether job workspaces show the Work pane beside the conversation. */
   workPaneOpen: boolean
+  /** Jobs picked for Watch (at most four, oldest first); empty: Watch picks for you. */
+  watched: string[]
   /** Open diff tabs by `tabKey`. */
   compares: Record<string, CompareFile>
   tabs: EditorTab[]
@@ -291,6 +294,9 @@ export interface LoomState {
   showHome(): void
   /** Opens the Jira board: your cards in a column per status. */
   showBoard(): void
+  /** Opens Watch: several jobs side by side, live. */
+  showWatch(): void
+  toggleWatch(jobId: string): void
   /** Drops a card on a board column: Start working, or the workflow step into that status (see `dropAction`). */
   moveCard(card: JiraCard, column: BoardColumn): Promise<void>
   showNewJob(projectId: string | null, draft?: JobDraft): void
@@ -333,6 +339,7 @@ const api = () => window.loom
 
 const DIFF_LAYOUT_KEY = 'loom.diffLayout'
 const WORK_PANE_KEY = 'loom.workPane'
+const WATCH_KEY = 'loom.watch'
 const WORK_DIFF_LAYOUT_KEY = 'loom.workDiffLayout'
 const LAYOUT_KEY = 'loom.layout'
 
@@ -380,6 +387,7 @@ export const useLoom = create<LoomState>()((set, get) => ({
   openFiles: {},
   workSelection: {},
   workPaneOpen: globalThis.localStorage?.getItem(WORK_PANE_KEY) !== 'closed',
+  watched: readWatched(),
   compares: {},
   tabs: [],
   activeTab: null,
@@ -861,18 +869,8 @@ export const useLoom = create<LoomState>()((set, get) => ({
   },
 
   async openJob(jobId) {
-    const alreadyLoaded = Boolean(get().transcripts[jobId])
     showTab(set, get, { kind: 'job', jobId })
-    if (!alreadyLoaded) {
-      // An empty list marks the job as loading, so live events start collecting now.
-      set((state) => ({ transcripts: { ...state.transcripts, [jobId]: [] } }))
-    }
-    if (alreadyLoaded) return
-    const entries = await api().jobs.transcript(jobId)
-    set((state) => {
-      const live = state.transcripts[jobId] ?? []
-      return { transcripts: { ...state.transcripts, [jobId]: mergeEntries(entries, live) } }
-    })
+    await loadTranscript(set, get, jobId)
   },
 
   activateTab(key) {
@@ -938,6 +936,26 @@ export const useLoom = create<LoomState>()((set, get) => ({
   showHome() {
     set({ homeOpen: true })
     void get().ensureStandup()
+  },
+
+  showWatch() {
+    showTab(set, get, { kind: 'watch' })
+    const state = get()
+    for (const job of watchedJobs(state.watched, watchCandidates(Object.values(state.jobs), visibleIds(state)), state.jobs)) {
+      void loadTranscript(set, get, job.id)
+    }
+  },
+
+  toggleWatch(jobId) {
+    const state = get()
+    // With nothing picked Watch shows its own picks, so the first toggle starts from those.
+    const current = state.watched.length
+      ? state.watched
+      : watchedJobs([], watchCandidates(Object.values(state.jobs), visibleIds(state)), state.jobs).map((job) => job.id)
+    const watched = toggleWatched(current, jobId)
+    globalThis.localStorage?.setItem(WATCH_KEY, JSON.stringify(watched))
+    set({ watched })
+    if (watched.includes(jobId)) void loadTranscript(set, get, jobId)
   },
 
   showBoard() {
@@ -1596,4 +1614,29 @@ function dropWorkFile(set: Setter, get: () => LoomState, jobId: string): boolean
   if (unsaved && !window.confirm('This file has unsaved changes. Open another one and lose them?')) return false
   set((state) => ({ compares: withoutKey(state.compares, key), openFiles: withoutKey(state.openFiles, key) }))
   return true
+}
+
+/** Loads a job's conversation once; an empty list marks it loading, so live events start collecting now. */
+async function loadTranscript(set: Setter, get: () => LoomState, jobId: string): Promise<void> {
+  if (get().transcripts[jobId]) return
+  set((state) => ({ transcripts: { ...state.transcripts, [jobId]: [] } }))
+  const entries = await api().jobs.transcript(jobId)
+  set((state) => {
+    const live = state.transcripts[jobId] ?? []
+    return { transcripts: { ...state.transcripts, [jobId]: mergeEntries(entries, live) } }
+  })
+}
+
+/** Projects whose jobs show: your repos and general chats' folders. */
+export function visibleIds(state: Pick<LoomState, 'projects' | 'generalProjects'>): Set<string> {
+  return new Set([...state.projects, ...state.generalProjects].map((project) => project.id))
+}
+
+function readWatched(): string[] {
+  try {
+    const value: unknown = JSON.parse(globalThis.localStorage?.getItem(WATCH_KEY) ?? '[]')
+    return Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string') : []
+  } catch {
+    return []
+  }
 }

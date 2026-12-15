@@ -16,6 +16,8 @@ export function AppSidebar() {
   const homeOpen = useLoom((s) => s.homeOpen)
   const showHome = useLoom((s) => s.showHome)
   const showBoard = useLoom((s) => s.showBoard)
+  const showWatch = useLoom((s) => s.showWatch)
+  const watchOn = useLoom((s) => !s.homeOpen && s.activeTab === 'watch')
   const boardOn = useLoom((s) => !s.homeOpen && s.activeTab === 'board')
   const newGeneralChat = useLoom((s) => s.newGeneralChat)
   const generalProjects = useLoom((s) => s.generalProjects)
@@ -25,6 +27,7 @@ export function AppSidebar() {
     [jobs, projects, generalProjects, now],
   )
   const waiting = groups.needsYou.filter((job) => job.status === 'needs-approval').length
+  const working = groups.working.length
 
   return (
     <nav className="app-sidebar" aria-label="Loom">
@@ -40,6 +43,10 @@ export function AppSidebar() {
       <button className={`app-nav${homeOpen ? ' on' : ''}`} onClick={showHome} aria-current={homeOpen ? 'page' : undefined}>
         Home
         {waiting > 0 && <span className="app-badge">{waiting}</span>}
+      </button>
+      <button className={`app-nav${watchOn ? ' on' : ''}`} onClick={showWatch} aria-current={watchOn ? 'page' : undefined}>
+        Watch
+        {working > 0 && <span className="app-badge quiet">{working}</span>}
       </button>
       <button className={`app-nav${boardOn ? ' on' : ''}`} onClick={showBoard} aria-current={boardOn ? 'page' : undefined}>
         Board

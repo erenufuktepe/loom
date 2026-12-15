@@ -1,0 +1,61 @@
+import { describe, expect, it } from 'vitest'
+import type { TranscriptEntry } from '@shared/models'
+import { tileLines, toggleWatched, watchCandidates, watchedJobs } from '../../src/renderer/src/state/watch'
+import { fakeJob } from '../fixtures'
+
+describe('watchCandidates', () => {
+  it('puts jobs needing you first, then working, then the newest, leaving out unlisted projects', () => {
+    const jobs = [
+      fakeJob('old', { projectId: 'p', updatedAt: 1 }),
+      fakeJob('new', { projectId: 'p', updatedAt: 9 }),
+      fakeJob('run', { projectId: 'p', status: 'running', updatedAt: 2 }),
+      fakeJob('ask', { projectId: 'p', status: 'needs-approval', updatedAt: 3 }),
+      fakeJob('hidden', { projectId: 'standup', status: 'running', updatedAt: 99 }),
+    ]
+    expect(watchCandidates(jobs, new Set(['p'])).map((job) => job.id)).toEqual(['ask', 'run', 'new', 'old'])
+    expect(watchCandidates(jobs, new Set(['p']), 2)).toHaveLength(2)
+  })
+})
+
+describe('watchedJobs', () => {
+  const a = fakeJob('a')
+  const b = fakeJob('b')
+  const jobs = { a, b }
+
+  it('shows your picks that still exist, else the first candidates', () => {
+    expect(watchedJobs(['b', 'gone'], [a, b], jobs)).toEqual([b])
+    expect(watchedJobs([], [a, b], jobs)).toEqual([a, b])
+    expect(watchedJobs(['gone'], [a], jobs)).toEqual([a])
+  })
+})
+
+describe('toggleWatched', () => {
+  it('adds, removes, and lets the oldest pick make room past four', () => {
+    expect(toggleWatched(['a'], 'b')).toEqual(['a', 'b'])
+    expect(toggleWatched(['a', 'b'], 'a')).toEqual(['b'])
+    expect(toggleWatched(['a', 'b', 'c', 'd'], 'e')).toEqual(['b', 'c', 'd', 'e'])
+  })
+})
+
+describe('tileLines', () => {
+  const entry = (seq: number, item: TranscriptEntry['item']): TranscriptEntry => ({ seq, item })
+
+  it("shows tool steps, Claude's last paragraph, your first line and errors, keeping the last few", () => {
+    const entries = [
+      entry(1, { kind: 'user', text: 'Fix the test\nmore detail' }),
+      entry(2, { kind: 'tool-use', id: 't1', name: 'Bash', input: { command: 'npm test\n--watch' } }),
+      entry(3, { kind: 'tool-result', toolUseId: 't1', text: 'ok', isError: false }),
+      entry(4, { kind: 'assistant', text: 'First part.\n\nAll green now.' }),
+      entry(5, { kind: 'tool-use', id: 't2', name: 'TodoWrite', input: {} }),
+      entry(6, { kind: 'error', message: 'Connection lost' }),
+    ]
+    expect(tileLines(entries)).toEqual([
+      { key: '1', kind: 'you', text: 'Fix the test' },
+      { key: '2', kind: 'tool', text: 'Bash npm test' },
+      { key: '4', kind: 'say', text: 'All green now.' },
+      { key: '5', kind: 'tool', text: 'TodoWrite' },
+      { key: '6', kind: 'error', text: 'Connection lost' },
+    ])
+    expect(tileLines(entries, 2).map((line) => line.key)).toEqual(['5', '6'])
+  })
+})

@@ -779,3 +779,61 @@ describe('store job workspace', () => {
     expect(changeLoads).toBe(1)
   })
 })
+
+describe('store watch', () => {
+  let transcriptCalls: string[]
+  let saved: Map<string, string>
+
+  beforeEach(() => {
+    transcriptCalls = []
+    saved = new Map()
+    ;(globalThis as { localStorage?: unknown }).localStorage = {
+      getItem: (key: string) => saved.get(key) ?? null,
+      setItem: (key: string, value: string) => saved.set(key, value),
+    }
+    const loom = {
+      jobs: {
+        transcript: (jobId: string) => {
+          transcriptCalls.push(jobId)
+          return Promise.resolve([])
+        },
+      },
+    }
+    ;(globalThis as { window?: unknown }).window = { loom: loom as unknown as LoomApi }
+    useLoom.setState({
+      jobs: {
+        a: job('a', { projectId: 'p1', status: 'running', updatedAt: 1 }),
+        b: job('b', { projectId: 'p1', updatedAt: 2 }),
+      },
+      projects: [project('p1')],
+      generalProjects: [],
+      watched: [],
+      transcripts: {},
+      tabs: [],
+      activeTab: null,
+    })
+  })
+
+  afterEach(() => {
+    delete (globalThis as { localStorage?: unknown }).localStorage
+  })
+
+  it("opens Watch with its own picks and loads their conversations", async () => {
+    useLoom.getState().showWatch()
+    await Promise.resolve()
+    expect(useLoom.getState().activeTab).toBe('watch')
+    expect(transcriptCalls).toEqual(['a', 'b'])
+  })
+
+  it('starts a toggle from the shown picks, saves it, and loads a newly picked job once', async () => {
+    useLoom.getState().toggleWatch('a')
+    expect(useLoom.getState().watched).toEqual(['b'])
+    expect(saved.get('loom.watch')).toBe('["b"]')
+    useLoom.getState().toggleWatch('a')
+    useLoom.getState().toggleWatch('a')
+    useLoom.getState().toggleWatch('a')
+    await Promise.resolve()
+    expect(useLoom.getState().watched).toEqual(['b', 'a'])
+    expect(transcriptCalls).toEqual(['a'])
+  })
+})
