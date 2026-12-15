@@ -2440,3 +2440,12 @@ button.accent:hover:not(:disabled) {
 .general-place select {
   max-width: 260px;
 }
+
+.home-subhead {
+  margin: 10px 0 4px;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}

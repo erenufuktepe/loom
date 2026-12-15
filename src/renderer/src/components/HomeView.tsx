@@ -1,6 +1,6 @@
 import { useEffect, useMemo, type CSSProperties, type ReactNode } from 'react'
 import type { JiraCard, Job, PermissionRequest } from '@shared/models'
-import { homeHeadline, homeSections, permissionSummary } from '../state/home'
+import { homeHeadline, homeJiraCards, homeSections, jobForCard, permissionSummary } from '../state/home'
 import { hostLabel } from '../state/hosts'
 import { formatDuration, jobLabel } from '../state/jobLabel'
 import { homePullRequests } from '../state/prBadges'
@@ -238,15 +238,17 @@ function HomeJira() {
   } else if (cards.status !== 'ready') {
     body = <p className="home-empty">Loading cards…</p>
   } else {
-    const todo = cards.cards.filter((card) => card.stage === 'todo')
-    const inProgress = cards.cards.length - todo.length
+    const { todo, inProgress } = homeJiraCards(cards.cards)
     body = (
       <>
         {todo.length === 0 && <p className="home-empty">Nothing in To do.</p>}
-        {todo.slice(0, 4).map((card) => (
+        {todo.map((card) => (
           <CardRow key={card.key} card={card} />
         ))}
-        {inProgress > 0 && <p className="home-empty">{inProgress} in progress</p>}
+        {inProgress.length > 0 && <h3 className="home-subhead">In progress</h3>}
+        {inProgress.map((card) => (
+          <InProgressRow key={card.key} card={card} />
+        ))}
       </>
     )
   }
@@ -273,6 +275,31 @@ function CardRow({ card }: { card: JiraCard }) {
       <button className="accent" onClick={() => void startWorking(card)} disabled={starting}>
         {starting ? 'Starting…' : 'Start working'}
       </button>
+    </div>
+  )
+}
+
+/** A card already in progress: back to its job when Loom has one, else set one up. */
+function InProgressRow({ card }: { card: JiraCard }) {
+  const jobs = useLoom((s) => s.jobs)
+  const openJob = useLoom((s) => s.openJob)
+  const startFromCard = useLoom((s) => s.startFromCard)
+  const job = useMemo(() => jobForCard(Object.values(jobs), card.key), [jobs, card.key])
+  return (
+    <div className="home-row is-card">
+      <a className="home-row-text" href={card.url} target="_blank" rel="noreferrer" title={`Open ${card.key} in Jira`}>
+        <span className="home-card-key">
+          {card.key} · {card.status}
+        </span>
+        <span className="home-row-title">{card.summary}</span>
+      </a>
+      {job ? (
+        <button onClick={() => void openJob(job.id)}>Open job ›</button>
+      ) : (
+        <button className="ghost" onClick={() => startFromCard(card)} title="Choose the repo, branch and prompt first">
+          Set up…
+        </button>
+      )}
     </div>
   )
 }

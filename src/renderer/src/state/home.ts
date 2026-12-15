@@ -1,4 +1,4 @@
-import type { Job, PermissionRequest } from '@shared/models'
+import type { JiraCard, Job, PermissionRequest } from '@shared/models'
 
 /** Finished and failed jobs stay on Home and in the sidebar's Recent this long after their last turn. */
 export const RECENT_MS = 24 * 60 * 60_000
@@ -69,4 +69,17 @@ function isFailed(job: Job): boolean {
 
 function byNewest(jobs: Job[]): Job[] {
   return [...jobs].sort((a, b) => b.updatedAt - a.updatedAt)
+}
+
+/** Home's Jira cards: To do first (to start), then In progress (to get back to), each list cut at `limit`. */
+export function homeJiraCards(cards: JiraCard[], limit = 4): { todo: JiraCard[]; inProgress: JiraCard[] } {
+  return {
+    todo: cards.filter((card) => card.stage === 'todo').slice(0, limit),
+    inProgress: cards.filter((card) => card.stage !== 'todo').slice(0, limit),
+  }
+}
+
+/** The job last worked on for a Jira card, if any. */
+export function jobForCard(jobs: Job[], key: string): Job | null {
+  return byNewest(jobs.filter((job) => job.jiraKey === key))[0] ?? null
 }

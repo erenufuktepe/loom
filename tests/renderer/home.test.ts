@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest'
-import type { PermissionRequest } from '@shared/models'
-import { homeHeadline, homeSections, permissionSummary, RECENT_MS, sidebarGroups } from '../../src/renderer/src/state/home'
+import type { JiraCard, PermissionRequest } from '@shared/models'
+import {
+  homeHeadline,
+  homeJiraCards,
+  homeSections,
+  jobForCard,
+  permissionSummary,
+  RECENT_MS,
+  sidebarGroups,
+} from '../../src/renderer/src/state/home'
 import { fakeJob } from '../fixtures'
 
 const NOW = 10 * RECENT_MS
@@ -102,5 +110,27 @@ describe('homeHeadline', () => {
     expect(homeHeadline(1, 0)).toBe('1 job working')
     expect(homeHeadline(3, 1)).toBe('3 jobs working · 1 needs you')
     expect(homeHeadline(0, 2)).toBe('2 need you')
+  })
+})
+
+describe('homeJiraCards', () => {
+  const card = (key: string, stage: JiraCard['stage']) => ({ key, stage }) as JiraCard
+
+  it('splits To do from In progress and cuts each list', () => {
+    const cards = [card('A-1', 'todo'), card('A-2', 'in-progress'), card('A-3', 'todo'), card('A-4', 'in-progress')]
+    expect(homeJiraCards(cards, 1)).toEqual({ todo: [cards[0]], inProgress: [cards[1]] })
+    expect(homeJiraCards(cards).inProgress.map((c) => c.key)).toEqual(['A-2', 'A-4'])
+  })
+})
+
+describe('jobForCard', () => {
+  it("finds the card's most recently updated job", () => {
+    const jobs = [
+      fakeJob('old', { jiraKey: 'A-1', updatedAt: 1 }),
+      fakeJob('new', { jiraKey: 'A-1', updatedAt: 5 }),
+      fakeJob('other', { jiraKey: 'A-2', updatedAt: 9 }),
+    ]
+    expect(jobForCard(jobs, 'A-1')?.id).toBe('new')
+    expect(jobForCard(jobs, 'A-9')).toBeNull()
   })
 })
