@@ -31,6 +31,8 @@ export interface StandupDeps {
   hosts: Pick<HostStore, 'list'>
   github: Pick<GitHubService, 'activity'>
   now?: () => number
+  /** Session folders left out of the list: the standup's own. */
+  skipFolders?: string[]
 }
 
 /** A transcript's session id and text. */
@@ -76,7 +78,10 @@ export class StandupService {
     ])
     return {
       since,
-      sessions: results.flatMap((result) => result.sessions ?? []).sort((a, b) => b.lastActiveAt - a.lastActiveAt),
+      sessions: results
+        .flatMap((result) => result.sessions ?? [])
+        .filter((session) => !(this.deps.skipFolders ?? []).includes(session.folder))
+        .sort((a, b) => b.lastActiveAt - a.lastActiveAt),
       pullRequests: github.pullRequests,
       githubNote: github.note,
       skipped: results.flatMap((result) => (result.skipped ? [result.skipped] : [])),

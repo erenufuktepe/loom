@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto'
-import { homedir } from 'node:os'
+import { mkdirSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
+import { join } from 'node:path'
 import type {
   CompareScope,
   CompareSides,
@@ -71,6 +73,8 @@ export interface LoomServicesOptions {
   titles?: Pick<SessionTitles, 'read' | 'rename'>
   now?: () => number
   claudeExecutable?: string
+  /** The empty folder standup jobs run in, on this computer; default `<tmp>/loom-standup`. */
+  standupFolder?: string
 }
 
 /** Builds the main-process object graph and exposes it as IPC handlers. */
@@ -91,6 +95,7 @@ export class LoomServices {
   private readonly host: ServiceHost
   private readonly titles: Pick<SessionTitles, 'read' | 'rename'>
   private readonly now: () => number
+  private readonly standupFolder: string
   private lastScanAt: number | null = null
   /** Each workspace's Claude Code, checked once per run of Loom (a failed check is tried again). */
   private readonly remoteClaude = new Map<string, Promise<RemoteClaude>>()
@@ -103,6 +108,7 @@ export class LoomServices {
     this.coder = options.coder
     this.titles = options.titles ?? new SessionTitles()
     this.now = options.now ?? Date.now
+    this.standupFolder = options.standupFolder ?? join(tmpdir(), 'loom-standup')
     this.github = github ?? new GitHubService()
     this.settings = new SettingsStore(database)
     this.chatChoices = new ChatChoicesSetting(this.settings)
@@ -114,6 +120,7 @@ export class LoomServices {
       hosts: this.hosts,
       github: this.github,
       now: this.now,
+      skipFolders: [this.standupFolder],
     })
     this.projects = new ProjectStore(database)
     this.jobs = new JobStore(database)
@@ -212,6 +219,7 @@ export class LoomServices {
       'settings.chatChoices': () => Promise.resolve(this.chatChoices.get()),
       'github.pullRequests': () => this.github.pullRequests(),
       'standup.activity': () => this.standup.activity(),
+      'standup.project': () => Promise.resolve(this.standupProject()),
       'jira.status': () => Promise.resolve(this.jira.status()),
       'jira.connect': () => this.jira.connect(),
       'jira.cancelConnect': () => this.jira.cancelConnect(),
@@ -557,6 +565,15 @@ export class LoomServices {
 
   private emitProjects(): void {
     this.host.emit({ type: 'projects', lists: this.projectLists() })
+  }
+
+  /**
+   * The standup's hidden project: its own empty folder on this computer, so it needs none of yours and its jobs stay
+   * out of your repos' job lists and session folders. The `/scrum:daily` skill reads everything by absolute path.
+   */
+  private standupProject(): string {
+    mkdirSync(this.standupFolder, { recursive: true })
+    return this.projects.hiddenProject(this.standupFolder).id
   }
 
   private async addProject(target?: RemoteFolder): Promise<Project | null> {

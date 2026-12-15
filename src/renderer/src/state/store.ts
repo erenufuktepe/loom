@@ -249,8 +249,8 @@ export interface LoomState {
   loadPullRequests(): Promise<void>
   loadStandup(): Promise<void>
   /**
-   * Starts your `/scrum:daily` skill in draft mode as a job on a project on this computer, in the background; its post
-   * shows in the panel when the turn ends.
+   * Starts your `/scrum:daily` skill in draft mode as a job in Loom's hidden standup project on this computer, in the
+   * background; its post shows in the panel when the turn ends.
    */
   writeStandup(): Promise<void>
   startFromCard(card: JiraCard): void
@@ -976,18 +976,16 @@ export const useLoom = create<LoomState>()((set, get) => ({
 
   async writeStandup() {
     if (get().standupStarting) return
-    const { projects, activeProjectId, draftChoices } = get()
-    const here = projects.filter((project) => project.hostId === null)
-    const project = here.find((p) => p.id === activeProjectId) ?? here[0]
-    if (!project) return set({ standupError: 'Add a project on this computer to write the update.' })
+    const { draftChoices } = get()
     set({ standupStarting: true, standupError: null })
     try {
-      const skills = await api().skills.list(project.id)
+      const projectId = await api().standup.project()
+      const skills = await api().skills.list(projectId)
       if (!skills.some((skill) => skill.name === STANDUP_SKILL)) {
         return set({ standupError: `Install the scrum plugin to write the update (/${STANDUP_SKILL}).` })
       }
       const job = await api().jobs.create({
-        projectId: project.id,
+        projectId,
         kind: 'skill',
         skill: STANDUP_SKILL,
         prompt: 'draft',

@@ -47,6 +47,13 @@ export class ProjectStore {
     return this.insert(path, null, hostId)
   }
 
+  /** A hidden project on this computer for Loom's own jobs (the standup); the same folder returns the same one. */
+  hiddenProject(path: string): Project {
+    const project = this.add(path)
+    this.hide(project.id)
+    return project
+  }
+
   remove(id: string): void {
     this.database.db.prepare('DELETE FROM projects WHERE id = ?').run(id)
   }

@@ -115,6 +115,29 @@ const oneTurn = [
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 20))
 
+describe('LoomServices standup', () => {
+  it('runs the standup in a hidden project on its own folder, made once', async () => {
+    const folder = join(mkdtempSync(join(tmpdir(), 'loom-')), 'standup')
+    const database = memoryDatabase()
+    const services = new LoomServices({
+      database,
+      queryFn: fakeQuery().queryFn,
+      host: new FakeHost(),
+      atlassian: { mcp: new FakeToolCaller(), auth: new FakeJiraAuth() },
+      standupFolder: folder,
+      ...machinesFor(database, machineTools(machine, tmpdir())),
+    })
+    const handlers = services.handlers()
+    const id = await handlers['standup.project']()
+    expect(statSync(folder).isDirectory()).toBe(true)
+    expect(services.projects.get(id)).toMatchObject({ path: folder, hostId: null })
+    expect(services.projects.list()).toEqual([])
+    await expect(handlers['standup.project']()).resolves.toBe(id)
+    services.shutdown()
+    rmSync(dirname(folder), { recursive: true, force: true })
+  })
+})
+
 describe('LoomServices job titles', () => {
   let repo: ReturnType<typeof tempRepo>
   let host: FakeHost

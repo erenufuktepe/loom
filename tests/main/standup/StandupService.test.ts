@@ -98,6 +98,7 @@ function setup(options: {
   remotes?: Record<string, Machine | Error | Promise<never>>
   github?: { pullRequests: StandupActivity['pullRequests']; note: string | null }
   now?: () => number
+  skipFolders?: string[]
 }) {
   const local = options.local ?? new FakeMachine({})
   const remotes = options.remotes ?? {}
@@ -114,6 +115,7 @@ function setup(options: {
     hosts: { list: () => Object.keys(remotes).map((id) => host(id, `ws-${id}`)) },
     github: { activity: () => Promise.resolve(options.github ?? { pullRequests: [], note: null }) },
     now: options.now ?? (() => NOW),
+    skipFolders: options.skipFolders,
   })
 }
 
@@ -188,6 +190,16 @@ describe('StandupService', () => {
     const activity = await setup({}).activity()
     expect(activity.sessions).toEqual([])
     expect(activity.skipped).toEqual([])
+  })
+
+  it("leaves out the standup's own sessions", async () => {
+    const own = JSON.stringify({ type: 'user', timestamp: IN_WINDOW.toISOString(), cwd: '/data/standup', message: { content: '/scrum:daily draft' } })
+    const local = new FakeMachine({
+      [`${P}/-x/a.jsonl`]: { text: transcript('real work', IN_WINDOW), mtime: IN_WINDOW },
+      [`${P}/-data-standup/b.jsonl`]: { text: own, mtime: IN_WINDOW },
+    })
+    const activity = await setup({ local, skipFolders: ['/data/standup'] }).activity()
+    expect(activity.sessions.map((s) => s.prompts[0])).toEqual(['real work'])
   })
 
   it('keeps the session list when gh fails', async () => {

@@ -285,13 +285,14 @@ describe('store standup', () => {
     transcript = []
     transcriptCalls = 0
     const loom = {
+      skills: { list: () => Promise.resolve(skills) },
       standup: {
         activity: () => {
           activityCalls++
           return activityReply.promise
         },
+        project: () => Promise.resolve('standup-project'),
       },
-      skills: { list: () => Promise.resolve(skills) },
       projects: { repo: () => Promise.resolve(null) },
       jobs: {
         create: (input: NewJobInput) => {
@@ -333,11 +334,11 @@ describe('store standup', () => {
     expect(useLoom.getState().standupBusy).toBe(false)
   })
 
-  it('starts /scrum:daily in draft mode on a project on this computer, in the background', async () => {
+  it("starts /scrum:daily in draft mode in Loom's hidden standup project, in the background", async () => {
     await useLoom.getState().writeStandup()
     expect(creates).toEqual([
       {
-        projectId: 'here',
+        projectId: 'standup-project',
         kind: 'skill',
         skill: 'scrum:daily',
         prompt: 'draft',
@@ -367,12 +368,6 @@ describe('store standup', () => {
     expect(transcriptCalls).toBe(0)
   })
 
-  it('prefers the active project when it is on this computer', async () => {
-    useLoom.setState({ projects: [local('a'), local('b')], activeProjectId: 'b' })
-    await useLoom.getState().writeStandup()
-    expect(creates[0]!.projectId).toBe('b')
-  })
-
   it('asks before tools instead of planning when the last mode was plan', async () => {
     useLoom.setState({ draftChoices: { model: null, effort: null, mode: 'plan' } })
     await useLoom.getState().writeStandup()
@@ -386,10 +381,4 @@ describe('store standup', () => {
     expect(useLoom.getState().standupError).toMatch(/scrum plugin/)
   })
 
-  it('says to add a project here when there is none on this computer', async () => {
-    useLoom.setState({ projects: [remote('ws')] })
-    await useLoom.getState().writeStandup()
-    expect(creates).toEqual([])
-    expect(useLoom.getState().standupError).toMatch(/project on this computer/)
-  })
 })

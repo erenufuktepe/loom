@@ -73,6 +73,7 @@ class LoomApp {
     this.services = new LoomServices({
       database: this.database,
       queryFn: query,
+      standupFolder: join(userData, 'standup'),
       host: {
         emit: (event) => this.emit(event),
         pickFolder: (title) => this.pickFolder(title),

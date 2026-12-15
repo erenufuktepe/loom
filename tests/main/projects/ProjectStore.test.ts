@@ -26,6 +26,14 @@ describe('ProjectStore', () => {
     expect(store.list().map((p) => p.name)).toEqual(['Alpha', 'beta', 'zeta'])
   })
 
+  it('keeps one hidden project for a folder, out of the list', () => {
+    const store = new ProjectStore(memoryDatabase())
+    const first = store.hiddenProject('/data/standup')
+    expect(store.hiddenProject('/data/standup').id).toBe(first.id)
+    expect(store.get(first.id)).toMatchObject({ path: '/data/standup', hostId: null })
+    expect(store.list()).toEqual([])
+  })
+
   it('removes a project', () => {
     const store = new ProjectStore(memoryDatabase())
     const project = store.add('/x/a')
