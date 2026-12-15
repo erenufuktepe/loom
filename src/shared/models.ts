@@ -317,3 +317,44 @@ export type FileContent =
   | { kind: 'text'; text: string; mtimeMs: number }
   | { kind: 'binary' }
   | { kind: 'too-large'; size: number }
+
+/** One Claude Code session's work inside the standup window, read from its transcript. */
+export interface StandupSession {
+  /** Null for this computer. */
+  hostId: string | null
+  /** The workspace's label; null for this computer. */
+  hostLabel: string | null
+  sessionId: string
+  /** The folder the session ran in. */
+  folder: string
+  branch: string | null
+  title: string | null
+  /** The user's prompts inside the window, oldest first. */
+  prompts: string[]
+  /** Claude's last reply inside the window. */
+  lastReply: string | null
+  /** The last timestamp inside the window, in ms. */
+  lastActiveAt: number
+}
+
+export interface StandupPullRequest {
+  repo: string
+  number: number
+  title: string
+  url: string
+  event: 'merged' | 'opened' | 'reviewed'
+}
+
+/** What the user did since the start of the last working day. */
+export interface StandupActivity {
+  since: number
+  /** Newest first. */
+  sessions: StandupSession[]
+  pullRequests: StandupPullRequest[]
+  /** Why pull requests are missing (gh missing, logged out, failed); null when they loaded. */
+  githubNote: string | null
+  /** Machines that weren't read, and why. */
+  skipped: { label: string; reason: string }[]
+}
+
+export type StandupDraft = { ok: true; text: string } | { ok: false; message: string }
