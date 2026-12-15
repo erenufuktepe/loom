@@ -116,6 +116,32 @@ const oneTurn = [
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 20))
 
+describe('LoomServices standup', () => {
+  let services: LoomServices
+  let handlers: ReturnType<LoomServices['handlers']>
+
+  beforeEach(() => {
+    const database = memoryDatabase()
+    services = new LoomServices({
+      database,
+      queryFn: fakeQuery().queryFn,
+      host: new FakeHost(),
+      atlassian: { mcp: new FakeToolCaller(), auth: new FakeJiraAuth() },
+      ...machinesFor(database, machineTools(machine, tmpdir())),
+    })
+    handlers = services.handlers()
+  })
+
+  afterEach(() => services.shutdown())
+
+  it('saves and reads the standup style', async () => {
+    await handlers['standup.setStyle']('*Done*\n• thing')
+    await expect(handlers['standup.style']()).resolves.toBe('*Done*\n• thing')
+    await handlers['standup.setStyle']('')
+    await expect(handlers['standup.style']()).resolves.toBe(DEFAULT_STANDUP_STYLE)
+  })
+})
+
 describe('LoomServices job titles', () => {
   let repo: ReturnType<typeof tempRepo>
   let host: FakeHost
@@ -144,13 +170,6 @@ describe('LoomServices job titles', () => {
   afterEach(() => {
     services.shutdown()
     repo.cleanup()
-  })
-
-  it('saves and reads the standup style', async () => {
-    await handlers['standup.setStyle']('*Done*\n• thing')
-    await expect(handlers['standup.style']()).resolves.toBe('*Done*\n• thing')
-    await handlers['standup.setStyle']('')
-    await expect(handlers['standup.style']()).resolves.toBe(DEFAULT_STANDUP_STYLE)
   })
 
   const projectId = () => services.projects.list()[0]!.id
