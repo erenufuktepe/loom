@@ -1,4 +1,4 @@
-import type { GitHubPullRequests, PullRequest, ReviewPullRequest } from '@shared/models'
+import type { GitHubPullRequests, PullRequest, ReviewPullRequest, StandupPullRequest } from '@shared/models'
 import { CommandError, runCommand } from '../platform/runCommand'
 
 /** Runs `gh` with the given arguments and resolves with stdout. */
@@ -38,11 +38,45 @@ export class GitHubService {
     }
   }
 
-  /** `query` holds search qualifiers gh has no flag for; `--` keeps a leading `-` from reading as a flag. */
+  /**
+   * The PRs you merged, opened and reviewed since `since` (any state), for the standup. An opened PR that also merged
+   * is listed once, as merged. Reviewed is approximate: PRs you reviewed that changed since then.
+   */
+  async activity(since: Date): Promise<{ pullRequests: StandupPullRequest[]; note: string | null }> {
+    const date = localDate(since)
+    try {
+      const [merged, opened, reviewed] = await Promise.all([
+        this.searchHits(['--author=@me', `--merged-at=>=${date}`], [], false),
+        this.searchHits(['--author=@me', `--created=>=${date}`], [], false),
+        this.searchHits(['--reviewed-by=@me', `--updated=>=${date}`], ['-author:@me'], false),
+      ])
+      const mergedUrls = new Set(merged.map((hit) => hit.url))
+      const tag = (hits: SearchHit[], event: StandupPullRequest['event']) =>
+        hits.map((hit) => ({ repo: hit.repository.nameWithOwner, number: hit.number, title: hit.title, url: hit.url, event }))
+      return {
+        pullRequests: [
+          ...tag(merged, 'merged'),
+          ...tag(opened.filter((hit) => !mergedUrls.has(hit.url)), 'opened'),
+          ...tag(reviewed, 'reviewed'),
+        ],
+        note: null,
+      }
+    } catch (error) {
+      const result = unavailable(error)
+      return { pullRequests: [], note: result.state === 'unavailable' ? result.message : null }
+    }
+  }
+
   private async search(flags: string[], query: string[] = []): Promise<PullRequest[]> {
-    const args = ['search', 'prs', '--state=open', '--sort=updated', `--limit=${LIMIT}`, `--json=${FIELDS}`, ...flags]
+    return (await this.searchHits(flags, query, true)).map(toPullRequest)
+  }
+
+  /** `query` holds search qualifiers gh has no flag for; `--` keeps a leading `-` from reading as a flag. */
+  private async searchHits(flags: string[], query: string[], openOnly: boolean): Promise<SearchHit[]> {
+    const state = openOnly ? ['--state=open'] : []
+    const args = ['search', 'prs', ...state, '--sort=updated', `--limit=${LIMIT}`, `--json=${FIELDS}`, ...flags]
     const output = await this.gh(query.length ? [...args, '--', ...query] : args)
-    return (JSON.parse(output || '[]') as SearchHit[]).map(toPullRequest)
+    return JSON.parse(output || '[]') as SearchHit[]
   }
 }
 
@@ -53,6 +87,12 @@ function mergeReviews(requested: PullRequest[], reviewed: PullRequest[]): Review
     ...requested.map((pr) => ({ ...pr, review: 'requested' as const })),
     ...reviewed.filter((pr) => !seen.has(pr.url)).map((pr) => ({ ...pr, review: 'reviewed' as const })),
   ]
+}
+
+/** `YYYY-MM-DD` in local time, as gh's date qualifiers take it. */
+function localDate(date: Date): string {
+  const pad = (value: number) => String(value).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
 }
 
 function toPullRequest(hit: SearchHit): PullRequest {
