@@ -8,6 +8,7 @@ import {
   type LoomEvent,
   type NewJobInput,
   type Project,
+  type TitleSource,
   type TranscriptItem,
   type TurnOutcome,
   type Worktree,
@@ -128,6 +129,32 @@ export class JobManager {
     this.deps.emit({ type: 'job', job })
     this.send(job.id, text)
     return this.deps.jobs.get(job.id) ?? job
+  }
+
+  /**
+   * Brings in a Claude Code session started outside Loom as an idle chat job holding its conversation; the next
+   * message resumes that session in the project folder. Nothing runs until then.
+   */
+  adopt(input: { projectId: string; sessionId: string; title: string; titleSource: TitleSource; items: TranscriptItem[] }): Job {
+    if (!this.deps.projects.get(input.projectId)) throw new Error('Project not found')
+    if (this.deps.jobs.list().some((job) => job.sessionId === input.sessionId)) {
+      throw new Error('That Claude Code chat is already in Loom')
+    }
+    const last = this.lastChoices()
+    const job = this.deps.jobs.create({
+      projectId: input.projectId,
+      title: input.title,
+      titleSource: input.titleSource,
+      kind: 'chat',
+      skill: null,
+      model: last.model,
+      effort: last.effort,
+      mode: last.mode,
+    })
+    for (const item of input.items) this.deps.jobs.appendItem(job.id, item)
+    const adopted = this.deps.jobs.update(job.id, { sessionId: input.sessionId })
+    this.deps.emit({ type: 'job', job: adopted })
+    return adopted
   }
 
   send(jobId: string, text: string): void {

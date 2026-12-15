@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { ChatChoices, JiraCard, Job, NewJobInput, Project, TranscriptEntry } from '@shared/models'
+import type { ChatChoices, ExternalSession, JiraCard, Job, NewJobInput, Project, TranscriptEntry } from '@shared/models'
 import type { LoomApi } from '../../src/shared/ipc'
 import { rememberedProject, useLoom } from '../../src/renderer/src/state/store'
 
@@ -264,6 +264,58 @@ describe('store start working', () => {
   })
 })
 
+
+describe('store outside sessions', () => {
+  const row: ExternalSession = { sessionId: 's1', title: 'Login tests', firstPrompt: 'Fix it', branch: null, lastActiveAt: 1 }
+  let listReply: Promise<ExternalSession[]>
+  let imports: [string, ExternalSession][]
+
+  beforeEach(() => {
+    listReply = Promise.resolve([row])
+    imports = []
+    const loom = {
+      sessions: {
+        list: () => listReply,
+        import: (projectId: string, session: ExternalSession) => {
+          imports.push([projectId, session])
+          return Promise.resolve(job('imported', { projectId, sessionId: session.sessionId, title: 'Login tests' }))
+        },
+      },
+      jobs: { transcript: () => Promise.resolve([]) },
+    }
+    ;(globalThis as { window?: unknown }).window = { loom: loom as unknown as LoomApi }
+    useLoom.setState({
+      outsideSessions: {},
+      jobs: {},
+      tabs: [{ kind: 'chat', projectId: 'p1' }],
+      activeTab: 'chat:p1',
+      transcripts: {},
+    })
+  })
+
+  it("loads a repo's outside sessions", async () => {
+    const loading = useLoom.getState().loadOutsideSessions('p1')
+    expect(useLoom.getState().outsideSessions.p1).toEqual({ status: 'loading' })
+    await loading
+    expect(useLoom.getState().outsideSessions.p1).toEqual({ status: 'ok', sessions: [row] })
+  })
+
+  it('says why the list could not load', async () => {
+    listReply = Promise.reject(new Error('workspace is stopped'))
+    await useLoom.getState().loadOutsideSessions('p1')
+    expect(useLoom.getState().outsideSessions.p1).toEqual({ status: 'error', message: 'workspace is stopped' })
+  })
+
+  it('brings one in and shows it in place of the empty chat, off the list', async () => {
+    await useLoom.getState().loadOutsideSessions('p1')
+    await useLoom.getState().importSession('p1', row)
+    expect(imports).toEqual([['p1', row]])
+    const state = useLoom.getState()
+    expect(state.jobs.imported).toMatchObject({ sessionId: 's1' })
+    expect(state.tabs).toEqual([{ kind: 'job', jobId: 'imported' }])
+    expect(state.outsideSessions.p1).toEqual({ status: 'ok', sessions: [] })
+  })
+})
 
 describe('store standup', () => {
   let creates: NewJobInput[]

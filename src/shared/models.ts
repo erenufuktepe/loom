@@ -154,6 +154,16 @@ export type TranscriptItem =
   | { kind: 'result'; costUsd: number; durationMs: number; isError: boolean }
   | { kind: 'error'; message: string }
 
+/** A Claude Code session in a repo that Loom didn't start (terminal, IDE), offered to bring into Loom. */
+export interface ExternalSession {
+  sessionId: string
+  /** The /rename title, else Claude Code's AI title. */
+  title: string | null
+  firstPrompt: string
+  branch: string | null
+  lastActiveAt: number
+}
+
 export interface TranscriptEntry {
   seq: number
   item: TranscriptItem

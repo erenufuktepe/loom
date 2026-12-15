@@ -1,5 +1,6 @@
 import type {
   AuthState,
+  ExternalSession,
   ChatChoices,
   CompareScope,
   CompareSides,
@@ -114,6 +115,12 @@ export interface LoomApi {
     /** Your open PRs and the open ones you review, through the gh CLI's login. */
     pullRequests(): Promise<GitHubPullRequests>
   }
+  sessions: {
+    /** Claude Code sessions of a repo that Loom didn't start (terminal, IDE), newest first; on its machine. */
+    list(projectId: string): Promise<ExternalSession[]>
+    /** Brings one in as a chat job holding its conversation; the next message continues that session. */
+    import(projectId: string, session: ExternalSession): Promise<Job>
+  }
   standup: {
     /** Loom's hidden project on this computer that standup jobs run in (an empty folder of its own); its id. */
     project(): Promise<string>
@@ -178,6 +185,8 @@ export const INVOKE_CHANNELS: readonly InvokeChannel[] = [
   'settings.chatChoices',
   'github.pullRequests',
   'standup.project',
+  'sessions.list',
+  'sessions.import',
   'jira.status',
   'jira.connect',
   'jira.cancelConnect',

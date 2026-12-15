@@ -108,7 +108,7 @@ export class MessageNormalizer {
 
 const THINKING_BLOCKS = new Set(['thinking', 'redacted_thinking'])
 
-function toolResultText(content: unknown): string {
+export function toolResultText(content: unknown): string {
   if (typeof content === 'string') return content
   if (!Array.isArray(content)) return ''
   return content

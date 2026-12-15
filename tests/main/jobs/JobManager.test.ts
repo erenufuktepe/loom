@@ -50,6 +50,38 @@ describe('JobManager', () => {
   const chat = (prompt: string) => manager.create({ projectId, kind: 'chat', prompt })
   const status = (jobId: string) => jobs.get(jobId)?.status
 
+  describe('adopt', () => {
+    it('brings in a Claude Code session as an idle chat job with its conversation, opening nothing', () => {
+      const job = manager.adopt({
+        projectId,
+        sessionId: 'outside-1',
+        title: 'Flaky login test',
+        titleSource: 'ai',
+        items: [
+          { kind: 'user', text: 'Fix the flaky login test' },
+          { kind: 'assistant', text: 'Done.' },
+        ],
+      })
+      expect(jobs.get(job.id)).toMatchObject({ kind: 'chat', sessionId: 'outside-1', title: 'Flaky login test', titleSource: 'ai', status: 'idle' })
+      expect(jobs.transcript(job.id).map((entry) => entry.item.kind)).toEqual(['user', 'assistant'])
+      expect(sessions.all).toHaveLength(0)
+      expect(events).toContainEqual({ type: 'job', job: expect.objectContaining({ id: job.id }) })
+    })
+
+    it('continues that session on the next message', () => {
+      const job = manager.adopt({ projectId, sessionId: 'outside-1', title: 'x', titleSource: 'auto', items: [] })
+      manager.send(job.id, 'And the logout one')
+      expect(sessions.last().config).toMatchObject({ cwd: '/work/app', resume: 'outside-1' })
+    })
+
+    it('refuses a session a job already holds', () => {
+      manager.adopt({ projectId, sessionId: 'outside-1', title: 'x', titleSource: 'auto', items: [] })
+      expect(() => manager.adopt({ projectId, sessionId: 'outside-1', title: 'x', titleSource: 'auto', items: [] })).toThrow(
+        /already in Loom/,
+      )
+    })
+  })
+
   describe('create', () => {
     it('starts a session in the project folder and sends the prompt', () => {
       const job = chat('Fix the login bug')

@@ -115,6 +115,38 @@ const oneTurn = [
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 20))
 
+describe('LoomServices outside sessions', () => {
+  it("lists a repo's outside sessions and brings one in, titled from Claude Code or else its first prompt", async () => {
+    const database = memoryDatabase()
+    const asked: string[] = []
+    const services = new LoomServices({
+      database,
+      queryFn: fakeQuery().queryFn,
+      host: new FakeHost(),
+      atlassian: { mcp: new FakeToolCaller(), auth: new FakeJiraAuth() },
+      externalSessions: {
+        list: (project) => {
+          asked.push(project.path)
+          return Promise.resolve([])
+        },
+        transcript: () => Promise.resolve([{ kind: 'user', text: 'Fix the login test' }]),
+      },
+      ...machinesFor(database, machineTools(machine, tmpdir())),
+    })
+    const project = services.projects.add('/work/app')
+    const handlers = services.handlers()
+    await handlers['sessions.list'](project.id)
+    expect(asked).toEqual(['/work/app'])
+    const row = { sessionId: 's1', title: null, firstPrompt: 'Fix the login test\nand more', branch: null, lastActiveAt: 1 }
+    const job = await handlers['sessions.import'](project.id, row)
+    expect(job).toMatchObject({ sessionId: 's1', title: 'Fix the login test', titleSource: 'auto', projectId: project.id })
+    const titled = await handlers['sessions.import'](project.id, { ...row, sessionId: 's2', title: 'Login tests' })
+    expect(titled).toMatchObject({ title: 'Login tests', titleSource: 'ai' })
+    expect(services.jobs.transcript(job.id)).toHaveLength(1)
+    services.shutdown()
+  })
+})
+
 describe('LoomServices standup', () => {
   it('runs the standup in a hidden project on its own folder, made once', async () => {
     const folder = join(mkdtempSync(join(tmpdir(), 'loom-')), 'standup')

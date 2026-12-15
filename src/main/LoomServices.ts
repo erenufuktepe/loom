@@ -4,6 +4,7 @@ import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type {
   CompareScope,
+  ExternalSession,
   CompareSides,
   ChatChoices,
   FileChange,
@@ -26,6 +27,7 @@ import { AgentSession, errorMessage, type QueryFn } from './agent/AgentSession'
 import { ClaudeProbe, type ProbeHost } from './agent/ClaudeProbe'
 import { PermissionBroker } from './agent/PermissionBroker'
 import { SessionTitles } from './agent/SessionTitles'
+import { ExternalSessions } from './sessions/ExternalSessions'
 import type { LoomDatabase } from './db/LoomDatabase'
 import { FileConflictError } from './files/FileService'
 import { GitHubService } from './github/GitHubService'
@@ -72,6 +74,8 @@ export interface LoomServicesOptions {
   titles?: Pick<SessionTitles, 'read' | 'rename'>
   now?: () => number
   claudeExecutable?: string
+  /** Reads repos' Claude Code sessions that Loom didn't start; default reads them on each project's machine. */
+  externalSessions?: Pick<ExternalSessions, 'list' | 'transcript'>
   /** The empty folder standup jobs run in, on this computer; default `<tmp>/loom-standup`. */
   standupFolder?: string
 }
@@ -94,6 +98,7 @@ export class LoomServices {
   private readonly titles: Pick<SessionTitles, 'read' | 'rename'>
   private readonly now: () => number
   private readonly standupFolder: string
+  private readonly externalSessions: Pick<ExternalSessions, 'list' | 'transcript'>
   private lastScanAt: number | null = null
   /** Each workspace's Claude Code, checked once per run of Loom (a failed check is tried again). */
   private readonly remoteClaude = new Map<string, Promise<RemoteClaude>>()
@@ -107,6 +112,12 @@ export class LoomServices {
     this.titles = options.titles ?? new SessionTitles()
     this.now = options.now ?? Date.now
     this.standupFolder = options.standupFolder ?? join(tmpdir(), 'loom-standup')
+    this.externalSessions =
+      options.externalSessions ??
+      new ExternalSessions({
+        machine: async (hostId) => (await this.machines.tools(hostId)).machine,
+        knownSessionIds: () => new Set(this.jobs.list().flatMap((job) => (job.sessionId ? [job.sessionId] : []))),
+      })
     this.github = github ?? new GitHubService()
     this.settings = new SettingsStore(database)
     this.chatChoices = new ChatChoicesSetting(this.settings)
@@ -210,6 +221,8 @@ export class LoomServices {
       'settings.chatChoices': () => Promise.resolve(this.chatChoices.get()),
       'github.pullRequests': () => this.github.pullRequests(),
       'standup.project': () => Promise.resolve(this.standupProject()),
+      'sessions.list': (projectId) => this.externalSessions.list(this.requireProject(projectId)),
+      'sessions.import': (projectId, session) => this.importSession(projectId, session),
       'jira.status': () => Promise.resolve(this.jira.status()),
       'jira.connect': () => this.jira.connect(),
       'jira.cancelConnect': () => this.jira.cancelConnect(),
@@ -564,6 +577,20 @@ export class LoomServices {
   private standupProject(): string {
     mkdirSync(this.standupFolder, { recursive: true })
     return this.projects.hiddenProject(this.standupFolder).id
+  }
+
+  /** A Claude Code session started outside Loom becomes a chat job: Claude Code's title, else its first prompt's line. */
+  private async importSession(projectId: string, session: ExternalSession): Promise<Job> {
+    const project = this.requireProject(projectId)
+    const items = await this.externalSessions.transcript(project, session.sessionId)
+    const title = session.title?.trim()
+    return this.manager.adopt({
+      projectId,
+      sessionId: session.sessionId,
+      title: title || session.firstPrompt.split('\n')[0]!.trim().slice(0, 80) || 'Claude Code chat',
+      titleSource: title ? 'ai' : 'auto',
+      items,
+    })
   }
 
   private async addProject(target?: RemoteFolder): Promise<Project | null> {

@@ -1920,3 +1920,57 @@ a.card-body:focus-visible {
 .pr-badge.muted {
   color: var(--muted);
 }
+
+/* The empty chat's list of Claude Code chats started outside Loom. */
+.outside-open {
+  align-self: flex-start;
+  margin-top: 8px;
+}
+.outside-sessions {
+  margin-top: 12px;
+  max-width: 720px;
+}
+.outside-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--text-strong);
+  font-size: 12px;
+  font-weight: 600;
+}
+.outside-list {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.outside-list li + li {
+  border-top: 1px solid var(--line);
+}
+.outside-row {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  width: 100%;
+  padding: 6px 10px;
+  background: none;
+  border: none;
+  border-radius: 0;
+  color: var(--text);
+  text-align: left;
+}
+.outside-row:hover:not(:disabled) {
+  background: var(--hover);
+}
+.outside-title {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.outside-meta {
+  color: var(--muted);
+  font-size: 11.5px;
+}

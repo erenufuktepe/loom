@@ -7,6 +7,7 @@ import type {
   CoderStatus,
   CoderWorkspace,
   CompareScope,
+  ExternalSession,
   FileChange,
   FileContent,
   FileList,
@@ -93,6 +94,11 @@ interface SavedStandup {
   posted?: string
 }
 
+export type OutsideSessions =
+  | { status: 'loading' }
+  | { status: 'ok'; sessions: ExternalSession[] }
+  | { status: 'error'; message: string }
+
 export type StandupPost = { status: 'posting' } | { status: 'posted'; link: string } | { status: 'not-posted'; message: string }
 
 type SkillsView = { status: 'loading' } | { status: 'ready'; skills: SkillInfo[] } | { status: 'error'; message: string }
@@ -175,6 +181,8 @@ export interface LoomState {
   standupJobId: string | null
   /** The post from that job's last reply. */
   standupDraft: string | null
+  /** Each repo's Claude Code sessions that Loom didn't start, for the empty chat's picker; loaded on request. */
+  outsideSessions: Record<string, OutsideSessions>
   /** Posting the draft in today's standup thread (through the skill), and how it went. */
   standupPost: StandupPost | null
 
@@ -269,6 +277,10 @@ export interface LoomState {
    * background; its post shows in the panel when the turn ends.
    */
   writeStandup(): Promise<void>
+  /** Lists a repo's Claude Code sessions started outside Loom. */
+  loadOutsideSessions(projectId: string): Promise<void>
+  /** Brings one in as a job and shows it in place of the repo's empty chat. */
+  importSession(projectId: string, session: ExternalSession): Promise<void>
   /** Asks the standup job to reply with its draft in today's standup thread. */
   postStandup(): Promise<void>
   startFromCard(card: JiraCard): void
@@ -351,6 +363,7 @@ export const useLoom = create<LoomState>()((set, get) => ({
   standupJobId: null,
   standupDraft: null,
   standupPost: null,
+  outsideSessions: {},
 
   async init() {
     api().onEvent((event) => get().apply(event))
@@ -993,6 +1006,39 @@ export const useLoom = create<LoomState>()((set, get) => ({
     set({ standupJobId: job.id, standupPost: saved?.posted ? { status: 'posted', link: saved.posted } : null })
     // Still running: its turn end loads the post.
     if (job.status === 'idle' || job.status === 'failed') await loadStandupDraft(set, job.id)
+  },
+
+  async loadOutsideSessions(projectId) {
+    if (get().outsideSessions[projectId]?.status === 'loading') return
+    const put = (value: OutsideSessions) =>
+      set((state) => ({ outsideSessions: { ...state.outsideSessions, [projectId]: value } }))
+    put({ status: 'loading' })
+    try {
+      put({ status: 'ok', sessions: await api().sessions.list(projectId) })
+    } catch (error) {
+      put({ status: 'error', message: errorText(error) })
+    }
+  },
+
+  async importSession(projectId, session) {
+    const job = await api().sessions.import(projectId, session)
+    set((state) => {
+      const closed = closeTabs(state.tabs, state.activeTab, (tab) => tab.kind === 'chat' && tab.projectId === projectId)
+      const listed = state.outsideSessions[projectId]
+      return {
+        jobs: { ...state.jobs, [job.id]: job },
+        tabs: closed.tabs,
+        activeTab: closed.active,
+        outsideSessions:
+          listed?.status === 'ok'
+            ? {
+                ...state.outsideSessions,
+                [projectId]: { ...listed, sessions: listed.sessions.filter((row) => row.sessionId !== session.sessionId) },
+              }
+            : state.outsideSessions,
+      }
+    })
+    await get().openJob(job.id)
   },
 
   async postStandup() {
