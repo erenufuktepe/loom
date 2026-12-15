@@ -47,3 +47,14 @@ A **Standup** section in the right panel, below GitHub, folded like the others, 
 ## Left to the builder
 
 Finding transcripts on a workspace (one `find` with `-newermt`), size caps, exact `gh` queries, model choice.
+
+## Revision (2026-12-15, after first test)
+
+The one-call Haiku draft read thin (a workspace timed out, so it saw only PRs, and it had no card detail). Changes:
+
+- **Write update runs the user's `/scrum:daily draft` skill** (their own `scrum` plugin) as a Loom job on a project on
+  this computer: it gathers Jira, GitHub, git, sessions (this computer and Coder) and Outlook itself, asks which cards
+  are for today, and writes the post in its own format. `StandupWriter` and the Style setting are removed.
+- **Workspaces are read with one filtering command** (drop tool calls, tool results and thinking, keep the last 2 MB
+  per file) instead of SFTP per file; 60 s per workspace.
+- The session list stays as the at-a-glance view.

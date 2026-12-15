@@ -15,13 +15,3 @@ export function sinceLabel(since: Date, now: Date): string {
   const days = Math.round((today.getTime() - since.getTime()) / DAY_MS)
   return days <= 1 ? 'Since yesterday' : `Since ${WEEKDAYS[since.getDay()]}`
 }
-
-/** The style a standup draft follows until the user writes their own. */
-export const DEFAULT_STANDUP_STYLE = [
-  '*Yesterday*',
-  '• What got done, one line each: ticket key if any, PR number and what happened to it.',
-  '*Today*',
-  '• What comes next.',
-  '*Roadblocks*',
-  '• Only if there are any.',
-].join('\n')

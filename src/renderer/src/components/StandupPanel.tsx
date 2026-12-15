@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import type { StandupActivity, StandupPullRequest, StandupSession } from '@shared/models'
 import { sinceLabel } from '@shared/standup'
 import { useLoom } from '../state/store'
@@ -6,7 +6,7 @@ import { ChevronIcon } from './Icons'
 
 /**
  * What you did since the last working day began (Claude Code sessions here and on running workspaces, PRs), and a
- * standup draft Claude writes from it on request. Nothing is posted anywhere: Copy and paste it yourself.
+ * button that starts your `/scrum:daily` skill in draft mode to write the standup. Nothing is posted from here.
  */
 export function StandupPanel() {
   const [open, setOpen] = useState(true)
@@ -37,7 +37,7 @@ export function StandupPanel() {
           {!standup && busy && <p className="panel-note muted">Reading your sessions…</p>}
           {standup && <Activity standup={standup} />}
           {error && <p className="panel-note error-text">{error}</p>}
-          {standup && <Draft />}
+          <WriteUpdate />
         </>
       )}
     </section>
@@ -87,64 +87,20 @@ function SessionItem({ session }: { session: StandupSession }) {
   )
 }
 
-function Draft() {
-  const draft = useLoom((s) => s.standupDraft)
-  const writing = useLoom((s) => s.standupWriting)
+/** Opens your `/scrum:daily` skill (draft mode) as a job: it asks which cards are for today, then shows the post. */
+function WriteUpdate() {
+  const starting = useLoom((s) => s.standupStarting)
   const writeStandup = useLoom((s) => s.writeStandup)
-  const setStandupDraft = useLoom((s) => s.setStandupDraft)
-  const [style, setStyle] = useState<string | null>(null)
-  const [copied, setCopied] = useState(false)
-
-  useEffect(() => {
-    if (!copied) return
-    const timer = setTimeout(() => setCopied(false), 2000)
-    return () => clearTimeout(timer)
-  }, [copied])
-
-  const toggleStyle = async () => {
-    if (style !== null) return setStyle(null)
-    setStyle(await window.loom.standup.style())
-  }
-  const copy = async () => {
-    if (draft === null) return
-    await navigator.clipboard.writeText(draft)
-    setCopied(true)
-  }
-
   return (
-    <div className="panel-note standup-draft">
-      <div className="standup-actions">
-        <button className="primary small" onClick={() => void writeStandup()} disabled={writing}>
-          {writing ? 'Writing…' : draft === null ? 'Write update' : 'Write again'}
-        </button>
-        <button className="ghost small" onClick={() => void toggleStyle()} aria-expanded={style !== null}>
-          Style…
-        </button>
-      </div>
-      {style !== null && (
-        <label className="standup-field">
-          <span className="muted">Paste one of your past updates; the draft copies its shape and tone.</span>
-          <textarea
-            rows={6}
-            value={style}
-            onChange={(event) => setStyle(event.target.value)}
-            onBlur={() => void window.loom.standup.setStyle(style)}
-          />
-        </label>
-      )}
-      {draft !== null && (
-        <>
-          <textarea
-            className="standup-text"
-            rows={12}
-            value={draft}
-            onChange={(event) => setStandupDraft(event.target.value)}
-          />
-          <button className="small" onClick={() => void copy()}>
-            {copied ? 'Copied' : 'Copy'}
-          </button>
-        </>
-      )}
+    <div className="panel-note">
+      <button
+        className="primary small"
+        onClick={() => void writeStandup()}
+        disabled={starting}
+        title="Runs /scrum:daily draft in a new job; nothing is posted"
+      >
+        {starting ? 'Starting…' : 'Write update'}
+      </button>
     </div>
   )
 }

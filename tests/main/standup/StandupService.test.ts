@@ -1,14 +1,13 @@
+import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import path from 'node:path'
 import type { Host, StandupActivity } from '@shared/models'
-import { DEFAULT_STANDUP_STYLE } from '@shared/standup'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { LocalMachine } from '../../../src/main/machines/LocalMachine'
 import type { DirEntry, FileInfo, Machine } from '../../../src/main/machines/Machine'
 import type { MachineTools } from '../../../src/main/machines/MachineRegistry'
 import { WorkspaceStoppedError } from '../../../src/main/machines/MachineRegistry'
-import { SettingsStore } from '../../../src/main/settings/SettingsStore'
 import { StandupService } from '../../../src/main/standup/StandupService'
-import type { StandupInput } from '../../../src/main/standup/StandupWriter'
-import { memoryDatabase } from '../../fixtures'
 
 const NOW = new Date('2026-12-14T09:00').getTime()
 const IN_WINDOW = new Date('2026-12-11T10:00')
@@ -18,43 +17,25 @@ function transcript(prompt: string, at: Date): string {
   return JSON.stringify({ type: 'user', timestamp: at.toISOString(), cwd: '/work/app', message: { content: prompt } })
 }
 
-/** A machine whose files live in a map; `find` and `tail` are answered from it. */
+/** This computer, with its files in a map. */
 class FakeMachine implements Machine {
+  readonly hostId = null
   readonly path = path.posix
-  readonly calls: string[][] = []
-  readonly reads: string[] = []
-  constructor(
-    readonly hostId: string | null,
-    private readonly files: Record<string, { text: string; mtime: Date; size?: number }>,
-  ) {}
+  constructor(private readonly files: Record<string, { text: string; mtime: Date }>) {}
 
-  exec(command: string, args: string[]): Promise<string> {
-    this.calls.push([command, ...args])
-    if (command === 'tail') return Promise.resolve(this.files[args[args.length - 1]!]!.text)
-    if (command !== 'find') return Promise.reject(new Error(`unexpected ${command}`))
-    const [dir] = args
-    const minutes = Number(args[args.indexOf('-mmin') + 1]!.slice(1))
-    const cutoff = NOW - minutes * 60_000
-    return Promise.resolve(
-      Object.entries(this.files)
-        .filter(([file]) => file.startsWith(`${dir}/`) && file.slice(dir!.length + 1).split('/').length === 2)
-        .filter(([, info]) => info.mtime.getTime() >= cutoff)
-        .map(([file]) => file)
-        .join('\n'),
-    )
+  exec(command: string): Promise<string> {
+    return Promise.reject(new Error(`unexpected ${command}`))
   }
   readFile(file: string): Promise<Buffer> {
-    this.reads.push(file)
-    return Promise.resolve(Buffer.from(this.files[file]!.text))
+    const info = this.files[file]
+    return info ? Promise.resolve(Buffer.from(info.text)) : Promise.reject(new Error(`ENOENT ${file}`))
   }
   writeFile(): Promise<void> {
     return Promise.reject(new Error('read only'))
   }
   stat(file: string): Promise<FileInfo | null> {
     const info = this.files[file]
-    if (info) return Promise.resolve({ size: info.size ?? info.text.length, mtimeMs: info.mtime.getTime(), isDirectory: false })
-    const isDir = Object.keys(this.files).some((name) => name.startsWith(`${file}/`))
-    return Promise.resolve(isDir ? { size: 0, mtimeMs: 0, isDirectory: true } : null)
+    return Promise.resolve(info ? { size: info.text.length, mtimeMs: info.mtime.getTime(), isDirectory: false } : null)
   }
   readdir(dir: string): Promise<DirEntry[]> {
     const names = new Map<string, DirEntry['kind']>()
@@ -71,54 +52,81 @@ class FakeMachine implements Machine {
   }
 }
 
+/** A workspace played by a real folder and the real shell: its home is a temp folder. */
+class ShellWorkspace extends LocalMachine {
+  override readonly hostId = 'h1' as unknown as null
+  readonly commands: string[] = []
+  constructor(private readonly home: string) {
+    super()
+  }
+  override homeDir(): Promise<string> {
+    return Promise.resolve(this.home)
+  }
+  override exec(command: string, args: string[], cwd?: string): Promise<string> {
+    this.commands.push(command)
+    return super.exec(command, args, cwd)
+  }
+  override readFile(file: string): Promise<Buffer> {
+    this.commands.push(`readFile ${file}`)
+    return super.readFile(file)
+  }
+}
+
 const P = '/home/me/.claude/projects'
 const host = (id: string, label: string): Host => ({ id, kind: 'coder', workspace: `me/${label}`, agent: null, label })
+const homes: string[] = []
+
+afterEach(() => {
+  for (const home of homes.splice(0)) rmSync(home, { recursive: true, force: true })
+})
+
+/** A temp home with transcripts at `<home>/.claude/projects/<relative>`, each with its mtime. */
+function workspaceHome(files: Record<string, { text: string; mtime: Date }>): string {
+  const home = mkdtempSync(path.join(tmpdir(), 'loom-standup-'))
+  homes.push(home)
+  for (const [relative, { text, mtime }] of Object.entries(files)) {
+    const file = path.join(home, '.claude', 'projects', relative)
+    mkdirSync(path.dirname(file), { recursive: true })
+    writeFileSync(file, text)
+    utimesSync(file, mtime, mtime)
+  }
+  return home
+}
 
 function setup(options: {
-  local?: FakeMachine
-  remotes?: Record<string, FakeMachine | Error | Promise<never>>
-  now?: () => number
+  local?: Machine
+  remotes?: Record<string, Machine | Error | Promise<never>>
   github?: { pullRequests: StandupActivity['pullRequests']; note: string | null }
+  now?: () => number
 }) {
-  const local = options.local ?? new FakeMachine(null, {})
+  const local = options.local ?? new FakeMachine({})
   const remotes = options.remotes ?? {}
-  const writes: StandupInput[] = []
-  let gathers = 0
-  const service = new StandupService({
+  return new StandupService({
     machines: {
       tools: (hostId: string | null) => {
-        if (hostId === null) {
-          gathers++
-          return Promise.resolve({ machine: local } as unknown as MachineTools)
-        }
+        if (hostId === null) return Promise.resolve({ machine: local } as unknown as MachineTools)
         const remote = remotes[hostId]!
         if (remote instanceof Promise) return remote
-        return remote instanceof Error
-          ? Promise.reject(remote)
-          : Promise.resolve({ machine: remote } as unknown as MachineTools)
+        if (remote instanceof Error) return Promise.reject(remote)
+        return Promise.resolve({ machine: remote } as unknown as MachineTools)
       },
     },
     hosts: { list: () => Object.keys(remotes).map((id) => host(id, `ws-${id}`)) },
     github: { activity: () => Promise.resolve(options.github ?? { pullRequests: [], note: null }) },
-    writer: {
-      write: (input: StandupInput) => {
-        writes.push(input)
-        return Promise.resolve({ ok: true as const, text: 'draft' })
-      },
-    },
-    settings: new SettingsStore(memoryDatabase()),
     now: options.now ?? (() => NOW),
   })
-  return { service, writes, gathers: () => gathers }
 }
+
+/** Workspace tests run the real shell script; the window is relative to the real clock there. */
+const realNow = () => Date.now()
+const hoursAgo = (hours: number) => new Date(Date.now() - hours * 3_600_000)
 
 describe('StandupService', () => {
   it('reads sessions on this computer and on running workspaces', async () => {
-    const local = new FakeMachine(null, { [`${P}/-work-app/a.jsonl`]: { text: transcript('local work', IN_WINDOW), mtime: IN_WINDOW } })
-    const remote = new FakeMachine('h1', {
-      [`${P}/-work-api/b.jsonl`]: { text: transcript('remote work', IN_WINDOW), mtime: new Date('2026-12-12T10:00') },
-    })
-    const { service } = setup({ local, remotes: { h1: remote } })
+    const local = new FakeMachine({ [`${P}/-work-app/a.jsonl`]: { text: transcript('local work', IN_WINDOW), mtime: IN_WINDOW } })
+    const now = NOW
+    const home = workspaceHome({ '-work-api/b.jsonl': { text: transcript('remote work', IN_WINDOW), mtime: new Date() } })
+    const service = setup({ local, remotes: { h1: new ShellWorkspace(home) }, now: () => now })
     const activity = await service.activity()
     expect(activity.since).toBe(new Date('2026-12-11T00:00').getTime())
     expect(activity.sessions.map((s) => [s.sessionId, s.hostId, s.hostLabel, s.prompts[0]])).toEqual([
@@ -128,12 +136,38 @@ describe('StandupService', () => {
     expect(activity.skipped).toEqual([])
   })
 
-  it('skips a stopped workspace without failing the rest', async () => {
-    const local = new FakeMachine(null, { [`${P}/-x/a.jsonl`]: { text: transcript('hi', IN_WINDOW), mtime: IN_WINDOW } })
-    const { service } = setup({
-      local,
-      remotes: { h1: new WorkspaceStoppedError('h1', 'me/ws-h1'), h2: new Error('ssh failed') },
+  it('reads a workspace with one command and leaves tool output behind', async () => {
+    const at = hoursAgo(1)
+    const toolResult = JSON.stringify({
+      type: 'user',
+      timestamp: at.toISOString(),
+      message: { content: [{ type: 'tool_result', tool_use_id: 't', content: 'x'.repeat(5_000_000) }] },
     })
+    const home = workspaceHome({
+      '-x/big.jsonl': {
+        text: [JSON.stringify({ type: 'ai-title', aiTitle: 'Big job' }), transcript('do it', at), toolResult].join('\n'),
+        mtime: at,
+      },
+      '-x/old.jsonl': { text: transcript('old', hoursAgo(24 * 30)), mtime: hoursAgo(24 * 30) },
+      '-x/big/subagents/agent.jsonl': { text: transcript('sub', at), mtime: at },
+    })
+    const workspace = new ShellWorkspace(home)
+    const activity = await setup({ remotes: { h1: workspace }, now: realNow }).activity()
+    expect(activity.sessions.map((s) => [s.sessionId, s.title, s.prompts])).toEqual([['big', 'Big job', ['do it']]])
+    expect(workspace.commands).toEqual(['sh'])
+  })
+
+  it('finds nothing on a workspace without a projects folder', async () => {
+    const home = mkdtempSync(path.join(tmpdir(), 'loom-standup-'))
+    homes.push(home)
+    const activity = await setup({ remotes: { h1: new ShellWorkspace(home) }, now: realNow }).activity()
+    expect(activity.sessions).toEqual([])
+    expect(activity.skipped).toEqual([])
+  })
+
+  it('skips a stopped workspace without failing the rest', async () => {
+    const local = new FakeMachine({ [`${P}/-x/a.jsonl`]: { text: transcript('hi', IN_WINDOW), mtime: IN_WINDOW } })
+    const service = setup({ local, remotes: { h1: new WorkspaceStoppedError('h1', 'me/ws-h1'), h2: new Error('ssh failed') } })
     const activity = await service.activity()
     expect(activity.sessions).toHaveLength(1)
     expect(activity.skipped).toEqual([
@@ -142,48 +176,35 @@ describe('StandupService', () => {
     ])
   })
 
-  it('ignores transcripts older than the window and subagent folders', async () => {
-    const files = {
+  it('ignores local transcripts older than the window and subagent folders', async () => {
+    const local = new FakeMachine({
       [`${P}/-x/old.jsonl`]: { text: transcript('old', BEFORE), mtime: BEFORE },
       [`${P}/-x/new/subagents/agent.jsonl`]: { text: transcript('sub', IN_WINDOW), mtime: IN_WINDOW },
-    }
-    const { service } = setup({ local: new FakeMachine(null, files), remotes: { h1: new FakeMachine('h1', files) } })
-    expect((await service.activity()).sessions).toEqual([])
+    })
+    expect((await setup({ local }).activity()).sessions).toEqual([])
   })
 
-  it('has no sessions when there is no projects folder', async () => {
-    const { service } = setup({ local: new FakeMachine(null, {}) })
-    const activity = await service.activity()
+  it('has no sessions when there is no projects folder here', async () => {
+    const activity = await setup({}).activity()
     expect(activity.sessions).toEqual([])
     expect(activity.skipped).toEqual([])
   })
 
-  it('reads only the end of a large workspace transcript', async () => {
-    const file = `${P}/-x/big.jsonl`
-    const remote = new FakeMachine('h1', { [file]: { text: transcript('big', IN_WINDOW), mtime: IN_WINDOW, size: 5_000_000 } })
-    const { service } = setup({ remotes: { h1: remote } })
-    expect((await service.activity()).sessions).toHaveLength(1)
-    expect(remote.calls).toContainEqual(['tail', '-c', '2097152', file])
-    expect(remote.reads).toEqual([])
-  })
-
   it('keeps the session list when gh fails', async () => {
-    const local = new FakeMachine(null, { [`${P}/-x/a.jsonl`]: { text: transcript('hi', IN_WINDOW), mtime: IN_WINDOW } })
-    const { service } = setup({ local, github: { pullRequests: [], note: 'Run "gh auth login"' } })
-    const activity = await service.activity()
+    const local = new FakeMachine({ [`${P}/-x/a.jsonl`]: { text: transcript('hi', IN_WINDOW), mtime: IN_WINDOW } })
+    const activity = await setup({ local, github: { pullRequests: [], note: 'Run "gh auth login"' } }).activity()
     expect(activity.githubNote).toBe('Run "gh auth login"')
     expect(activity.sessions).toHaveLength(1)
   })
 
   it('skips one unreadable transcript and keeps the rest', async () => {
-    const local = new FakeMachine(null, {
+    const local = new FakeMachine({
       [`${P}/-x/a.jsonl`]: { text: transcript('good', IN_WINDOW), mtime: IN_WINDOW },
       [`${P}/-x/gone.jsonl`]: { text: transcript('gone', IN_WINDOW), mtime: IN_WINDOW },
     })
     const read = local.readFile.bind(local)
     local.readFile = (file: string) => (file.endsWith('gone.jsonl') ? Promise.reject(new Error('ENOENT')) : read(file))
-    const { service } = setup({ local })
-    const activity = await service.activity()
+    const activity = await setup({ local }).activity()
     expect(activity.sessions.map((s) => s.prompts[0])).toEqual(['good'])
     expect(activity.skipped).toEqual([])
   })
@@ -191,40 +212,11 @@ describe('StandupService', () => {
   it('skips a workspace that does not answer in time', async () => {
     vi.useFakeTimers({ now: NOW })
     try {
-      const { service } = setup({ remotes: { h1: new Promise<never>(() => {}) } })
-      const pending = service.activity()
-      await vi.advanceTimersByTimeAsync(20_000)
-      expect((await pending).skipped).toEqual([{ label: 'ws-h1', reason: "didn't answer in 20 s" }])
+      const pending = setup({ remotes: { h1: new Promise<never>(() => {}) } }).activity()
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect((await pending).skipped).toEqual([{ label: 'ws-h1', reason: "didn't answer in 60 s" }])
     } finally {
       vi.useRealTimers()
     }
-  })
-
-  it('gathers again when writing from an old activity', async () => {
-    let now = NOW
-    const local = new FakeMachine(null, { [`${P}/-x/a.jsonl`]: { text: transcript('hi', IN_WINDOW), mtime: IN_WINDOW } })
-    const { service, gathers } = setup({ local, now: () => now })
-    await service.activity()
-    now += 6 * 60_000
-    await service.write([])
-    expect(gathers()).toBe(2)
-  })
-
-  it('stores and clears the style', () => {
-    const { service } = setup({})
-    expect(service.style()).toBe(DEFAULT_STANDUP_STYLE)
-    service.setStyle('my style')
-    expect(service.style()).toBe('my style')
-    service.setStyle('  ')
-    expect(service.style()).toBe(DEFAULT_STANDUP_STYLE)
-  })
-
-  it('writes from the cached activity', async () => {
-    const local = new FakeMachine(null, { [`${P}/-x/a.jsonl`]: { text: transcript('hi', IN_WINDOW), mtime: IN_WINDOW } })
-    const { service, writes, gathers } = setup({ local })
-    const activity = await service.activity()
-    await expect(service.write(['ABC-1: Fix it'])).resolves.toEqual({ ok: true, text: 'draft' })
-    expect(gathers()).toBe(1)
-    expect(writes[0]).toMatchObject({ activity, inProgress: ['ABC-1: Fix it'], style: DEFAULT_STANDUP_STYLE })
   })
 })

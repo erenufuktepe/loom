@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import type { ChatChoices, JiraCard, Job, NewJobInput, Project, StandupActivity, StandupDraft } from '@shared/models'
+import type { ChatChoices, JiraCard, Job, NewJobInput, Project, StandupActivity } from '@shared/models'
 import type { LoomApi } from '../../src/shared/ipc'
 import { rememberedProject, useLoom } from '../../src/renderer/src/state/store'
 
@@ -268,26 +268,33 @@ describe('store start working', () => {
 describe('store standup', () => {
   let activityCalls: number
   let activityReply: ReturnType<typeof deferred<StandupActivity>>
-  let writes: string[][]
-  let writeReply: () => Promise<StandupDraft>
+  let creates: NewJobInput[]
+  let skills: { name: string }[]
 
   const activity: StandupActivity = { since: 1, sessions: [], pullRequests: [], githubNote: null, skipped: [] }
+  const local = (id: string) => ({ id, hostId: null }) as Project
+  const remote = (id: string) => ({ id, hostId: 'h1' }) as Project
 
   beforeEach(() => {
     activityCalls = 0
     activityReply = deferred<StandupActivity>()
-    writes = []
-    writeReply = () => Promise.resolve({ ok: true, text: 'draft text' })
+    creates = []
+    skills = [{ name: 'scrum:daily' }]
     const loom = {
       standup: {
         activity: () => {
           activityCalls++
           return activityReply.promise
         },
-        write: (inProgress: string[]) => {
-          writes.push(inProgress)
-          return writeReply()
+      },
+      skills: { list: () => Promise.resolve(skills) },
+      projects: { repo: () => Promise.resolve(null) },
+      jobs: {
+        create: (input: NewJobInput) => {
+          creates.push(input)
+          return Promise.resolve(job('standup', { projectId: input.projectId }))
         },
+        transcript: () => Promise.resolve([]),
       },
     }
     ;(globalThis as { window?: unknown }).window = { loom: loom as unknown as LoomApi }
@@ -295,9 +302,14 @@ describe('store standup', () => {
       standup: null,
       standupBusy: false,
       standupError: null,
-      standupDraft: null,
-      standupWriting: false,
-      jiraCards: { status: 'idle' },
+      standupStarting: false,
+      projects: [remote('ws'), local('here')],
+      activeProjectId: null,
+      jobs: {},
+      tabs: [],
+      activeTab: null,
+      transcripts: {},
+      draftChoices: { model: 'opus', effort: 'high', mode: 'auto' },
     })
   })
 
@@ -311,26 +323,47 @@ describe('store standup', () => {
     expect(useLoom.getState().standupBusy).toBe(false)
   })
 
-  it('writes with the in-progress cards', async () => {
-    useLoom.setState({
-      jiraCards: {
-        status: 'ready',
-        cards: [
-          { ...card('ABC-1', null), summary: 'Fix it', stage: 'in-progress' },
-          { ...card('ABC-2', null), summary: 'Later', stage: 'todo' },
-        ],
-      },
-    })
+  it('starts /scrum:daily in draft mode on a project on this computer and opens it', async () => {
     await useLoom.getState().writeStandup()
-    expect(writes).toEqual([['ABC-1: Fix it']])
-    expect(useLoom.getState().standupDraft).toBe('draft text')
-    expect(useLoom.getState().standupWriting).toBe(false)
+    expect(creates).toEqual([
+      {
+        projectId: 'here',
+        kind: 'skill',
+        skill: 'scrum:daily',
+        prompt: 'draft',
+        title: 'Standup',
+        model: 'opus',
+        effort: 'high',
+        mode: 'auto',
+      },
+    ])
+    expect(useLoom.getState().activeJobId).toBe('standup')
+    expect(useLoom.getState().standupStarting).toBe(false)
   })
 
-  it('shows the error when the draft fails', async () => {
-    writeReply = () => Promise.resolve({ ok: false, message: 'Nothing to report for this window.' })
+  it('prefers the active project when it is on this computer', async () => {
+    useLoom.setState({ projects: [local('a'), local('b')], activeProjectId: 'b' })
     await useLoom.getState().writeStandup()
-    expect(useLoom.getState().standupError).toBe('Nothing to report for this window.')
-    expect(useLoom.getState().standupDraft).toBeNull()
+    expect(creates[0]!.projectId).toBe('b')
+  })
+
+  it('asks before tools instead of planning when the last mode was plan', async () => {
+    useLoom.setState({ draftChoices: { model: null, effort: null, mode: 'plan' } })
+    await useLoom.getState().writeStandup()
+    expect(creates[0]!.mode).toBe('default')
+  })
+
+  it('says to install the scrum plugin when the skill is missing', async () => {
+    skills = [{ name: 'jira:status' }]
+    await useLoom.getState().writeStandup()
+    expect(creates).toEqual([])
+    expect(useLoom.getState().standupError).toMatch(/scrum plugin/)
+  })
+
+  it('says to add a project here when there is none on this computer', async () => {
+    useLoom.setState({ projects: [remote('ws')] })
+    await useLoom.getState().writeStandup()
+    expect(creates).toEqual([])
+    expect(useLoom.getState().standupError).toMatch(/project on this computer/)
   })
 })

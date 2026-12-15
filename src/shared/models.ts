@@ -356,5 +356,3 @@ export interface StandupActivity {
   /** Machines that weren't read, and why. */
   skipped: { label: string; reason: string }[]
 }
-
-export type StandupDraft = { ok: true; text: string } | { ok: false; message: string }

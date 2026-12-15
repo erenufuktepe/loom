@@ -75,6 +75,9 @@ type CoderWorkspacesView =
   | { status: 'ready'; workspaces: CoderWorkspace[] }
   | { status: 'error'; message: string }
 
+/** The user's standup skill (their scrum plugin); run in draft mode, it never posts. */
+const STANDUP_SKILL = 'scrum:daily'
+
 type SkillsView = { status: 'loading' } | { status: 'ready'; skills: SkillInfo[] } | { status: 'error'; message: string }
 
 export type ModelsView =
@@ -152,8 +155,8 @@ export interface LoomState {
   standupBusy: boolean
   /** Why the last load or draft failed. */
   standupError: string | null
-  standupDraft: string | null
-  standupWriting: boolean
+  /** Write update is creating the /scrum:daily job. */
+  standupStarting: boolean
 
   init(): Promise<void>
   checkAuth(): Promise<void>
@@ -240,9 +243,8 @@ export interface LoomState {
   loadJiraCards(refresh: boolean): Promise<void>
   loadPullRequests(): Promise<void>
   loadStandup(): Promise<void>
-  /** Asks Claude for a standup draft from the loaded activity and your In Progress cards. */
+  /** Starts your `/scrum:daily` skill in draft mode as a job on a project on this computer, and opens it. */
   writeStandup(): Promise<void>
-  setStandupDraft(text: string): void
   startFromCard(card: JiraCard): void
   /**
    * One click on a To Do card: a job on the card's own branch in the project remembered for its Jira project, then the
@@ -321,8 +323,7 @@ export const useLoom = create<LoomState>()((set, get) => ({
   standup: null,
   standupBusy: false,
   standupError: null,
-  standupDraft: null,
-  standupWriting: false,
+  standupStarting: false,
 
   async init() {
     api().onEvent((event) => get().apply(event))
@@ -963,25 +964,35 @@ export const useLoom = create<LoomState>()((set, get) => ({
   },
 
   async writeStandup() {
-    if (get().standupWriting) return
-    const cards = get().jiraCards
-    const inProgress =
-      cards.status === 'ready'
-        ? cards.cards.filter((card) => card.stage === 'in-progress').map((card) => `${card.key}: ${card.summary}`)
-        : []
-    set({ standupWriting: true, standupError: null })
+    if (get().standupStarting) return
+    const { projects, activeProjectId, draftChoices } = get()
+    const here = projects.filter((project) => project.hostId === null)
+    const project = here.find((p) => p.id === activeProjectId) ?? here[0]
+    if (!project) return set({ standupError: 'Add a project on this computer to write the update.' })
+    set({ standupStarting: true, standupError: null })
     try {
-      const draft = await api().standup.write(inProgress)
-      set(draft.ok ? { standupDraft: draft.text } : { standupError: draft.message })
+      const skills = await api().skills.list(project.id)
+      if (!skills.some((skill) => skill.name === STANDUP_SKILL)) {
+        return set({ standupError: `Install the scrum plugin to write the update (/${STANDUP_SKILL}).` })
+      }
+      const job = await api().jobs.create({
+        projectId: project.id,
+        kind: 'skill',
+        skill: STANDUP_SKILL,
+        prompt: 'draft',
+        title: 'Standup',
+        model: draftChoices.model,
+        effort: draftChoices.effort,
+        // Plan mode would stop the routine before it gathers anything.
+        mode: draftChoices.mode === 'plan' ? 'default' : draftChoices.mode,
+      })
+      putCreatedJob(set, job)
+      await get().openJob(job.id)
     } catch (error) {
-      set({ standupError: error instanceof Error ? error.message : String(error) })
+      set({ standupError: errorText(error) })
     } finally {
-      set({ standupWriting: false })
+      set({ standupStarting: false })
     }
-  },
-
-  setStandupDraft(text) {
-    set({ standupDraft: text })
   },
 
   startFromCard(card) {

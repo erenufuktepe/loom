@@ -1825,29 +1825,7 @@ a.card-body:focus-visible {
   font-size: 12px;
 }
 
-/* Standup: the draft box and its buttons, under the session list. */
-.standup-draft {
-  align-items: stretch;
-}
-.standup-actions {
-  display: flex;
-  gap: 6px;
-}
-.standup-field {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  font-size: 12px;
-}
-.standup-draft textarea {
-  width: 100%;
-  resize: vertical;
-  font-size: 12px;
-  line-height: 1.45;
-}
-.standup-draft > button {
-  align-self: flex-start;
-}
+/* Standup */
 .standup-prs {
   font-size: 12px;
 }

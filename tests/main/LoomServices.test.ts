@@ -6,7 +6,6 @@ import type { SpawnedProcess, SpawnOptions } from '@anthropic-ai/claude-agent-sd
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { CoderStatus, CoderWorkspace, Host, Job } from '@shared/models'
-import { DEFAULT_STANDUP_STYLE } from '@shared/standup'
 import { LoomServices } from '../../src/main/LoomServices'
 import type { SessionTitle, TitleContext } from '../../src/main/agent/SessionTitles'
 import type { LoomDatabase } from '../../src/main/db/LoomDatabase'
@@ -115,32 +114,6 @@ const oneTurn = [
 ] as SDKMessage[]
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 20))
-
-describe('LoomServices standup', () => {
-  let services: LoomServices
-  let handlers: ReturnType<LoomServices['handlers']>
-
-  beforeEach(() => {
-    const database = memoryDatabase()
-    services = new LoomServices({
-      database,
-      queryFn: fakeQuery().queryFn,
-      host: new FakeHost(),
-      atlassian: { mcp: new FakeToolCaller(), auth: new FakeJiraAuth() },
-      ...machinesFor(database, machineTools(machine, tmpdir())),
-    })
-    handlers = services.handlers()
-  })
-
-  afterEach(() => services.shutdown())
-
-  it('saves and reads the standup style', async () => {
-    await handlers['standup.setStyle']('*Done*\n• thing')
-    await expect(handlers['standup.style']()).resolves.toBe('*Done*\n• thing')
-    await handlers['standup.setStyle']('')
-    await expect(handlers['standup.style']()).resolves.toBe(DEFAULT_STANDUP_STYLE)
-  })
-})
 
 describe('LoomServices job titles', () => {
   let repo: ReturnType<typeof tempRepo>

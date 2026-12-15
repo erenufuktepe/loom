@@ -41,7 +41,6 @@ import { ProjectStore } from './projects/ProjectStore'
 import { ChatChoicesSetting } from './settings/ChatChoicesSetting'
 import { SettingsStore } from './settings/SettingsStore'
 import { StandupService } from './standup/StandupService'
-import { StandupWriter } from './standup/StandupWriter'
 
 const RESCAN_INTERVAL_MS = 2000
 
@@ -114,8 +113,6 @@ export class LoomServices {
       machines: this.machines,
       hosts: this.hosts,
       github: this.github,
-      writer: new StandupWriter(queryFn, claudeExecutable),
-      settings: this.settings,
       now: this.now,
     })
     this.projects = new ProjectStore(database)
@@ -215,9 +212,6 @@ export class LoomServices {
       'settings.chatChoices': () => Promise.resolve(this.chatChoices.get()),
       'github.pullRequests': () => this.github.pullRequests(),
       'standup.activity': () => this.standup.activity(),
-      'standup.write': (inProgress) => this.standup.write(inProgress),
-      'standup.style': () => Promise.resolve(this.standup.style()),
-      'standup.setStyle': (text) => Promise.resolve(this.standup.setStyle(text)),
       'jira.status': () => Promise.resolve(this.jira.status()),
       'jira.connect': () => this.jira.connect(),
       'jira.cancelConnect': () => this.jira.cancelConnect(),
