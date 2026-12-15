@@ -24,21 +24,6 @@ export function parseStandup(text: string): StandupSection[] {
   return sections
 }
 
-export type CardKeyPart = { text: string } | { key: string }
-
-/** Splits a bullet around Jira card keys (`PLAT-142`), so each key can link to its card. */
-export function cardKeyParts(text: string): CardKeyPart[] {
-  const parts: CardKeyPart[] = []
-  let last = 0
-  for (const match of text.matchAll(/\b[A-Z][A-Z0-9]+-\d+\b/g)) {
-    if (match.index > last) parts.push({ text: text.slice(last, match.index) })
-    parts.push({ key: match[0] })
-    last = match.index + match[0].length
-  }
-  if (last < text.length) parts.push({ text: text.slice(last) })
-  return parts
-}
-
 /** The Slack link to the posted reply, from the skill's answer after posting; null when it didn't post. */
 export function postedLink(text: string): string | null {
   const match = /https:\/\/[\w.-]+\.slack\.com\/archives\/[^\s|>)]+/.exec(text)

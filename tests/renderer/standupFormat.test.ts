@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { cardKeyParts, parseStandup, postedLink } from '../../src/renderer/src/state/standupFormat'
+import { parseStandup, postedLink } from '../../src/renderer/src/state/standupFormat'
 
 describe('parseStandup', () => {
   it('splits the post into sections under its bold headings', () => {
@@ -16,21 +16,6 @@ describe('parseStandup', () => {
       { heading: null, items: ['Quick note', 'one'] },
       { heading: 'Today', items: ['two'] },
     ])
-  })
-})
-
-describe('cardKeyParts', () => {
-  it('picks out card keys so they can be links', () => {
-    expect(cardKeyParts('PLAT-1, PLAT-22 Fixed it')).toEqual([
-      { key: 'PLAT-1' },
-      { text: ', ' },
-      { key: 'PLAT-22' },
-      { text: ' Fixed it' },
-    ])
-  })
-
-  it('leaves text without keys alone', () => {
-    expect(cardKeyParts('Meetings')).toEqual([{ text: 'Meetings' }])
   })
 })
 

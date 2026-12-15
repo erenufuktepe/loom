@@ -405,7 +405,8 @@ describe('store standup', () => {
     await useLoom.getState().postStandup()
     expect(sent).toHaveLength(1)
     expect(sent[0]![0]).toBe('standup')
-    expect(sent[0]![1]).toMatch(/post it in the standup thread/i)
+    expect(sent[0]![1]).toMatch(/today's message from the configured standup bot/)
+    expect(sent[0]![1]).toMatch(/more than one, do not post/)
     expect(useLoom.getState().standupPost).toEqual({ status: 'posting' })
   })
 

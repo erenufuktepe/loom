@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { cardKeyParts, parseStandup } from '../state/standupFormat'
+import { parseStandup } from '../state/standupFormat'
 import { useLoom } from '../state/store'
 import { ChevronIcon } from './Icons'
 
@@ -15,7 +15,6 @@ export function StandupPanel() {
   const post = useLoom((s) => s.standupPost)
   const jobId = useLoom((s) => s.standupJobId)
   const job = useLoom((s) => (s.standupJobId ? s.jobs[s.standupJobId] : undefined))
-  const jiraSiteUrl = useLoom((s) => (s.jira?.state === 'connected' ? s.jira.site.url : null))
   const writeStandup = useLoom((s) => s.writeStandup)
   const postStandup = useLoom((s) => s.postStandup)
   const openJob = useLoom((s) => s.openJob)
@@ -56,7 +55,7 @@ export function StandupPanel() {
           )}
           {job?.status === 'failed' && <p className="error-text">The standup job failed. Press ↻ to try again.</p>}
           {error && <p className="error-text">{error}</p>}
-          {draft !== null && <StandupPost text={draft} jiraSiteUrl={jiraSiteUrl} />}
+          {draft !== null && <StandupPost text={draft} />}
           {post?.status === 'posted' && (
             <p className="standup-posted">
               Posted in the thread ·{' '}
@@ -79,8 +78,8 @@ export function StandupPanel() {
   )
 }
 
-/** The post with its headings and bullets, card keys linked to Jira when a site is connected. */
-function StandupPost({ text, jiraSiteUrl }: { text: string; jiraSiteUrl: string | null }) {
+/** The post with its headings and bullets, as plain text: exactly what gets posted. */
+function StandupPost({ text }: { text: string }) {
   return (
     <div className="standup-post">
       {parseStandup(text).map((section, index) => (
@@ -88,17 +87,7 @@ function StandupPost({ text, jiraSiteUrl }: { text: string; jiraSiteUrl: string 
           {section.heading && <h4>{section.heading}</h4>}
           <ul>
             {section.items.map((item, itemIndex) => (
-              <li key={itemIndex}>
-                {cardKeyParts(item).map((part, partIndex) =>
-                  'key' in part && jiraSiteUrl ? (
-                    <a key={partIndex} className="card-key" href={`${jiraSiteUrl}/browse/${part.key}`} target="_blank" rel="noreferrer">
-                      {part.key}
-                    </a>
-                  ) : (
-                    <span key={partIndex}>{'key' in part ? part.key : part.text}</span>
-                  ),
-                )}
-              </li>
+              <li key={itemIndex}>{item}</li>
             ))}
           </ul>
         </div>
