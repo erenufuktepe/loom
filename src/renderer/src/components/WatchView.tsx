@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import type { Job, PermissionRequest } from '@shared/models'
+import { composerKey } from '../state/composerKey'
 import { permissionSummary } from '../state/home'
 import { hostLabel } from '../state/hosts'
 import { jobLabel } from '../state/jobLabel'
@@ -7,6 +8,7 @@ import { projectColour } from '../state/projectColour'
 import { projectById, useLoom, visibleIds } from '../state/store'
 import { tileLines, watchCandidates, watchedJobs } from '../state/watch'
 import { StatusDot } from './StatusDot'
+import { SuggestionChip } from './SuggestionChip'
 
 /** Several jobs side by side, live: pick up to four, answer their approvals and reply without leaving. */
 export function WatchView() {
@@ -65,6 +67,7 @@ function WatchTile({ job }: { job: Job }) {
   const entries = useLoom((s) => s.transcripts[job.id])
   const streaming = useLoom((s) => s.streaming[job.id] ?? '')
   const allPermissions = useLoom((s) => s.permissions)
+  const suggestion = useLoom((s) => s.suggestions[job.id])
   const asks = useMemo(() => Object.values(allPermissions).filter((request) => request.jobId === job.id), [allPermissions, job.id])
   const openJob = useLoom((s) => s.openJob)
   const send = useLoom((s) => s.send)
@@ -79,12 +82,13 @@ function WatchTile({ job }: { job: Job }) {
     if (el) el.scrollTop = el.scrollHeight
   }, [lines.length, streaming])
 
-  const submit = () => {
-    const text = reply.trim()
+  const submit = (typed = reply) => {
+    const text = typed.trim()
     if (!text) return
     setReply('')
     void send(job.id, text)
   }
+  const suggesting = !reply && !!suggestion
 
   return (
     <section
@@ -121,6 +125,7 @@ function WatchTile({ job }: { job: Job }) {
       {asks.map((request) => (
         <TileAsk key={request.id} request={request} />
       ))}
+      {suggesting && <SuggestionChip text={suggestion} onSend={submit} />}
       <form
         className="watch-reply"
         onSubmit={(event) => {
@@ -131,7 +136,16 @@ function WatchTile({ job }: { job: Job }) {
         <input
           value={reply}
           onChange={(event) => setReply(event.target.value)}
-          placeholder="Reply…"
+          onKeyDown={(event) => {
+            const action = composerKey(
+              { key: event.key, shiftKey: event.shiftKey, isComposing: event.nativeEvent.isComposing },
+              suggesting,
+            )
+            if (action) event.preventDefault()
+            if (action === 'accept') setReply(suggestion ?? '')
+            else if (action === 'send') submit()
+          }}
+          placeholder={suggesting ? suggestion : 'Reply…'}
           aria-label={`Reply to ${job.title}`}
         />
       </form>

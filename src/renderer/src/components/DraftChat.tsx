@@ -36,7 +36,7 @@ export function DraftChat({ projectId }: { projectId: string }) {
 }
 
 /** Claude Code chats started in this repo outside Loom (terminal, IDE), listed on request; a click brings one in. */
-function OutsideSessions({ projectId }: { projectId: string }) {
+export function OutsideSessions({ projectId }: { projectId: string }) {
   const listed = useLoom((s) => s.outsideSessions[projectId])
   const loadOutsideSessions = useLoom((s) => s.loadOutsideSessions)
   const importSession = useLoom((s) => s.importSession)

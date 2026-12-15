@@ -26,10 +26,16 @@ describe('WorktreeManager', () => {
   })
 
   it('tells git repositories apart from plain folders', async () => {
-    expect(await manager.repoInfo(repo.path)).toEqual({ branch: 'main' })
+    expect(await manager.repoInfo(repo.path)).toEqual({ branch: 'main', changed: 0 })
     const plain = mkdtempSync(join(tmpdir(), 'loom-plain-'))
     expect(await manager.repoInfo(plain)).toBeNull()
     rmSync(plain, { recursive: true, force: true })
+  })
+
+  it('counts uncommitted files, untracked ones included', async () => {
+    writeFileSync(join(repo.path, 'new.txt'), 'new')
+    writeFileSync(join(repo.path, 'other.txt'), 'other')
+    expect(await manager.repoInfo(repo.path)).toEqual({ branch: 'main', changed: 2 })
   })
 
   it('creates a branch in its own folder and leaves the checkout alone', async () => {

@@ -16,6 +16,7 @@ import { GeneralChat } from './GeneralChat'
 import { JobWorkspace } from './JobWorkspace'
 import { BoardView } from './BoardView'
 import { WatchView } from './WatchView'
+import { ReposView } from './ReposView'
 
 /** Tabs on top and the active one below, like VS Code's editor group. */
 export function EditorArea() {
@@ -107,9 +108,10 @@ function TabLabel({ tab, projectId }: { tab: EditorTab; projectId: string | null
       )
     case 'board':
     case 'watch':
+    case 'repos':
       return (
         <span className="tab-label">
-          <span className="tab-name">{tab.kind === 'board' ? 'Board' : 'Watch'}</span>
+          <span className="tab-name">{{ board: 'Board', watch: 'Watch', repos: 'Repos' }[tab.kind]}</span>
         </span>
       )
     case 'location-picker':
@@ -155,6 +157,8 @@ function TabContent({ tab }: { tab: EditorTab }) {
       return <BoardView />
     case 'watch':
       return <WatchView />
+    case 'repos':
+      return <ReposView />
     case 'new-job':
       return newJobProjectId ? (
         <NewJob key={`${newJobProjectId}:${newJobDraft?.jiraKey ?? ''}`} projectId={newJobProjectId} draft={newJobDraft} />

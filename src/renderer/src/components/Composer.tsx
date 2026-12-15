@@ -3,6 +3,7 @@ import type { ChatChoices } from '@shared/models'
 import { composerKey } from '../state/composerKey'
 import type { ModelsView } from '../state/store'
 import { ChatControls } from './ChatControls'
+import { SuggestionChip } from './SuggestionChip'
 
 interface Props {
   /** Rejecting puts the text back and shows the error. */
@@ -22,8 +23,8 @@ export function Composer({ onSend, placeholder, suggestion, autoFocus = false, c
   const [text, setText] = useState('')
   const [error, setError] = useState<string | null>(null)
 
-  const submit = async () => {
-    const message = text.trim()
+  const submit = async (typed = text) => {
+    const message = typed.trim()
     if (!message) return
     setText('')
     setError(null)
@@ -59,6 +60,7 @@ export function Composer({ onSend, placeholder, suggestion, autoFocus = false, c
   return (
     <div className="composer-wrap">
       {error && <p className="composer-error error-text">{error}</p>}
+      {suggesting && <SuggestionChip text={suggestion} onSend={(chosen) => void submit(chosen)} />}
       <div className="composer">
         <div className="composer-box">
           <textarea

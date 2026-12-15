@@ -837,3 +837,50 @@ describe('store watch', () => {
     expect(transcriptCalls).toEqual(['a'])
   })
 })
+
+describe('store repos', () => {
+  let reads: string[]
+
+  beforeEach(() => {
+    reads = []
+    const loom = {
+      projects: {
+        repo: (projectId: string) => {
+          reads.push(projectId)
+          return Promise.resolve({ branch: 'main', changed: reads.length })
+        },
+      },
+    }
+    ;(globalThis as { window?: unknown }).window = { loom: loom as unknown as LoomApi }
+    useLoom.setState({
+      projects: [
+        { ...project('local'), hostId: null },
+        { ...project('remote-on'), hostId: 'h1' },
+        { ...project('remote-off'), hostId: 'h2' },
+      ],
+      hostStates: {
+        h1: { hostId: 'h1', connection: 'connected', message: null },
+        h2: { hostId: 'h2', connection: 'idle', message: null },
+      },
+      repos: {},
+      tabs: [],
+      activeTab: null,
+    })
+  })
+
+  it('reads repos on this computer and connected workspaces, never connecting to another', async () => {
+    useLoom.getState().showRepos()
+    await Promise.resolve()
+    expect(useLoom.getState().activeTab).toBe('repos')
+    expect(reads.sort()).toEqual(['local', 'remote-on'])
+  })
+
+  it('reads a repo again only when asked to', async () => {
+    await useLoom.getState().loadRepo('local')
+    await useLoom.getState().loadRepo('local')
+    expect(reads).toEqual(['local'])
+    await useLoom.getState().loadRepo('local', true)
+    expect(reads).toEqual(['local', 'local'])
+    expect(useLoom.getState().repos.local).toEqual({ status: 'ready', repo: { branch: 'main', changed: 2 } })
+  })
+})

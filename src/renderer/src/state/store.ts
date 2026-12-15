@@ -38,6 +38,7 @@ import { defaultGeneralRoot } from './general'
 import { dropAction, withCardIn, type BoardColumn } from './board'
 import { jobOfWorkKey, keyKept, NO_SELECTION, workKey, type WorkSelection } from './workspace'
 import { toggleWatched, watchCandidates, watchedJobs } from './watch'
+import { readable } from './repos'
 import { jobForCard } from './home'
 import { settlePending, withChoicesOf } from './chatChoices'
 
@@ -242,7 +243,8 @@ export interface LoomState {
   /** Changes a job's model, effort or mode, shown at once; an open session follows. Reverts and rejects on failure. */
   setJobChoices(jobId: string, patch: Partial<ChatChoices>): Promise<void>
   setDraftChoices(patch: Partial<ChatChoices>): void
-  loadRepo(projectId: string): Promise<void>
+  /** A repo's branch and changed-file count; `fresh` reads it again. */
+  loadRepo(projectId: string, fresh?: boolean): Promise<void>
   loadChanges(scope: CompareScope): Promise<void>
   /** Opens a diff tab, as a preview unless `keep`. */
   openCompare(scope: CompareScope, change: ChangeRef, keep?: boolean): Promise<void>
@@ -296,6 +298,10 @@ export interface LoomState {
   showBoard(): void
   /** Opens Watch: several jobs side by side, live. */
   showWatch(): void
+  /** Opens Repos: your repos by machine, and their chats started outside Loom. */
+  showRepos(): void
+  /** Reads the branch and changed files of every repo Loom can read now (never connecting to a workspace). */
+  refreshRepos(): void
   toggleWatch(jobId: string): void
   /** Drops a card on a board column: Start working, or the workflow step into that status (see `dropAction`). */
   moveCard(card: JiraCard, column: BoardColumn): Promise<void>
@@ -567,8 +573,9 @@ export const useLoom = create<LoomState>()((set, get) => ({
     await api().projects.showHidden(rootId)
   },
 
-  async loadRepo(projectId) {
-    if (get().repos[projectId]) return
+  async loadRepo(projectId, fresh = false) {
+    const current = get().repos[projectId]
+    if (current?.status === 'loading' || (current && !fresh)) return
     set((state) => ({ repos: { ...state.repos, [projectId]: { status: 'loading' } } }))
     // A folder git can't read is treated like one without git: no worktree option.
     const repo = await api()
@@ -936,6 +943,16 @@ export const useLoom = create<LoomState>()((set, get) => ({
   showHome() {
     set({ homeOpen: true })
     void get().ensureStandup()
+  },
+
+  showRepos() {
+    showTab(set, get, { kind: 'repos' })
+    get().refreshRepos()
+  },
+
+  refreshRepos() {
+    const { projects, hostStates } = get()
+    for (const project of projects) if (readable(project.hostId, hostStates)) void get().loadRepo(project.id, true)
   },
 
   showWatch() {

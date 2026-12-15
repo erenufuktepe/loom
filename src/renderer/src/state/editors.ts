@@ -16,6 +16,8 @@ export type EditorTab =
   | { kind: 'board' }
   /** Several jobs side by side, live. */
   | { kind: 'watch' }
+  /** Your repos by machine. */
+  | { kind: 'repos' }
   /** Where to add a project (`project`) or link a folder of repos (`root`): this computer or a Coder workspace. */
   | { kind: 'location-picker'; mode: 'project' | 'root' }
   | { kind: 'file'; scope: CompareScope; path: string; preview: boolean }
@@ -35,6 +37,8 @@ export function tabKey(tab: EditorTab): string {
       return 'board'
     case 'watch':
       return 'watch'
+    case 'repos':
+      return 'repos'
     case 'location-picker':
       return `location-picker:${tab.mode}`
     case 'file':
@@ -131,6 +135,8 @@ function tabName(tab: EditorTab, jobTitle: (jobId: string) => string | undefined
       return 'Board'
     case 'watch':
       return 'Watch'
+    case 'repos':
+      return 'Repos'
     case 'location-picker':
       return pickerTitle(tab.mode)
     case 'file':

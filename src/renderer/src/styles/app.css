@@ -3167,3 +3167,205 @@ a.button-link.primary {
     animation: none;
   }
 }
+
+/* Claude's suggested reply: one click sends it. */
+.suggestion-chip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  margin: 0 0 6px;
+  padding: 5px 10px;
+  border: 1px dashed #3a4a66;
+  border-radius: 999px;
+  background: rgba(55, 148, 255, 0.06);
+  color: #b8d0ff;
+  font-size: 12.5px;
+  text-align: left;
+  animation: watch-line 0.3s ease-out both;
+}
+
+.suggestion-chip:hover {
+  background: rgba(55, 148, 255, 0.14);
+  border-style: solid;
+}
+
+.suggestion-text {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.suggestion-mark {
+  color: var(--muted);
+}
+
+.suggestion-send {
+  margin-left: auto;
+  flex: none;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.watch-tile .suggestion-chip {
+  margin: 0 12px 6px;
+  max-width: calc(100% - 24px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .suggestion-chip {
+    animation: none;
+  }
+}
+
+/* Repos: your repos by machine, and a repo's outside chats. */
+.repos {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 22px 26px 0;
+  animation: home-enter 0.25s ease-out;
+}
+
+.repos-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.repos-head h2 {
+  margin: 0;
+  font-size: 20px;
+}
+
+.repos-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 360px;
+  gap: 22px;
+}
+
+.repos-machines {
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding-bottom: 20px;
+}
+
+.repos-machine {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+  overflow: hidden;
+}
+
+.repos-machine-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 14px;
+  border-bottom: 1px solid var(--line);
+}
+
+.repos-machine-name {
+  font-weight: 600;
+  color: var(--text-strong);
+}
+
+.repos-mono {
+  font-family: var(--mono);
+  font-size: 11.5px;
+}
+
+.repos-note {
+  margin: 0;
+  padding: 12px 14px;
+  color: var(--muted);
+}
+
+.repos-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 7px 14px;
+  border-bottom: 1px solid #1d1e21;
+  transition: background 0.15s ease;
+}
+
+.repos-row:hover,
+.repos-row.on {
+  background: var(--hover);
+}
+
+.repos-swatch {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--repo);
+}
+
+.repos-name {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-strong);
+  font-weight: 500;
+}
+
+.repos-row.on .repos-name {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.repos-dirty {
+  font-size: 12px;
+  color: var(--git-modified);
+}
+
+.repos-hidden {
+  display: block;
+  padding: 9px 14px;
+}
+
+.repos-aside {
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-bottom: 20px;
+}
+
+.repos-aside h3 {
+  margin: 0;
+  font-size: 14px;
+}
+
+.repos-aside p {
+  margin: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .repos,
+  .repos-row {
+    animation: none;
+    transition: none;
+  }
+}
+
+.repos-machine-head .repos-mono {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  direction: rtl;
+  text-align: left;
+}

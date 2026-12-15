@@ -417,7 +417,7 @@ describe('LoomServices with worktrees', () => {
   })
 
   it('reports whether a project is a repository', async () => {
-    await expect(handlers['projects.repo'](projectId())).resolves.toEqual({ branch: 'main' })
+    await expect(handlers['projects.repo'](projectId())).resolves.toEqual({ branch: 'main', changed: 0 })
   })
 
   it('starts a job on its own branch and opens its folder', async () => {
@@ -759,7 +759,7 @@ describe('LoomServices with a remote host', () => {
     writeFileSync(join(repo.path, 'README.md'), 'hello\nmore\n')
     const changes = await handlers['projects.changes'](project.id)
     expect(changes.map((c) => [c.path, c.status])).toEqual([['README.md', 'modified']])
-    await expect(handlers['projects.repo'](project.id)).resolves.toEqual({ branch: 'main' })
+    await expect(handlers['projects.repo'](project.id)).resolves.toEqual({ branch: 'main', changed: 1 })
   })
 
   it("puts a job's worktree under the workspace's home", async () => {

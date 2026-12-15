@@ -27,7 +27,8 @@ export class WorktreeManager {
     const inside = await this.git.tryRun(path, ['rev-parse', '--is-inside-work-tree'])
     if (inside?.trim() !== 'true') return null
     const branch = await this.git.tryRun(path, ['symbolic-ref', '--short', '-q', 'HEAD'])
-    return { branch: branch?.trim() || null }
+    const status = await this.git.tryRun(path, ['status', '--porcelain'])
+    return { branch: branch?.trim() || null, changed: status?.split('\n').filter((line) => line.trim()).length ?? 0 }
   }
 
   async create(projectPath: string, branch: string): Promise<Worktree> {

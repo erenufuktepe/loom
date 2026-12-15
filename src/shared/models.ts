@@ -135,6 +135,8 @@ export interface Worktree {
 export interface RepoInfo {
   /** Null when HEAD is detached. */
   branch: string | null
+  /** Files with uncommitted changes, untracked ones included. */
+  changed: number
 }
 
 export interface FileChange {
