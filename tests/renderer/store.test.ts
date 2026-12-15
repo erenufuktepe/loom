@@ -406,7 +406,7 @@ describe('store standup', () => {
     expect(sent).toHaveLength(1)
     expect(sent[0]![0]).toBe('standup')
     expect(sent[0]![1]).toMatch(/today's message from the configured standup bot/)
-    expect(sent[0]![1]).toMatch(/more than one, do not post/)
+    expect(sent[0]![1]).toMatch(/more than one, or I already replied in that thread today, do not post/)
     expect(useLoom.getState().standupPost).toEqual({ status: 'posting' })
   })
 
@@ -446,8 +446,24 @@ describe('store standup', () => {
     expect(useLoom.getState().standupPost).toEqual({ status: 'posted', link: 'https://team.slack.com/archives/C1/p2' })
   })
 
-  it('forgets the post when the standup is written again', async () => {
-    useLoom.setState({ standupPost: { status: 'posted', link: 'x' } })
+  it("keeps today's post when the standup is written again, so it can't be posted twice", async () => {
+    saved.set('loom.standup', JSON.stringify({ date: today(), jobId: 'old', posted: 'https://team.slack.com/archives/C1/p2' }))
+    useLoom.setState({ standupPost: { status: 'posted', link: 'https://team.slack.com/archives/C1/p2' } })
+    await useLoom.getState().writeStandup()
+    expect(useLoom.getState().standupPost).toEqual({ status: 'posted', link: 'https://team.slack.com/archives/C1/p2' })
+    expect(JSON.parse(saved.get('loom.standup')!).posted).toBe('https://team.slack.com/archives/C1/p2')
+  })
+
+  it('refuses to post again on a day already posted', async () => {
+    saved.set('loom.standup', JSON.stringify({ date: today(), jobId: 'new', posted: 'https://team.slack.com/archives/C1/p2' }))
+    useLoom.setState({ standupJobId: 'new', standupDraft: '*Today*', standupPost: null, jobs: { new: job('new', { status: 'idle' }) } })
+    await useLoom.getState().postStandup()
+    expect(sent).toEqual([])
+    expect(useLoom.getState().standupPost).toEqual({ status: 'posted', link: 'https://team.slack.com/archives/C1/p2' })
+  })
+
+  it("posts normally when yesterday's standup was posted", async () => {
+    saved.set('loom.standup', JSON.stringify({ date: '2020-01-01', jobId: 'old', posted: 'x' }))
     await useLoom.getState().writeStandup()
     expect(useLoom.getState().standupPost).toBeNull()
   })

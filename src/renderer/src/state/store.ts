@@ -82,7 +82,8 @@ const STANDUP_KEY = 'loom.standup'
 /** The yes the skill waits for before posting; it replies in the thread and gives the link. */
 const STANDUP_POST_MESSAGE =
   "Yes, post it now: reply in the thread of today's message from the configured standup bot in the configured channel, " +
-  'with the text exactly as shown. If there is no such message today, or more than one, do not post and say why. ' +
+  'with the text exactly as shown. If there is no such message today, or more than one, or I already replied in that ' +
+  'thread today, do not post and say why. ' +
   'Afterwards give the link to the posted reply.'
 
 /** The day's standup job, and the link to its reply in the thread once posted. */
@@ -997,6 +998,8 @@ export const useLoom = create<LoomState>()((set, get) => ({
   async postStandup() {
     const { standupJobId, standupDraft, standupPost } = get()
     if (!standupJobId || standupDraft === null || standupPost?.status === 'posting') return
+    const posted = postedToday()
+    if (posted) return set({ standupPost: { status: 'posted', link: posted } })
     set({ standupPost: { status: 'posting' } })
     try {
       await api().jobs.send(standupJobId, STANDUP_POST_MESSAGE)
@@ -1027,8 +1030,15 @@ export const useLoom = create<LoomState>()((set, get) => ({
         // Plan mode would stop the routine before it gathers anything.
         mode: draftChoices.mode === 'plan' ? 'default' : draftChoices.mode,
       })
-      set((state) => ({ jobs: { ...state.jobs, [job.id]: job }, standupJobId: job.id, standupDraft: null, standupPost: null }))
-      saveStandup({ date: localDay(), jobId: job.id })
+      // Posted already today: the new draft can't be posted again.
+      const posted = postedToday()
+      set((state) => ({
+        jobs: { ...state.jobs, [job.id]: job },
+        standupJobId: job.id,
+        standupDraft: null,
+        standupPost: posted ? { status: 'posted', link: posted } : null,
+      }))
+      saveStandup(posted ? { date: localDay(), jobId: job.id, posted } : { date: localDay(), jobId: job.id })
     } catch (error) {
       set({ standupError: errorText(error) })
     } finally {
@@ -1259,6 +1269,12 @@ function savedStandup(): SavedStandup | null {
   } catch {
     return null
   }
+}
+
+/** The link to today's posted standup; a day is posted at most once. */
+function postedToday(): string | null {
+  const saved = savedStandup()
+  return saved?.date === localDay() ? (saved.posted ?? null) : null
 }
 
 function saveStandup(entry: SavedStandup): void {
