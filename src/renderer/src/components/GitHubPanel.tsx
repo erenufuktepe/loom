@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import type { PullRequest, ReviewPullRequest } from '@shared/models'
+import type { PullRequest } from '@shared/models'
 import { useLoom } from '../state/store'
-import { timeAgo } from '../state/timeAgo'
+import { mineBadges, mineMeta, reviewBadges, reviewMeta, type Badge } from '../state/prBadges'
 import { ChevronIcon } from './Icons'
 
 const REFRESH_MS = 3 * 60_000
@@ -63,12 +63,6 @@ function PrSection({ title, count, children }: { title: string; count?: number; 
   )
 }
 
-interface Badge {
-  label: string
-  tone: 'ok' | 'bad' | 'wait' | 'muted'
-  title?: string
-}
-
 function PrList<T extends PullRequest>({
   prs,
   empty,
@@ -107,46 +101,4 @@ function PrList<T extends PullRequest>({
       ))}
     </ul>
   )
-}
-
-const repoName = (pr: PullRequest) => pr.repo.split('/').pop() ?? pr.repo
-
-function mineMeta(pr: PullRequest): string {
-  return [repoName(pr), timeAgo(pr.updatedAt)].join(' · ')
-}
-
-function reviewMeta(pr: ReviewPullRequest): string {
-  return [repoName(pr), pr.author && `@${pr.author}`, timeAgo(pr.updatedAt)].filter(Boolean).join(' · ')
-}
-
-const people = (verb: string, logins: string[]) => (logins.length ? `${verb} by ${logins.join(', ')}` : undefined)
-
-/** Your PR: draft or its review state (hover: who), then its checks. */
-function mineBadges(pr: PullRequest): Badge[] {
-  const review: Badge = pr.draft
-    ? { label: 'Draft', tone: 'muted' }
-    : pr.reviewState === 'approved'
-      ? { label: 'Approved', tone: 'ok', title: people('Approved', pr.approvedBy) }
-      : pr.reviewState === 'changes-requested'
-        ? { label: 'Changes requested', tone: 'bad', title: people('Changes requested', pr.changesRequestedBy) }
-        : { label: 'Review needed', tone: 'muted' }
-  return [review, ...checksBadge(pr)]
-}
-
-/** A PR you review: your own status on it, then its checks. */
-function reviewBadges(pr: ReviewPullRequest): Badge[] {
-  const mine: Record<ReviewPullRequest['review'], Badge> = {
-    requested: { label: 'Requested', tone: 'wait', title: 'Your review is requested' },
-    approved: { label: 'You approved', tone: 'ok' },
-    'changes-requested': { label: 'You requested changes', tone: 'bad' },
-    commented: { label: 'You commented', tone: 'muted' },
-  }
-  return [mine[pr.review], ...checksBadge(pr)]
-}
-
-function checksBadge(pr: PullRequest): Badge[] {
-  if (pr.checks === 'passing') return [{ label: '✓ Checks', tone: 'ok', title: 'Checks passed' }]
-  if (pr.checks === 'failing') return [{ label: '✗ Checks', tone: 'bad', title: 'Checks failed' }]
-  if (pr.checks === 'running') return [{ label: '● Checks', tone: 'wait', title: 'Checks running' }]
-  return []
 }

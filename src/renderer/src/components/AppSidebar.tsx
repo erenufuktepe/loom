@@ -1,0 +1,146 @@
+import { useMemo, type CSSProperties } from 'react'
+import type { Job } from '@shared/models'
+import { sidebarGroups } from '../state/home'
+import { connectionText, needsStart } from '../state/hosts'
+import { jobLabel } from '../state/jobLabel'
+import { projectColour } from '../state/projectColour'
+import { useLoom } from '../state/store'
+import { LinkFolderIcon, PlusIcon } from './Icons'
+import { HostDot, StatusDot } from './StatusDot'
+import { useNow } from './useNow'
+
+/** The home layout's sidebar: New job, Home, every job by what it needs, your repos and machines. */
+export function AppSidebar() {
+  const jobs = useLoom((s) => s.jobs)
+  const projects = useLoom((s) => s.projects)
+  const homeOpen = useLoom((s) => s.homeOpen)
+  const showHome = useLoom((s) => s.showHome)
+  const showNewJob = useLoom((s) => s.showNewJob)
+  const now = useNow(60_000)
+  const groups = useMemo(
+    () => sidebarGroups(Object.values(jobs), new Set(projects.map((project) => project.id)), now),
+    [jobs, projects, now],
+  )
+  const waiting = groups.needsYou.filter((job) => job.status === 'needs-approval').length
+
+  return (
+    <nav className="app-sidebar" aria-label="Loom">
+      <div className="app-brand">
+        <span className="app-mark" aria-hidden>
+          L
+        </span>
+        Loom
+      </div>
+      <button className="app-new-job" onClick={() => showNewJob(null)} disabled={projects.length === 0}>
+        New job
+      </button>
+      <button className={`app-nav${homeOpen ? ' on' : ''}`} onClick={showHome} aria-current={homeOpen ? 'page' : undefined}>
+        Home
+        {waiting > 0 && <span className="app-badge">{waiting}</span>}
+      </button>
+      <div className="app-sidebar-scroll">
+        <JobGroup title="Needs you" jobs={groups.needsYou} />
+        <JobGroup title="Working" jobs={groups.working} />
+        <JobGroup title="Recent" jobs={groups.recent} />
+        <RepoList />
+      </div>
+      <Machines />
+    </nav>
+  )
+}
+
+function JobGroup({ title, jobs }: { title: string; jobs: Job[] }) {
+  if (jobs.length === 0) return null
+  return (
+    <section className="app-group">
+      <h2 className="app-group-title">{title}</h2>
+      {jobs.map((job) => (
+        <JobRow key={job.id} job={job} />
+      ))}
+    </section>
+  )
+}
+
+function JobRow({ job }: { job: Job }) {
+  const activity = useLoom((s) => s.activities[job.id])
+  const on = useLoom((s) => !s.homeOpen && s.activeJobId === job.id)
+  const repo = useLoom((s) => s.projects.find((project) => project.id === job.projectId)?.name)
+  const openJob = useLoom((s) => s.openJob)
+  const label = jobLabel(job, activity)
+  return (
+    <button className={`app-job${on ? ' on' : ''}`} onClick={() => void openJob(job.id)} title={job.title}>
+      <StatusDot status={job.status} title={label.line} />
+      <span className="app-job-text">
+        <span className="app-job-title">{job.title}</span>
+        <span className="app-job-sub">{[repo, label.short].filter(Boolean).join(' · ')}</span>
+      </span>
+    </button>
+  )
+}
+
+function RepoList() {
+  const projects = useLoom((s) => s.projects)
+  const openProjectChat = useLoom((s) => s.openProjectChat)
+  const showLocationPicker = useLoom((s) => s.showLocationPicker)
+  return (
+    <section className="app-group">
+      <h2 className="app-group-title">
+        Repos
+        <span className="spacer" />
+        <button className="icon-button" onClick={() => showLocationPicker('root')} title="Link a folder of repos">
+          <LinkFolderIcon size={14} />
+        </button>
+        <button className="icon-button" onClick={() => showLocationPicker('project')} title="Add a project folder">
+          <PlusIcon size={14} />
+        </button>
+      </h2>
+      {projects.length === 0 && <p className="app-note">Add a project or link a folder of repos to start.</p>}
+      {projects.map((project) => (
+        <button
+          key={project.id}
+          className="app-repo"
+          onClick={() => openProjectChat(project.id)}
+          title={`Open the latest conversation in ${project.name}`}
+          style={{ '--repo-colour': projectColour(project.id) } as CSSProperties}
+        >
+          <span className="app-repo-swatch" aria-hidden />
+          {project.name}
+        </button>
+      ))}
+    </section>
+  )
+}
+
+function Machines() {
+  const hosts = useLoom((s) => s.hosts)
+  const hostStates = useLoom((s) => s.hostStates)
+  const startHost = useLoom((s) => s.startHost)
+  const auth = useLoom((s) => s.auth)
+  return (
+    <footer className="app-machines">
+      <span className="app-machine">
+        <HostDot connection="connected" />
+        This computer
+      </span>
+      {hosts.map((host) => {
+        const state = hostStates[host.id]
+        const connection = state?.connection ?? 'idle'
+        return (
+          <span key={host.id} className="app-machine" title={state?.message ?? host.workspace}>
+            <HostDot connection={connection} />
+            {host.label}
+            <span className="spacer" />
+            {connection === 'stopped' ? (
+              <button className="small" onClick={() => void startHost(host.id)}>
+                Start
+              </button>
+            ) : (
+              <span className="muted">{needsStart(hostStates, host.id) ? 'Starting…' : connectionText(connection)}</span>
+            )}
+          </span>
+        )
+      })}
+      <span className="app-account muted">{auth.status === 'ok' ? auth.label : 'Not logged in'}</span>
+    </footer>
+  )
+}

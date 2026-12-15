@@ -1,0 +1,324 @@
+import { useEffect, useMemo, type CSSProperties, type ReactNode } from 'react'
+import type { JiraCard, Job, PermissionRequest } from '@shared/models'
+import { homeHeadline, homeSections, permissionSummary } from '../state/home'
+import { hostLabel } from '../state/hosts'
+import { formatDuration, jobLabel } from '../state/jobLabel'
+import { homePullRequests } from '../state/prBadges'
+import { projectColour } from '../state/projectColour'
+import { useLoom } from '../state/store'
+import { StandupPanel } from './StandupPanel'
+import { useNow } from './useNow'
+
+const REFRESH_MS = 3 * 60_000
+
+/** Your day on one screen: what needs you, what's working and done, then Jira, pull requests and the standup. */
+export function HomeView() {
+  const jobs = useLoom((s) => s.jobs)
+  const projects = useLoom((s) => s.projects)
+  const showNewJob = useLoom((s) => s.showNewJob)
+  const now = useNow(1000)
+  const sections = useMemo(
+    () => homeSections(Object.values(jobs), new Set(projects.map((project) => project.id)), now),
+    [jobs, projects, now],
+  )
+  const attention = sections.needsYou.length + sections.failed.length
+
+  return (
+    <div className="home">
+      <header className="home-head">
+        <div>
+          <span className="home-date">{new Date(now).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}</span>
+          <h1>{homeHeadline(sections.working.length, sections.needsYou.length)}</h1>
+        </div>
+        <span className="spacer" />
+        <button className="primary" onClick={() => showNewJob(null)} disabled={projects.length === 0}>
+          New job
+        </button>
+      </header>
+
+      {attention > 0 && (
+        <HomeSection title="Needs you" count={attention} tone="attention">
+          {sections.needsYou.map((job) => (
+            <AskRows key={job.id} job={job} now={now} />
+          ))}
+          {sections.failed.map((job) => (
+            <FailedRow key={job.id} job={job} />
+          ))}
+        </HomeSection>
+      )}
+
+      <div className="home-columns">
+        <div className="home-column">
+          <HomeSection title="Working" count={sections.working.length}>
+            {sections.working.length === 0 && <p className="home-empty">No job is working right now.</p>}
+            {sections.working.map((job) => (
+              <WorkingRow key={job.id} job={job} now={now} />
+            ))}
+          </HomeSection>
+          {sections.ready.length > 0 && (
+            <HomeSection title="Ready to review" count={sections.ready.length}>
+              {sections.ready.map((job) => (
+                <ReadyRow key={job.id} job={job} />
+              ))}
+            </HomeSection>
+          )}
+        </div>
+        <div className="home-column">
+          <HomeJira />
+          <HomePullRequests />
+          <div className="home-card home-standup">
+            <StandupPanel />
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function HomeSection(props: { title: string; count?: number; tone?: 'attention'; children: ReactNode }) {
+  return (
+    <section className={`home-section${props.tone ? ` ${props.tone}` : ''}`}>
+      <h2>
+        {props.title}
+        {props.count !== undefined && <span className="home-count">{props.count}</span>}
+      </h2>
+      {props.children}
+    </section>
+  )
+}
+
+/** A job's repo name and colour, for the small label rows carry. */
+function useRepo(job: Job): { name: string; host: string; style: CSSProperties } {
+  const project = useLoom((s) => s.projects.find((p) => p.id === job.projectId))
+  const hosts = useLoom((s) => s.hosts)
+  return {
+    name: project?.name ?? '',
+    host: hostLabel(hosts, project?.hostId ?? null),
+    style: { '--repo-colour': projectColour(job.projectId) } as CSSProperties,
+  }
+}
+
+/** One row per pending approval of the job, answered in place. */
+function AskRows({ job, now }: { job: Job; now: number }) {
+  const permissions = useLoom((s) => s.permissions)
+  const requests = useMemo(() => Object.values(permissions).filter((request) => request.jobId === job.id), [permissions, job.id])
+  if (requests.length === 0) return <AskRow job={job} request={null} now={now} />
+  return (
+    <>
+      {requests.map((request) => (
+        <AskRow key={request.id} job={job} request={request} now={now} />
+      ))}
+    </>
+  )
+}
+
+function AskRow({ job, request, now }: { job: Job; request: PermissionRequest | null; now: number }) {
+  const respond = useLoom((s) => s.respond)
+  const openJob = useLoom((s) => s.openJob)
+  const repo = useRepo(job)
+  const since = ` · waiting ${formatDuration(now - job.updatedAt)}`
+  return (
+    <div className="home-row is-ask" role="alertdialog" aria-label={`${job.title}: allow ${request?.toolName ?? 'tool'}?`}>
+      <span className="home-pulse" aria-hidden />
+      <div className="home-row-text">
+        <span className="home-row-meta">
+          <strong>{job.title}</strong> · {repo.name} on {repo.host}
+          {since}
+        </span>
+        {request && (
+          <code className="home-command">
+            {request.toolName} {permissionSummary(request)}
+          </code>
+        )}
+      </div>
+      {request && (
+        <>
+          <button className="primary" onClick={() => void respond(request.id, 'allow')}>
+            Allow
+          </button>
+          <button onClick={() => void respond(request.id, 'allow-session')} title={`Allow ${request.toolName} for the rest of this job`}>
+            For this job
+          </button>
+          <button onClick={() => void respond(request.id, 'deny')}>Deny</button>
+        </>
+      )}
+      <button className="ghost" onClick={() => void openJob(job.id)}>
+        Open ›
+      </button>
+    </div>
+  )
+}
+
+function FailedRow({ job }: { job: Job }) {
+  const openJob = useLoom((s) => s.openJob)
+  const repo = useRepo(job)
+  return (
+    <div className="home-row is-failed">
+      <span className="home-failed-dot" aria-hidden />
+      <span className="home-row-meta">
+        <strong>{job.title}</strong> · {repo.name} · failed {clock(job.updatedAt)}
+      </span>
+      <span className="spacer" />
+      <button className="ghost" onClick={() => void openJob(job.id)}>
+        Open ›
+      </button>
+    </div>
+  )
+}
+
+function WorkingRow({ job, now }: { job: Job; now: number }) {
+  const activity = useLoom((s) => s.activities[job.id])
+  const openJob = useLoom((s) => s.openJob)
+  const repo = useRepo(job)
+  const label = jobLabel(job, activity)
+  return (
+    <button className="home-row is-job" onClick={() => void openJob(job.id)} style={repo.style}>
+      <span className="home-repo-badge">{repo.name.slice(0, 2).toUpperCase()}</span>
+      <span className="home-row-text">
+        <span className="home-row-title">{job.title}</span>
+        <span className={`home-activity${job.status === 'running' ? ' live' : ''}`}>{label.line}</span>
+      </span>
+      <span className="home-row-side">{repo.host}</span>
+      <span className="home-timer">{job.turnStartedAt ? formatDuration(now - job.turnStartedAt) : ''}</span>
+    </button>
+  )
+}
+
+function ReadyRow({ job }: { job: Job }) {
+  const openJob = useLoom((s) => s.openJob)
+  const repo = useRepo(job)
+  return (
+    <button className="home-row is-job" onClick={() => void openJob(job.id)} style={repo.style}>
+      <span className="home-done" aria-hidden>
+        ✓
+      </span>
+      <span className="home-row-text">
+        <span className="home-row-title">{job.title}</span>
+        <span className="home-row-meta">
+          {[repo.name, job.worktree?.branch, `finished ${clock(job.updatedAt)}`].filter(Boolean).join(' · ')}
+        </span>
+      </span>
+      <span className="home-row-action">Review</span>
+    </button>
+  )
+}
+
+function HomeJira() {
+  const jira = useLoom((s) => s.jira)
+  const cards = useLoom((s) => s.jiraCards)
+  const connectJira = useLoom((s) => s.connectJira)
+  const loadJiraCards = useLoom((s) => s.loadJiraCards)
+  const connected = jira?.state === 'connected'
+
+  useEffect(() => {
+    if (!connected) return
+    const timer = setInterval(() => void loadJiraCards(false), REFRESH_MS)
+    return () => clearInterval(timer)
+  }, [connected, loadJiraCards])
+
+  if (!jira) return null
+  let body: ReactNode
+  if (jira.state !== 'connected') {
+    body =
+      jira.state === 'disconnected' ? (
+        <div className="home-card">
+          <p className="home-empty">See your To do cards here and start jobs from them.</p>
+          <button onClick={() => void connectJira()}>Connect Jira</button>
+        </div>
+      ) : (
+        <p className="home-empty">Finish connecting Jira in the classic layout's Work panel.</p>
+      )
+  } else if (cards.status === 'error') {
+    body = <p className="home-empty error-text">{cards.message}</p>
+  } else if (cards.status !== 'ready') {
+    body = <p className="home-empty">Loading cards…</p>
+  } else {
+    const todo = cards.cards.filter((card) => card.stage === 'todo')
+    const inProgress = cards.cards.length - todo.length
+    body = (
+      <>
+        {todo.length === 0 && <p className="home-empty">Nothing in To do.</p>}
+        {todo.slice(0, 4).map((card) => (
+          <CardRow key={card.key} card={card} />
+        ))}
+        {inProgress > 0 && <p className="home-empty">{inProgress} in progress</p>}
+      </>
+    )
+  }
+  return <HomeSection title="Jira · up next">{body}</HomeSection>
+}
+
+function CardRow({ card }: { card: JiraCard }) {
+  const startWorking = useLoom((s) => s.startWorking)
+  const startFromCard = useLoom((s) => s.startFromCard)
+  const starting = useLoom((s) => Boolean(s.startingCards[card.key]))
+  const error = useLoom((s) => s.cardErrors[card.key])
+  return (
+    <div className="home-row is-card">
+      <a className="home-row-text" href={card.url} target="_blank" rel="noreferrer" title={`Open ${card.key} in Jira`}>
+        <span className="home-card-key">
+          {card.key} · {card.status}
+        </span>
+        <span className="home-row-title">{card.summary}</span>
+        {error && <span className="error-text">{error}</span>}
+      </a>
+      <button className="ghost" onClick={() => startFromCard(card)} title="Choose the repo, branch and prompt first">
+        Set up…
+      </button>
+      <button className="accent" onClick={() => void startWorking(card)} disabled={starting}>
+        {starting ? 'Starting…' : 'Start working'}
+      </button>
+    </div>
+  )
+}
+
+function HomePullRequests() {
+  const pullRequests = useLoom((s) => s.pullRequests)
+  const loadPullRequests = useLoom((s) => s.loadPullRequests)
+
+  useEffect(() => {
+    const timer = setInterval(() => void loadPullRequests(), REFRESH_MS)
+    return () => clearInterval(timer)
+  }, [loadPullRequests])
+
+  if (!pullRequests) return null
+  if (pullRequests.state === 'unavailable') {
+    return (
+      <HomeSection title="Pull requests">
+        <p className="home-empty">{pullRequests.message}</p>
+      </HomeSection>
+    )
+  }
+  const rows = homePullRequests(pullRequests.mine, pullRequests.reviewing, 6)
+  return (
+    <HomeSection title="Pull requests" count={pullRequests.mine.length + pullRequests.reviewing.length}>
+      {rows.length === 0 && <p className="home-empty">No open pull requests.</p>}
+      {rows.length > 0 && (
+        <div className="home-list">
+          {rows.map(({ pr, meta, badges }) => (
+            <a key={pr.url} className="home-pr" href={pr.url} target="_blank" rel="noreferrer" title={`${pr.repo}#${pr.number}`}>
+              <span className="home-row-text">
+                <span className="home-row-title">{pr.title}</span>
+                <span className="home-row-meta">
+                  #{pr.number} · {meta}
+                </span>
+              </span>
+              <span className="pr-badges">
+                {badges.map((badge) => (
+                  <span key={badge.label} className={`pr-badge ${badge.tone}`} title={badge.title}>
+                    {badge.label}
+                  </span>
+                ))}
+              </span>
+            </a>
+          ))}
+        </div>
+      )}
+    </HomeSection>
+  )
+}
+
+/** "14:05": when something happened today, in the user's own clock format. */
+function clock(at: number): string {
+  return new Date(at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
+}

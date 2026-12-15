@@ -70,6 +70,8 @@ export type OpenFile =
 
 export type SideView = 'jobs' | 'explorer' | 'scm'
 export type DiffLayout = 'split' | 'inline'
+/** `home`: the sidebar and Home screen; `classic`: VS Code's activity bar, side bars and status bar. */
+export type Layout = 'home' | 'classic'
 
 type CoderWorkspacesView =
   | { status: 'idle' }
@@ -185,6 +187,9 @@ export interface LoomState {
   outsideSessions: Record<string, OutsideSessions>
   /** Posting the draft in today's standup thread (through the skill), and how it went. */
   standupPost: StandupPost | null
+  layout: Layout
+  /** Home shows in place of the editor area (home layout only); opening any tab hides it. */
+  homeOpen: boolean
 
   init(): Promise<void>
   checkAuth(): Promise<void>
@@ -255,6 +260,9 @@ export interface LoomState {
   toggleSideBar(): void
   toggleRightPanel(): void
   setDiffLayout(layout: DiffLayout): void
+  /** Switches between the home and classic layouts; remembered across restarts. */
+  setLayout(layout: Layout): void
+  showHome(): void
   showNewJob(projectId: string | null, draft?: JobDraft): void
   createJob(input: Parameters<typeof window.loom.jobs.create>[0]): Promise<void>
   send(jobId: string, text: string): Promise<void>
@@ -294,6 +302,7 @@ export interface LoomState {
 const api = () => window.loom
 
 const DIFF_LAYOUT_KEY = 'loom.diffLayout'
+const LAYOUT_KEY = 'loom.layout'
 
 const DEFAULT_CHOICES: ChatChoices = { model: null, effort: null, mode: 'auto' }
 
@@ -364,6 +373,8 @@ export const useLoom = create<LoomState>()((set, get) => ({
   standupDraft: null,
   standupPost: null,
   outsideSessions: {},
+  layout: globalThis.localStorage?.getItem(LAYOUT_KEY) === 'classic' ? 'classic' : 'home',
+  homeOpen: true,
 
   async init() {
     api().onEvent((event) => get().apply(event))
@@ -383,7 +394,7 @@ export const useLoom = create<LoomState>()((set, get) => ({
       permissions: Object.fromEntries(pending.map((request) => [request.id, request])),
     })
     void get().loadPullRequests()
-    if (get().rightPanelOpen) void get().ensureStandup()
+    if (standupShowing(get())) void get().ensureStandup()
     void get().loadHosts()
     void api()
       .jira.status()
@@ -773,6 +784,7 @@ export const useLoom = create<LoomState>()((set, get) => ({
     })
     const next = get().activeTab
     if (next) get().activateTab(next)
+    else set({ homeOpen: true })
   },
 
   setSideView(view, toggle = false) {
@@ -795,6 +807,17 @@ export const useLoom = create<LoomState>()((set, get) => ({
   setDiffLayout(layout) {
     localStorage.setItem(DIFF_LAYOUT_KEY, layout)
     set({ diffLayout: layout })
+  },
+
+  setLayout(layout) {
+    globalThis.localStorage?.setItem(LAYOUT_KEY, layout)
+    set((state) => ({ layout, homeOpen: layout === 'home' && (state.homeOpen || state.activeTab === null) }))
+    if (standupShowing(get())) void get().ensureStandup()
+  },
+
+  showHome() {
+    set({ homeOpen: true })
+    void get().ensureStandup()
   },
 
   showNewJob(projectId, draft) {
@@ -1244,7 +1267,7 @@ function showTab(set: Setter, get: () => LoomState, tab: EditorTab): void {
     const openKeys = new Set(tabs.map(tabKey))
     const openFiles = Object.fromEntries(Object.entries(state.openFiles).filter(([key]) => openKeys.has(key)))
     const compares = Object.fromEntries(Object.entries(state.compares).filter(([key]) => openKeys.has(key)))
-    return { tabs, activeTab: tabKey(tab), openFiles, compares, ...contextOf(state, tab) }
+    return { tabs, activeTab: tabKey(tab), openFiles, compares, homeOpen: false, ...contextOf(state, tab) }
   })
   loadSideBar(get, !sameScope(before, workScope(get())))
   checkHostAuthOnce(get, tabScope(tab))
@@ -1274,6 +1297,11 @@ function contextOf(state: LoomState, tab: EditorTab): Partial<LoomState> {
 }
 
 /** Loads what the side bar shows for the current folder; `fresh` re-reads the change list even if it's loaded. */
+/** Whether the standup is on screen: in the right panel (classic) or on Home. */
+function standupShowing(state: Pick<LoomState, 'layout' | 'homeOpen' | 'rightPanelOpen'>): boolean {
+  return state.layout === 'home' ? state.homeOpen : state.rightPanelOpen
+}
+
 function loadSideBar(get: () => LoomState, fresh: boolean): void {
   const state = get()
   const scope = workScope(state)

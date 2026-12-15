@@ -31,12 +31,19 @@ export function StatusBar() {
   const setSideView = useLoom((s) => s.setSideView)
   const hosts = useLoom((s) => s.hosts)
   const hostStates = useLoom((s) => s.hostStates)
+  const layout = useLoom((s) => s.layout)
+  const setLayout = useLoom((s) => s.setLayout)
 
   return (
     <footer className="statusbar">
       <span className="status-brand">Loom</span>
       {where && (
-        <button className="status-item" onClick={() => setSideView('scm')} title="Show Source Control">
+        <button
+          className="status-item"
+          onClick={() => setSideView('scm')}
+          disabled={layout === 'home'}
+          title={layout === 'home' ? undefined : 'Show Source Control'}
+        >
           <BranchIcon size={13} />
           {where}
           {changed ? ` · ${changed} changed` : ''}
@@ -66,6 +73,13 @@ export function StatusBar() {
       <span className="status-item">
         {running} running · {queued} queued
       </span>
+      <button
+        className="status-item"
+        onClick={() => setLayout(layout === 'home' ? 'classic' : 'home')}
+        title={layout === 'home' ? 'Switch to the classic layout (VS Code style)' : 'Switch to the home layout'}
+      >
+        {layout === 'home' ? 'Classic layout' : 'Home layout'}
+      </button>
       {costVisible && (
         <span className="status-item" title="Cost reported by Claude Code across all jobs">
           ${cost.toFixed(2)}

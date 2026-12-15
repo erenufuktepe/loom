@@ -527,3 +527,54 @@ describe('store standup', () => {
     expect(transcriptCalls).toBe(0)
   })
 })
+
+describe('store home layout', () => {
+  let saved: Map<string, string>
+
+  beforeEach(() => {
+    saved = new Map()
+    ;(globalThis as { localStorage?: unknown }).localStorage = {
+      getItem: (key: string) => saved.get(key) ?? null,
+      setItem: (key: string, value: string) => saved.set(key, value),
+    }
+    ;(globalThis as { window?: unknown }).window = { loom: {} as unknown as LoomApi, confirm: () => true }
+    useLoom.setState({
+      layout: 'home',
+      homeOpen: true,
+      // A standup already chosen for today, so showing Home starts nothing.
+      standupJobId: 'standup',
+      tabs: [{ kind: 'new-job' }],
+      activeTab: null,
+      activeJobId: null,
+      activeProjectId: null,
+      openFiles: {},
+      compares: {},
+      projects: [],
+    })
+  })
+
+  afterEach(() => {
+    delete (globalThis as { localStorage?: unknown }).localStorage
+  })
+
+  it('hides Home when a tab opens and shows it again from the sidebar', () => {
+    useLoom.getState().activateTab('new-job')
+    expect(useLoom.getState().homeOpen).toBe(false)
+    useLoom.getState().showHome()
+    expect(useLoom.getState().homeOpen).toBe(true)
+  })
+
+  it('goes back to Home when the last tab closes', () => {
+    useLoom.getState().activateTab('new-job')
+    useLoom.getState().closeTab('new-job')
+    expect(useLoom.getState()).toMatchObject({ tabs: [], activeTab: null, homeOpen: true })
+  })
+
+  it('remembers the layout and opens Home when switching back with no tab open', () => {
+    useLoom.setState({ homeOpen: false })
+    useLoom.getState().setLayout('classic')
+    expect(saved.get('loom.layout')).toBe('classic')
+    useLoom.getState().setLayout('home')
+    expect(useLoom.getState()).toMatchObject({ layout: 'home', homeOpen: true })
+  })
+})

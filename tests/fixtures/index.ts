@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import type { LoomEvent } from '@shared/models'
+import type { Job, LoomEvent } from '@shared/models'
 import type { ServiceHost } from '../../src/main/LoomServices'
 import type { Options, Query, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { QueryFn, Session, SessionConfig, SessionEvent } from '../../src/main/agent/AgentSession'
@@ -273,4 +273,29 @@ export function tempRepo(files: Record<string, string> = { 'README.md': 'hello\n
   git('add', '-A')
   git('commit', '-q', '-m', 'first')
   return { path, git, cleanup: () => rmSync(path, { recursive: true, force: true, maxRetries: 5 }) }
+}
+
+/** A job with every field filled in; `patch` sets the ones a test cares about. */
+export function fakeJob(id: string, patch: Partial<Job> = {}): Job {
+  return {
+    id,
+    projectId: 'p',
+    title: id,
+    titleSource: 'auto',
+    kind: 'chat',
+    skill: null,
+    jiraKey: null,
+    worktree: null,
+    sessionId: null,
+    status: 'idle',
+    costUsd: 0,
+    turnStartedAt: null,
+    lastOutcome: null,
+    model: null,
+    effort: null,
+    mode: 'auto',
+    createdAt: 1,
+    updatedAt: 1,
+    ...patch,
+  }
 }
