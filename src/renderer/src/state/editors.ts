@@ -12,6 +12,8 @@ export type EditorTab =
   /** A general chat not yet started: it runs above your repos (see `state/general.ts`) and can start jobs in them. */
   | { kind: 'general' }
   | { kind: 'new-job' }
+  /** Your Jira cards in a column per status. */
+  | { kind: 'board' }
   /** Where to add a project (`project`) or link a folder of repos (`root`): this computer or a Coder workspace. */
   | { kind: 'location-picker'; mode: 'project' | 'root' }
   | { kind: 'file'; scope: CompareScope; path: string; preview: boolean }
@@ -27,6 +29,8 @@ export function tabKey(tab: EditorTab): string {
       return 'general'
     case 'new-job':
       return 'new-job'
+    case 'board':
+      return 'board'
     case 'location-picker':
       return `location-picker:${tab.mode}`
     case 'file':
@@ -119,6 +123,8 @@ function tabName(tab: EditorTab, jobTitle: (jobId: string) => string | undefined
       return 'New chat'
     case 'new-job':
       return 'New job'
+    case 'board':
+      return 'Board'
     case 'location-picker':
       return pickerTitle(tab.mode)
     case 'file':

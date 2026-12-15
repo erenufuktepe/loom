@@ -35,6 +35,8 @@ import { compareKey, isDirty, toCompareFile, type ChangeRef, type CompareFile } 
 import { closeTabs, closesWithProject, latestJobId, newChatProjectId, openTab, pinTab, sameScope, tabKey, tabScope, type EditorTab } from './editors'
 import { hostsToDropOnLeave } from './picker'
 import { defaultGeneralRoot } from './general'
+import { dropAction, withCardIn, type BoardColumn } from './board'
+import { jobForCard } from './home'
 import { settlePending, withChoicesOf } from './chatChoices'
 
 export interface JobDraft {
@@ -169,6 +171,8 @@ export interface LoomState {
   cardErrors: Record<string, string>
   /** Cards whose Start working is under way, by card key: a second click does nothing. */
   startingCards: Record<string, true>
+  /** Cards Jira is moving to another board column, by card key. */
+  movingCards: Record<string, true>
   /** The last choices used: a new job's and the mode of jobs that never chose one. Defaults until loaded. */
   chatChoices: ChatChoices
   /** The empty chat's and New job form's choices, used when the job is created. */
@@ -272,6 +276,10 @@ export interface LoomState {
   /** Switches between the home and classic layouts; remembered across restarts. */
   setLayout(layout: Layout): void
   showHome(): void
+  /** Opens the Jira board: your cards in a column per status. */
+  showBoard(): void
+  /** Drops a card on a board column: Start working, or the workflow step into that status (see `dropAction`). */
+  moveCard(card: JiraCard, column: BoardColumn): Promise<void>
   showNewJob(projectId: string | null, draft?: JobDraft): void
   createJob(input: Parameters<typeof window.loom.jobs.create>[0]): Promise<void>
   send(jobId: string, text: string): Promise<void>
@@ -372,6 +380,7 @@ export const useLoom = create<LoomState>()((set, get) => ({
   jiraBusy: false,
   cardErrors: {},
   startingCards: {},
+  movingCards: {},
   chatChoices: DEFAULT_CHOICES,
   draftChoices: DEFAULT_CHOICES,
   draftTouched: false,
@@ -855,6 +864,37 @@ export const useLoom = create<LoomState>()((set, get) => ({
   showHome() {
     set({ homeOpen: true })
     void get().ensureStandup()
+  },
+
+  showBoard() {
+    showTab(set, get, { kind: 'board' })
+    if (get().jira?.state === 'connected' && get().jiraCards.status !== 'ready') void get().loadJiraCards(false)
+  },
+
+  async moveCard(card, column) {
+    const state = get()
+    if (state.movingCards[card.key] || state.startingCards[card.key]) return
+    const action = dropAction(card, column, jobForCard(Object.values(state.jobs), card.key) !== null)
+    if (action === 'none') return
+    if (action === 'start') return get().startWorking(card)
+    set((current) => ({
+      movingCards: { ...current.movingCards, [card.key]: true },
+      cardErrors: withoutKey(current.cardErrors, card.key),
+      jiraCards:
+        current.jiraCards.status === 'ready'
+          ? { ...current.jiraCards, cards: withCardIn(current.jiraCards.cards, card.key, column) }
+          : current.jiraCards,
+    }))
+    let failure: string | null = null
+    try {
+      await api().jira.moveTo(card.key, column.status)
+    } catch (error) {
+      failure = errorText(error)
+    }
+    set((current) => ({ movingCards: withoutKey(current.movingCards, card.key) }))
+    // Jira's answer replaces the guess, and puts the card back when the move failed.
+    await get().loadJiraCards(true)
+    if (failure) set((current) => ({ cardErrors: { ...current.cardErrors, [card.key]: failure } }))
   },
 
   showNewJob(projectId, draft) {

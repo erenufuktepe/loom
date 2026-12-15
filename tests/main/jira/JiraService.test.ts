@@ -68,6 +68,7 @@ describe('JiraService', () => {
     expect(search.args).toMatchObject({ cloudId: 'c1', maxResults: 100 })
     expect(search.args.jql).toContain('assignee = currentUser()')
     expect(search.args.jql).toContain('statusCategory in ("To Do", "In Progress")')
+    expect(search.args.jql).toContain('statusCategory = Done AND updated >= -14d')
   })
 
   it('serves from cache until it is stale or a refresh is asked for', async () => {
@@ -172,6 +173,15 @@ describe('JiraService', () => {
       await expect(before).resolves.toEqual([expect.objectContaining({ key: 'APP-1', stage: 'in-progress' })])
       await expect(service.cards()).resolves.toEqual([expect.objectContaining({ stage: 'in-progress' })])
       expect(searches()).toBe(2)
+    })
+
+    it('moves to a named status with the step into it, whatever its category', async () => {
+      await connectTo(acme)
+      const to = (id: string, name: string) => ({ id, name: `Go ${id}`, to: { name, statusCategory: { key: 'indeterminate' } } })
+      mcp.responses.set('getTransitionsForJiraIssue', { transitions: [to('21', 'Doing'), to('41', 'In Review')] })
+      await service.moveTo('APP-1', 'In Review')
+      expect(mcp.calls.find((c) => c.name === 'transitionJiraIssue')!.args).toMatchObject({ transition: { id: '41' } })
+      await expect(service.moveTo('APP-1', 'Shipped')).rejects.toThrow("There's no step from its status to Shipped for APP-1.")
     })
 
     it('refuses while disconnected', async () => {

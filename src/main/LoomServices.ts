@@ -245,6 +245,7 @@ export class LoomServices {
       'jira.disconnect': () => this.jira.disconnect(),
       'jira.cards': (refresh) => this.jira.cards(refresh),
       'jira.moveToInProgress': (key) => this.jira.moveToInProgress(key),
+      'jira.moveTo': (key, status) => this.jira.moveTo(key, status),
     }
   }
 

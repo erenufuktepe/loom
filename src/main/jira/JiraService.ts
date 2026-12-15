@@ -7,12 +7,17 @@ import { JiraResultParser } from './JiraResultParser'
 
 const SITE_KEY = 'jira.site'
 const FOLDERS_KEY = 'jira.folders'
-const MY_CARDS_JQL = 'assignee = currentUser() AND statusCategory in ("To Do", "In Progress") ORDER BY updated DESC'
+// Open cards, plus the ones finished in the last two weeks for the board's Done columns.
+const MY_CARDS_JQL =
+  'assignee = currentUser() AND (statusCategory in ("To Do", "In Progress") OR ' +
+  '(statusCategory = Done AND updated >= -14d)) ORDER BY updated DESC'
 const FIELDS = ['summary', 'status', 'priority', 'issuetype', 'updated', 'project']
 // Atlassian's MCP tools for an issue's workflow steps and for taking one.
 const TRANSITIONS_TOOL = 'getTransitionsForJiraIssue'
 const TRANSITION_TOOL = 'transitionJiraIssue'
 const SIGN_IN_EXPIRED = 'Your Jira sign-in expired. Connect again.'
+
+type Transition = ReturnType<JiraResultParser['transitions']>[number]
 
 export interface JiraAuth {
   hasTokens(): boolean
@@ -131,16 +136,25 @@ export class JiraService {
    * Moves a card to In Progress with the first workflow step whose target status is in the In Progress category,
    * since status and step names vary by project.
    */
-  async moveToInProgress(key: string): Promise<void> {
+  moveToInProgress(key: string): Promise<void> {
+    return this.transition(key, (step) => step.category === 'indeterminate', 'In Progress')
+  }
+
+  /** Moves a card to status `status` (a board column) with the workflow step into it. */
+  moveTo(key: string, status: string): Promise<void> {
+    return this.transition(key, (step) => step.to === status, status)
+  }
+
+  private async transition(key: string, matches: (step: Transition) => boolean, target: string): Promise<void> {
     const status = this.status()
     if (status.state !== 'connected') throw new Error('Jira is not connected.')
     const cloudId = status.site.id
     try {
       const steps = this.parser.transitions(await this.mcp.callTool(TRANSITIONS_TOOL, { cloudId, issueIdOrKey: key }))
-      const step = steps.find((candidate) => candidate.category === 'indeterminate')
+      const step = steps.find(matches)
       if (!step) {
         const from = this.cache?.cards.find((card) => card.key === key)?.status || 'its status'
-        throw new Error(`There's no step from ${from} to In Progress for ${key}.`)
+        throw new Error(`There's no step from ${from} to ${target} for ${key}.`)
       }
       await this.mcp.callTool(TRANSITION_TOOL, { cloudId, issueIdOrKey: key, transition: { id: step.id } })
       this.moves++

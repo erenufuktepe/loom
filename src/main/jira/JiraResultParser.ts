@@ -28,8 +28,7 @@ export class JiraResultParser {
         projectKey: str(field(fields.project, 'key')) ?? key.split('-')[0]!,
         summary: str(fields.summary) ?? '',
         status: str(field(fields.status, 'name')) ?? '',
-        // Jira's category keys: 'new' is To Do, 'indeterminate' is In Progress.
-        stage: str(field(field(fields.status, 'statusCategory'), 'key')) === 'new' ? 'todo' : 'in-progress',
+        stage: stageOf(str(field(field(fields.status, 'statusCategory'), 'key'))),
         type: str(field(fields.issuetype, 'name')),
         priority: str(field(fields.priority, 'name')),
         updated: str(fields.updated),
@@ -38,16 +37,26 @@ export class JiraResultParser {
     })
   }
 
-  /** An issue's workflow steps; `category` is the target status's category key ('indeterminate' = In Progress). */
-  transitions(result: unknown): { id: string; name: string; category: string | null }[] {
+  /**
+   * An issue's workflow steps: `to` is the target status's name, `category` its category key ('indeterminate' = In
+   * Progress).
+   */
+  transitions(result: unknown): { id: string; name: string; to: string | null; category: string | null }[] {
     const transitionId = (item: Json) => str(item.id) ?? (typeof item.id === 'number' ? String(item.id) : null)
     return findArray(result, (item) => transitionId(item) !== null && typeof item.name === 'string' && isObject(item.to))
       .map((item) => ({
         id: transitionId(item)!,
         name: item.name as string,
+        to: str(field(item.to, 'name')),
         category: str(field(field(item.to, 'statusCategory'), 'key')),
       }))
   }
+}
+
+/** Jira's status category keys: 'new' is To Do, 'done' is Done, anything else ('indeterminate') In Progress. */
+function stageOf(category: string | null): JiraCard['stage'] {
+  if (category === 'new') return 'todo'
+  return category === 'done' ? 'done' : 'in-progress'
 }
 
 function findArray(value: unknown, matches: (item: Json) => boolean, depth = 0): Json[] {

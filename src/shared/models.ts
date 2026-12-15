@@ -261,7 +261,7 @@ export interface JiraCard {
   summary: string
   status: string
   /** Which list it goes in, from Jira's status category (custom status names vary). */
-  stage: 'todo' | 'in-progress'
+  stage: 'todo' | 'in-progress' | 'done'
   type: string | null
   priority: string | null
   updated: string | null

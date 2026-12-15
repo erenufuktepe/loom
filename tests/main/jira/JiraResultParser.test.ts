@@ -71,11 +71,15 @@ describe('JiraResultParser', () => {
       key,
       fields: { summary: key, status: { name: 'Whatever', ...(category ? { statusCategory: { key: category } } : {}) } },
     })
-    const cards = parser.cards([withCategory('A-1', 'new'), withCategory('A-2', 'indeterminate'), withCategory('A-3')], site)
+    const cards = parser.cards(
+      [withCategory('A-1', 'new'), withCategory('A-2', 'indeterminate'), withCategory('A-3'), withCategory('A-4', 'done')],
+      site,
+    )
     expect(cards.map((card) => [card.key, card.stage])).toEqual([
       ['A-1', 'todo'],
       ['A-2', 'in-progress'],
       ['A-3', 'in-progress'],
+      ['A-4', 'done'],
     ])
   })
 
@@ -90,9 +94,9 @@ describe('JiraResultParser', () => {
       },
     }
     expect(parser.transitions(result)).toEqual([
-      { id: '11', name: 'Back to backlog', category: 'new' },
-      { id: '21', name: 'Start', category: 'indeterminate' },
-      { id: '31', name: 'Odd', category: null },
+      { id: '11', name: 'Back to backlog', to: 'Backlog', category: 'new' },
+      { id: '21', name: 'Start', to: 'Doing', category: 'indeterminate' },
+      { id: '31', name: 'Odd', to: 'Odd', category: null },
     ])
   })
 

@@ -15,6 +15,8 @@ export function AppSidebar() {
   const projects = useLoom((s) => s.projects)
   const homeOpen = useLoom((s) => s.homeOpen)
   const showHome = useLoom((s) => s.showHome)
+  const showBoard = useLoom((s) => s.showBoard)
+  const boardOn = useLoom((s) => !s.homeOpen && s.activeTab === 'board')
   const newGeneralChat = useLoom((s) => s.newGeneralChat)
   const generalProjects = useLoom((s) => s.generalProjects)
   const now = useNow(60_000)
@@ -38,6 +40,9 @@ export function AppSidebar() {
       <button className={`app-nav${homeOpen ? ' on' : ''}`} onClick={showHome} aria-current={homeOpen ? 'page' : undefined}>
         Home
         {waiting > 0 && <span className="app-badge">{waiting}</span>}
+      </button>
+      <button className={`app-nav${boardOn ? ' on' : ''}`} onClick={showBoard} aria-current={boardOn ? 'page' : undefined}>
+        Board
       </button>
       <div className="app-sidebar-scroll">
         <JobGroup title="Needs you" jobs={groups.needsYou} />

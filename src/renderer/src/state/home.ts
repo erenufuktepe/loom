@@ -75,7 +75,7 @@ function byNewest(jobs: Job[]): Job[] {
 export function homeJiraCards(cards: JiraCard[], limit = 4): { todo: JiraCard[]; inProgress: JiraCard[] } {
   return {
     todo: cards.filter((card) => card.stage === 'todo').slice(0, limit),
-    inProgress: cards.filter((card) => card.stage !== 'todo').slice(0, limit),
+    inProgress: cards.filter((card) => card.stage === 'in-progress').slice(0, limit),
   }
 }
 

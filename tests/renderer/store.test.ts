@@ -639,3 +639,57 @@ describe('store general chat', () => {
     expect(places).toEqual(['remote'])
   })
 })
+
+describe('store board moves', () => {
+  let moves: [string, string][]
+  let moveReply: () => Promise<void>
+  let cards: JiraCard[]
+  const boardCard = (key: string, status: string, stage: JiraCard['stage']) =>
+    ({ ...card(key, 'p1'), status, stage }) as JiraCard
+
+  beforeEach(() => {
+    moves = []
+    moveReply = () => Promise.resolve()
+    cards = [boardCard('APP-1', 'In Progress', 'in-progress')]
+    const loom = {
+      jira: {
+        moveTo: (key: string, status: string) => {
+          moves.push([key, status])
+          return moveReply()
+        },
+        cards: () => Promise.resolve(cards),
+      },
+    }
+    ;(globalThis as { window?: unknown }).window = { loom: loom as unknown as LoomApi }
+    useLoom.setState({
+      jobs: {},
+      jiraBusy: false,
+      cardErrors: {},
+      startingCards: {},
+      movingCards: {},
+      jiraCards: { status: 'ready', cards },
+    })
+  })
+
+  it('moves the card to the column right away, asks Jira, then shows what Jira says', async () => {
+    const moving = useLoom.getState().moveCard(cards[0]!, { status: 'Done', stage: 'done', cards: [] })
+    expect(useLoom.getState().jiraCards).toMatchObject({ cards: [{ key: 'APP-1', status: 'Done', stage: 'done' }] })
+    expect(useLoom.getState().movingCards).toEqual({ 'APP-1': true })
+    cards = [boardCard('APP-1', 'Done', 'done')]
+    await moving
+    expect(moves).toEqual([['APP-1', 'Done']])
+    expect(useLoom.getState()).toMatchObject({ movingCards: {}, jiraCards: { cards: [{ status: 'Done' }] } })
+  })
+
+  it('puts the card back and says why when Jira refuses', async () => {
+    moveReply = () => Promise.reject(new Error("There's no step from In Progress to Done for APP-1."))
+    await useLoom.getState().moveCard(cards[0]!, { status: 'Done', stage: 'done', cards: [] })
+    expect(useLoom.getState().jiraCards).toMatchObject({ cards: [{ status: 'In Progress' }] })
+    expect(useLoom.getState().cardErrors['APP-1']).toContain('no step')
+  })
+
+  it('does nothing when dropped on its own column', async () => {
+    await useLoom.getState().moveCard(cards[0]!, { status: 'In Progress', stage: 'in-progress', cards: [] })
+    expect(moves).toEqual([])
+  })
+})

@@ -61,6 +61,7 @@ const api: LoomApi = {
     disconnect: invoke('jira.disconnect'),
     cards: invoke('jira.cards'),
     moveToInProgress: invoke('jira.moveToInProgress'),
+    moveTo: invoke('jira.moveTo'),
   },
   onEvent(listener) {
     const handler = (_event: Electron.IpcRendererEvent, payload: LoomEvent) => listener(payload)

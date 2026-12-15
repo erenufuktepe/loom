@@ -2449,3 +2449,163 @@ button.accent:hover:not(:disabled) {
   letter-spacing: 0.04em;
   color: var(--muted);
 }
+
+.home-section-action {
+  margin-left: auto;
+  font-weight: 400;
+}
+
+/* Board: Jira cards in a column per status. */
+.board {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  animation: home-enter 0.25s ease-out;
+}
+
+.board-head {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding: 18px 24px 10px;
+}
+
+.board-head h2 {
+  margin: 0;
+  font-size: 20px;
+}
+
+.board-head button {
+  margin-left: auto;
+}
+
+.board-empty {
+  padding: 8px 24px;
+}
+
+.board-columns {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  gap: 12px;
+  padding: 6px 24px 20px;
+  overflow-x: auto;
+}
+
+.board-column {
+  flex: 0 0 280px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border: 1px solid var(--border, #2b2b2b);
+  border-top: 3px solid var(--muted);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.02);
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease;
+}
+
+.board-column.stage-in-progress {
+  border-top-color: #4daafc;
+}
+
+.board-column.stage-done {
+  border-top-color: #73c991;
+}
+
+.board-column.over {
+  background: rgba(77, 170, 252, 0.08);
+  border-color: #4daafc;
+}
+
+.board-column h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 10px 12px 6px;
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.board-count {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.board-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px 10px 12px;
+  overflow-y: auto;
+}
+
+.board-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--border, #2b2b2b);
+  border-radius: 8px;
+  background: #252526;
+  cursor: grab;
+  transition:
+    transform 0.12s ease,
+    box-shadow 0.12s ease,
+    opacity 0.12s ease;
+}
+
+.board-card:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+}
+
+.board-card.moving {
+  opacity: 0.55;
+  cursor: progress;
+}
+
+.board-card-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+}
+
+.board-priority {
+  margin-left: auto;
+  color: var(--muted);
+}
+
+.board-card-title {
+  margin: 0;
+  line-height: 1.35;
+}
+
+.board-job {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  font-size: 12px;
+  text-align: left;
+}
+
+.board-job-open {
+  margin-left: auto;
+  color: var(--muted);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .board,
+  .board-card,
+  .board-column {
+    animation: none;
+    transition: none;
+  }
+}

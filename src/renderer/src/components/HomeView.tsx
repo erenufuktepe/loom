@@ -80,12 +80,19 @@ export function HomeView() {
   )
 }
 
-function HomeSection(props: { title: string; count?: number; tone?: 'attention'; children: ReactNode }) {
+function HomeSection(props: {
+  title: string
+  count?: number
+  tone?: 'attention'
+  action?: ReactNode
+  children: ReactNode
+}) {
   return (
     <section className={`home-section${props.tone ? ` ${props.tone}` : ''}`}>
       <h2>
         {props.title}
         {props.count !== undefined && <span className="home-count">{props.count}</span>}
+        {props.action && <span className="home-section-action">{props.action}</span>}
       </h2>
       {props.children}
     </section>
@@ -213,6 +220,7 @@ function HomeJira() {
   const cards = useLoom((s) => s.jiraCards)
   const connectJira = useLoom((s) => s.connectJira)
   const loadJiraCards = useLoom((s) => s.loadJiraCards)
+  const showBoard = useLoom((s) => s.showBoard)
   const connected = jira?.state === 'connected'
 
   useEffect(() => {
@@ -252,7 +260,11 @@ function HomeJira() {
       </>
     )
   }
-  return <HomeSection title="Jira · up next">{body}</HomeSection>
+  return (
+    <HomeSection title="Jira · up next" action={<button className="ghost small" onClick={showBoard}>Board ›</button>}>
+      {body}
+    </HomeSection>
+  )
 }
 
 function CardRow({ card }: { card: JiraCard }) {
