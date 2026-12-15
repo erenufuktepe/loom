@@ -6,6 +6,7 @@ import type { SpawnedProcess, SpawnOptions } from '@anthropic-ai/claude-agent-sd
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { CoderStatus, CoderWorkspace, Host, Job } from '@shared/models'
+import { DEFAULT_STANDUP_STYLE } from '@shared/standup'
 import { LoomServices } from '../../src/main/LoomServices'
 import type { SessionTitle, TitleContext } from '../../src/main/agent/SessionTitles'
 import type { LoomDatabase } from '../../src/main/db/LoomDatabase'
@@ -143,6 +144,13 @@ describe('LoomServices job titles', () => {
   afterEach(() => {
     services.shutdown()
     repo.cleanup()
+  })
+
+  it('saves and reads the standup style', async () => {
+    await handlers['standup.setStyle']('*Done*\n• thing')
+    await expect(handlers['standup.style']()).resolves.toBe('*Done*\n• thing')
+    await handlers['standup.setStyle']('')
+    await expect(handlers['standup.style']()).resolves.toBe(DEFAULT_STANDUP_STYLE)
   })
 
   const projectId = () => services.projects.list()[0]!.id

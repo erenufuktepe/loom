@@ -50,6 +50,12 @@ const api: LoomApi = {
   },
   settings: { chatChoices: invoke('settings.chatChoices') },
   github: { pullRequests: invoke('github.pullRequests') },
+  standup: {
+    activity: invoke('standup.activity'),
+    write: invoke('standup.write'),
+    style: invoke('standup.style'),
+    setStyle: invoke('standup.setStyle'),
+  },
   jira: {
     status: invoke('jira.status'),
     connect: invoke('jira.connect'),

@@ -27,6 +27,8 @@ import type {
   FileList,
   SaveResult,
   GitHubPullRequests,
+  StandupActivity,
+  StandupDraft,
   TranscriptEntry,
 } from './models'
 
@@ -114,6 +116,15 @@ export interface LoomApi {
     /** Your open PRs and the open ones you review, through the gh CLI's login. */
     pullRequests(): Promise<GitHubPullRequests>
   }
+  standup: {
+    /** What you did since the last working day began: Claude Code sessions here and on running workspaces, and PRs. */
+    activity(): Promise<StandupActivity>
+    /** Asks Claude once for a standup draft from the last activity; `inProgress` = "KEY: summary" of your cards. */
+    write(inProgress: string[]): Promise<StandupDraft>
+    style(): Promise<string>
+    /** Empty text goes back to the default style. */
+    setStyle(text: string): Promise<void>
+  }
   jira: {
     status(): Promise<JiraStatus>
     connect(): Promise<JiraStatus>
@@ -173,6 +184,10 @@ export const INVOKE_CHANNELS: readonly InvokeChannel[] = [
   'permissions.respond',
   'settings.chatChoices',
   'github.pullRequests',
+  'standup.activity',
+  'standup.write',
+  'standup.style',
+  'standup.setStyle',
   'jira.status',
   'jira.connect',
   'jira.cancelConnect',
