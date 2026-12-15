@@ -1,3 +1,4 @@
+import { standupDraft } from './standupDraft'
 import { create } from 'zustand'
 import { branchName } from '@shared/branchName'
 import type {
@@ -157,6 +158,10 @@ export interface LoomState {
   standupError: string | null
   /** Write update is creating the /scrum:daily job. */
   standupStarting: boolean
+  /** The last /scrum:daily job Write update started; it runs without a tab. */
+  standupJobId: string | null
+  /** The post from that job's last reply. */
+  standupDraft: string | null
 
   init(): Promise<void>
   checkAuth(): Promise<void>
@@ -243,7 +248,10 @@ export interface LoomState {
   loadJiraCards(refresh: boolean): Promise<void>
   loadPullRequests(): Promise<void>
   loadStandup(): Promise<void>
-  /** Starts your `/scrum:daily` skill in draft mode as a job on a project on this computer, and opens it. */
+  /**
+   * Starts your `/scrum:daily` skill in draft mode as a job on a project on this computer, in the background; its post
+   * shows in the panel when the turn ends.
+   */
   writeStandup(): Promise<void>
   startFromCard(card: JiraCard): void
   /**
@@ -324,6 +332,8 @@ export const useLoom = create<LoomState>()((set, get) => ({
   standupBusy: false,
   standupError: null,
   standupStarting: false,
+  standupJobId: null,
+  standupDraft: null,
 
   async init() {
     api().onEvent((event) => get().apply(event))
@@ -811,6 +821,7 @@ export const useLoom = create<LoomState>()((set, get) => ({
         const before = get().jobs[event.job.id]
         set((state) => ({ jobs: { ...state.jobs, [event.job.id]: event.job } }))
         if (before && turnEnded(before.status, event.job.status)) {
+          if (event.job.id === get().standupJobId) void loadStandupDraft(set, event.job.id)
           // A job without its own worktree edits the project folder itself.
           const scope = jobScope(event.job)
           const key = compareKey(scope)
@@ -986,8 +997,7 @@ export const useLoom = create<LoomState>()((set, get) => ({
         // Plan mode would stop the routine before it gathers anything.
         mode: draftChoices.mode === 'plan' ? 'default' : draftChoices.mode,
       })
-      putCreatedJob(set, job)
-      await get().openJob(job.id)
+      set((state) => ({ jobs: { ...state.jobs, [job.id]: job }, standupJobId: job.id, standupDraft: null }))
     } catch (error) {
       set({ standupError: errorText(error) })
     } finally {
@@ -1205,6 +1215,16 @@ function fromDisk(path: string, content: FileContent, version: number): OpenFile
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
+}
+
+/** Reads the standup job's transcript and shows its post; a failed read leaves the last draft. */
+async function loadStandupDraft(set: Setter, jobId: string): Promise<void> {
+  try {
+    const draft = standupDraft(await api().jobs.transcript(jobId))
+    if (draft !== null) set(() => ({ standupDraft: draft }))
+  } catch {
+    // The Open link still shows the conversation.
+  }
 }
 
 function turnEnded(before: Job['status'], after: Job['status']): boolean {

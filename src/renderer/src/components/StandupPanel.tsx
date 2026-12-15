@@ -6,7 +6,7 @@ import { ChevronIcon } from './Icons'
 
 /**
  * What you did since the last working day began (Claude Code sessions here and on running workspaces, PRs), and a
- * button that starts your `/scrum:daily` skill in draft mode to write the standup. Nothing is posted from here.
+ * button that runs your `/scrum:daily` skill in draft mode and shows the post it writes. Nothing is posted from here.
  */
 export function StandupPanel() {
   const [open, setOpen] = useState(true)
@@ -87,20 +87,55 @@ function SessionItem({ session }: { session: StandupSession }) {
   )
 }
 
-/** Opens your `/scrum:daily` skill (draft mode) as a job: it asks which cards are for today, then shows the post. */
+/**
+ * Runs your `/scrum:daily` skill (draft mode) as a background job and shows its post here, with Copy. Open shows the
+ * job, for an approval or to ask for changes; the post here follows its latest reply.
+ */
 function WriteUpdate() {
   const starting = useLoom((s) => s.standupStarting)
   const writeStandup = useLoom((s) => s.writeStandup)
+  const jobId = useLoom((s) => s.standupJobId)
+  const job = useLoom((s) => (s.standupJobId ? s.jobs[s.standupJobId] : undefined))
+  const draft = useLoom((s) => s.standupDraft)
+  const openJob = useLoom((s) => s.openJob)
+  const [copied, setCopied] = useState(false)
+
+  const working = starting || job?.status === 'running' || job?.status === 'queued' || job?.status === 'needs-approval'
+  const copy = async () => {
+    if (draft === null) return
+    await navigator.clipboard.writeText(draft)
+    setCopied(true)
+    setTimeout(() => setCopied(false), 2000)
+  }
+
   return (
-    <div className="panel-note">
-      <button
-        className="primary small"
-        onClick={() => void writeStandup()}
-        disabled={starting}
-        title="Runs /scrum:daily draft in a new job; nothing is posted"
-      >
-        {starting ? 'Starting…' : 'Write update'}
-      </button>
+    <div className="panel-note standup-draft">
+      <div className="standup-actions">
+        <button
+          className="primary small"
+          onClick={() => void writeStandup()}
+          disabled={working}
+          title="Runs /scrum:daily draft in the background; nothing is posted"
+        >
+          {starting ? 'Starting…' : draft === null ? 'Write update' : 'Write again'}
+        </button>
+        {jobId && job && (
+          <button className="ghost small" onClick={() => void openJob(jobId)} title="Show the standup job's conversation">
+            Open
+          </button>
+        )}
+      </div>
+      {job?.status === 'needs-approval' && <p className="muted">Waiting for your approval: open the job.</p>}
+      {(job?.status === 'running' || job?.status === 'queued') && <p className="muted">Writing your standup…</p>}
+      {job?.status === 'failed' && <p className="error-text">The standup job failed: open it to see why.</p>}
+      {draft !== null && (
+        <>
+          <pre className="standup-text">{draft}</pre>
+          <button className="small" onClick={() => void copy()}>
+            {copied ? 'Copied' : 'Copy'}
+          </button>
+        </>
+      )}
     </div>
   )
 }

@@ -1825,7 +1825,33 @@ a.card-body:focus-visible {
   font-size: 12px;
 }
 
-/* Standup */
+/* Standup: the post the scrum skill wrote, and its buttons. */
+.standup-draft {
+  align-items: stretch;
+}
+.standup-actions {
+  display: flex;
+  gap: 6px;
+}
+.standup-text {
+  margin: 0;
+  padding: 6px 8px;
+  max-height: 320px;
+  overflow: auto;
+  white-space: pre-wrap;
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.45;
+  background: var(--input-bg, rgba(255, 255, 255, 0.04));
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+.standup-draft > button {
+  align-self: flex-start;
+}
+.standup-draft p {
+  margin: 0;
+}
 .standup-prs {
   font-size: 12px;
 }

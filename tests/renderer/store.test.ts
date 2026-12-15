@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it } from 'vitest'
-import type { ChatChoices, JiraCard, Job, NewJobInput, Project, StandupActivity } from '@shared/models'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { ChatChoices, JiraCard, Job, NewJobInput, Project, StandupActivity, TranscriptEntry } from '@shared/models'
 import type { LoomApi } from '../../src/shared/ipc'
 import { rememberedProject, useLoom } from '../../src/renderer/src/state/store'
 
@@ -270,6 +270,8 @@ describe('store standup', () => {
   let activityReply: ReturnType<typeof deferred<StandupActivity>>
   let creates: NewJobInput[]
   let skills: { name: string }[]
+  let transcript: TranscriptEntry[]
+  let transcriptCalls: number
 
   const activity: StandupActivity = { since: 1, sessions: [], pullRequests: [], githubNote: null, skipped: [] }
   const local = (id: string) => ({ id, hostId: null }) as Project
@@ -280,6 +282,8 @@ describe('store standup', () => {
     activityReply = deferred<StandupActivity>()
     creates = []
     skills = [{ name: 'scrum:daily' }]
+    transcript = []
+    transcriptCalls = 0
     const loom = {
       standup: {
         activity: () => {
@@ -294,7 +298,10 @@ describe('store standup', () => {
           creates.push(input)
           return Promise.resolve(job('standup', { projectId: input.projectId }))
         },
-        transcript: () => Promise.resolve([]),
+        transcript: () => {
+          transcriptCalls++
+          return Promise.resolve(transcript)
+        },
       },
     }
     ;(globalThis as { window?: unknown }).window = { loom: loom as unknown as LoomApi }
@@ -303,8 +310,11 @@ describe('store standup', () => {
       standupBusy: false,
       standupError: null,
       standupStarting: false,
+      standupJobId: null,
+      standupDraft: null,
       projects: [remote('ws'), local('here')],
       activeProjectId: null,
+      activeJobId: null,
       jobs: {},
       tabs: [],
       activeTab: null,
@@ -323,7 +333,7 @@ describe('store standup', () => {
     expect(useLoom.getState().standupBusy).toBe(false)
   })
 
-  it('starts /scrum:daily in draft mode on a project on this computer and opens it', async () => {
+  it('starts /scrum:daily in draft mode on a project on this computer, in the background', async () => {
     await useLoom.getState().writeStandup()
     expect(creates).toEqual([
       {
@@ -337,8 +347,24 @@ describe('store standup', () => {
         mode: 'auto',
       },
     ])
-    expect(useLoom.getState().activeJobId).toBe('standup')
+    expect(useLoom.getState().standupJobId).toBe('standup')
+    expect(useLoom.getState().activeJobId).toBeNull()
+    expect(useLoom.getState().tabs).toEqual([])
     expect(useLoom.getState().standupStarting).toBe(false)
+  })
+
+  it("shows the draft from the job's last reply when its turn ends", async () => {
+    transcript = [{ seq: 1, item: { kind: 'assistant', text: '```\n*Today*\n• Meetings\n```' } }]
+    useLoom.setState({ standupJobId: 'standup', standupDraft: 'old', jobs: { standup: job('standup', { status: 'running' }) } })
+    useLoom.getState().apply({ type: 'job', job: job('standup', { status: 'idle' }) })
+    await vi.waitFor(() => expect(useLoom.getState().standupDraft).toBe('*Today*\n• Meetings'))
+  })
+
+  it('ignores turn ends of other jobs', async () => {
+    useLoom.setState({ standupJobId: 'standup', standupDraft: null, jobs: { other: job('other', { status: 'running' }) } })
+    useLoom.getState().apply({ type: 'job', job: job('other', { status: 'idle' }) })
+    await Promise.resolve()
+    expect(transcriptCalls).toBe(0)
   })
 
   it('prefers the active project when it is on this computer', async () => {
