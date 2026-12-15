@@ -329,8 +329,8 @@ describe('store standup', () => {
         skill: 'scrum:daily',
         prompt: 'draft',
         title: 'Standup',
-        model: 'opus',
-        effort: 'high',
+        model: null,
+        effort: null,
         mode: 'auto',
       },
     ])
@@ -349,7 +349,7 @@ describe('store standup', () => {
   it("shows today's standup again after a restart without running it again", async () => {
     saved.set('loom.standup', JSON.stringify({ date: today(), jobId: 'old' }))
     transcript = [{ seq: 1, item: { kind: 'assistant', text: '```\n*Today*\n• Meetings\n```' } }]
-    useLoom.setState({ jobs: { old: job('old', { status: 'idle' }) } })
+    useLoom.setState({ jobs: { old: job('old', { status: 'idle', lastOutcome: 'done' }) } })
     await useLoom.getState().ensureStandup()
     expect(creates).toEqual([])
     expect(useLoom.getState().standupJobId).toBe('old')
@@ -364,6 +364,13 @@ describe('store standup', () => {
     useLoom.setState({ standupJobId: null })
     await useLoom.getState().ensureStandup()
     expect(creates).toHaveLength(2)
+  })
+
+  it("runs again when today's saved standup was stopped or failed", async () => {
+    saved.set('loom.standup', JSON.stringify({ date: today(), jobId: 'cut' }))
+    useLoom.setState({ jobs: { cut: job('cut', { status: 'idle', lastOutcome: 'stopped' }) } })
+    await useLoom.getState().ensureStandup()
+    expect(creates).toHaveLength(1)
   })
 
   it('asks before tools instead of planning when the last mode was plan', async () => {

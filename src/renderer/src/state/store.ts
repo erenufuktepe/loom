@@ -962,7 +962,10 @@ export const useLoom = create<LoomState>()((set, get) => ({
     if (get().standupJobId || get().standupStarting) return
     const saved = savedStandup()
     const job = saved && saved.date === localDay() ? get().jobs[saved.jobId] : undefined
-    if (!job) return get().writeStandup()
+    // A run cut off by a restart, stopped or failed is written again.
+    if (!job || job.lastOutcome === 'stopped' || job.lastOutcome === 'failed') {
+      return get().writeStandup()
+    }
     set({ standupJobId: job.id })
     // Still running: its turn end loads the post.
     if (job.status === 'idle' || job.status === 'failed') await loadStandupDraft(set, job.id)
@@ -984,8 +987,9 @@ export const useLoom = create<LoomState>()((set, get) => ({
         skill: STANDUP_SKILL,
         prompt: 'draft',
         title: 'Standup',
-        model: draftChoices.model,
-        effort: draftChoices.effort,
+        // The skill picks its own model (Haiku); a chat model here would override it.
+        model: null,
+        effort: null,
         // Plan mode would stop the routine before it gathers anything.
         mode: draftChoices.mode === 'plan' ? 'default' : draftChoices.mode,
       })
