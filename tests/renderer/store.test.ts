@@ -570,6 +570,15 @@ describe('store home layout', () => {
     expect(useLoom.getState()).toMatchObject({ tabs: [], activeTab: null, homeOpen: true })
   })
 
+  it("keeps the Work pane's diff layout apart from diff tabs', and saves both the pane and its layout", () => {
+    useLoom.setState({ diffLayout: 'split', workDiffLayout: 'inline', workPaneOpen: true })
+    useLoom.getState().setWorkDiffLayout('split')
+    useLoom.getState().toggleWorkPane()
+    expect(useLoom.getState()).toMatchObject({ diffLayout: 'split', workDiffLayout: 'split', workPaneOpen: false })
+    expect(saved.get('loom.workDiffLayout')).toBe('split')
+    expect(saved.get('loom.workPane')).toBe('closed')
+  })
+
   it('remembers the layout and opens Home when switching back with no tab open', () => {
     useLoom.setState({ homeOpen: false })
     useLoom.getState().setLayout('classic')
@@ -691,5 +700,82 @@ describe('store board moves', () => {
   it('does nothing when dropped on its own column', async () => {
     await useLoom.getState().moveCard(cards[0]!, { status: 'In Progress', stage: 'in-progress', cards: [] })
     expect(moves).toEqual([])
+  })
+})
+
+describe('store job workspace', () => {
+  let compareReads: string[]
+  let fileReads: string[]
+  let changeLoads: number
+
+  beforeEach(() => {
+    compareReads = []
+    fileReads = []
+    changeLoads = 0
+    const loom = {
+      compare: {
+        read: (_scope: unknown, path: string) => {
+          compareReads.push(path)
+          return Promise.resolve({ before: { kind: 'text', text: 'a' }, after: { kind: 'text', text: 'b' }, mtimeMs: 1 })
+        },
+      },
+      files: {
+        read: (_scope: unknown, path: string) => {
+          fileReads.push(path)
+          return Promise.resolve({ kind: 'text', text: 'hello', mtimeMs: 1 })
+        },
+        list: () => Promise.resolve({ files: ['a.ts'], truncated: false }),
+      },
+      jobs: {
+        changes: () => {
+          changeLoads++
+          return Promise.resolve([])
+        },
+      },
+    }
+    ;(globalThis as { window?: unknown }).window = { loom: loom as unknown as LoomApi, confirm: () => true }
+    const worktree = { root: '/w', path: '/w', branch: 'fix', baseRef: 'main' }
+    useLoom.setState({
+      jobs: { j1: job('j1', { worktree }) },
+      tabs: [{ kind: 'job', jobId: 'j1' }],
+      activeTab: 'job:j1',
+      workSelection: {},
+      compares: {},
+      openFiles: {},
+      changes: {},
+      files: {},
+    })
+  })
+
+  it('shows a changed file as a diff under the job, without opening a tab', async () => {
+    await useLoom.getState().selectWorkFile('j1', 'src/a.ts', null)
+    expect(compareReads).toEqual(['src/a.ts'])
+    expect(useLoom.getState().compares['work:j1']).toMatchObject({ status: 'ready', path: 'src/a.ts' })
+    expect(useLoom.getState().tabs).toEqual([{ kind: 'job', jobId: 'j1' }])
+  })
+
+  it('opens a file from the Files list, loading the list once', async () => {
+    useLoom.getState().showWorkPane('j1', 'files')
+    useLoom.getState().showWorkPane('j1', 'files')
+    await Promise.resolve()
+    expect(useLoom.getState().files['job:j1']).toBeDefined()
+    await useLoom.getState().selectWorkFile('j1', 'a.ts', null)
+    expect(fileReads).toEqual(['a.ts'])
+    expect(useLoom.getState().openFiles['work:j1']).toMatchObject({ status: 'text', text: 'hello' })
+  })
+
+  it('keeps the shown file while another tab opens, and drops it with the job tab', async () => {
+    await useLoom.getState().selectWorkFile('j1', 'src/a.ts', null)
+    useLoom.getState().showBoard()
+    expect(useLoom.getState().compares['work:j1']).toBeDefined()
+    useLoom.getState().closeTab('job:j1')
+    expect(useLoom.getState().compares['work:j1']).toBeUndefined()
+  })
+
+  it('reloads the shown diff when the change list is read again', async () => {
+    await useLoom.getState().selectWorkFile('j1', 'src/a.ts', null)
+    await useLoom.getState().loadChanges({ kind: 'job', id: 'j1' })
+    await vi.waitFor(() => expect(compareReads).toEqual(['src/a.ts', 'src/a.ts']))
+    expect(changeLoads).toBe(1)
   })
 })

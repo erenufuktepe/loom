@@ -39,7 +39,7 @@ async function ok(gh: (args: string[]) => Promise<string>) {
 describe('GitHubService', () => {
   it('lists my open PRs with their review decision, who reviewed, and checks', async () => {
     const { gh } = fakeGh({
-      mine: [node(1, { reviewDecision: 'APPROVED', latestReviews: { nodes: [review('ana', 'APPROVED'), review('bo', 'COMMENTED')] } })],
+      mine: [node(1, { headRefName: 'app-1-fix', reviewDecision: 'APPROVED', latestReviews: { nodes: [review('ana', 'APPROVED'), review('bo', 'COMMENTED')] } })],
     })
     expect((await ok(gh)).mine).toEqual([
       {
@@ -50,6 +50,7 @@ describe('GitHubService', () => {
         draft: false,
         author: 'sam',
         updatedAt: '2026-01-01T00:00:00Z',
+        branch: 'app-1-fix',
         reviewState: 'approved',
         approvedBy: ['ana'],
         changesRequestedBy: [],

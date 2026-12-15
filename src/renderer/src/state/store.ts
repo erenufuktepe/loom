@@ -36,6 +36,7 @@ import { closeTabs, closesWithProject, latestJobId, newChatProjectId, openTab, p
 import { hostsToDropOnLeave } from './picker'
 import { defaultGeneralRoot } from './general'
 import { dropAction, withCardIn, type BoardColumn } from './board'
+import { jobOfWorkKey, keyKept, NO_SELECTION, workKey, type WorkSelection } from './workspace'
 import { jobForCard } from './home'
 import { settlePending, withChoicesOf } from './chatChoices'
 
@@ -151,6 +152,10 @@ export interface LoomState {
   files: Record<string, FilesView>
   /** Open file tabs by `tabKey`. */
   openFiles: Record<string, OpenFile>
+  /** Each job workspace's Work pane: changes or files, and the file shown (kept under `workKey(jobId)`). */
+  workSelection: Record<string, WorkSelection>
+  /** Whether job workspaces show the Work pane beside the conversation. */
+  workPaneOpen: boolean
   /** Open diff tabs by `tabKey`. */
   compares: Record<string, CompareFile>
   tabs: EditorTab[]
@@ -162,6 +167,8 @@ export interface LoomState {
   sideBarOpen: boolean
   rightPanelOpen: boolean
   diffLayout: DiffLayout
+  /** The job workspace's Work pane's own diff layout: it is narrower, so inline by default. */
+  workDiffLayout: DiffLayout
   newJobProjectId: string | null
   newJobDraft: JobDraft | null
   jira: JiraStatus | null
@@ -257,6 +264,11 @@ export interface LoomState {
   loadFiles(scope: CompareScope): Promise<void>
   /** Opens a file tab, as a preview unless `keep`. */
   openFile(scope: CompareScope, path: string, keep?: boolean): Promise<void>
+  toggleWorkPane(): void
+  /** Switches a job workspace's Work pane to its changes or its files, loading the list. */
+  showWorkPane(jobId: string, pane: WorkSelection['pane']): void
+  /** Shows a file in a job workspace's Work pane: its diff (changes) or the file itself (files). */
+  selectWorkFile(jobId: string, path: string, oldPath: string | null): Promise<void>
   editFile(key: string, text: string): void
   saveFile(key: string): Promise<void>
   /** Re-reads the file from disk, dropping unsaved edits. */
@@ -273,6 +285,7 @@ export interface LoomState {
   toggleSideBar(): void
   toggleRightPanel(): void
   setDiffLayout(layout: DiffLayout): void
+  setWorkDiffLayout(layout: DiffLayout): void
   /** Switches between the home and classic layouts; remembered across restarts. */
   setLayout(layout: Layout): void
   showHome(): void
@@ -319,6 +332,8 @@ export interface LoomState {
 const api = () => window.loom
 
 const DIFF_LAYOUT_KEY = 'loom.diffLayout'
+const WORK_PANE_KEY = 'loom.workPane'
+const WORK_DIFF_LAYOUT_KEY = 'loom.workDiffLayout'
 const LAYOUT_KEY = 'loom.layout'
 
 const DEFAULT_CHOICES: ChatChoices = { model: null, effort: null, mode: 'auto' }
@@ -363,6 +378,8 @@ export const useLoom = create<LoomState>()((set, get) => ({
   changes: {},
   files: {},
   openFiles: {},
+  workSelection: {},
+  workPaneOpen: globalThis.localStorage?.getItem(WORK_PANE_KEY) !== 'closed',
   compares: {},
   tabs: [],
   activeTab: null,
@@ -373,6 +390,7 @@ export const useLoom = create<LoomState>()((set, get) => ({
   rightPanelOpen: true,
   // Absent in unit tests, which import the store's helpers.
   diffLayout: globalThis.localStorage?.getItem(DIFF_LAYOUT_KEY) === 'inline' ? 'inline' : 'split',
+  workDiffLayout: globalThis.localStorage?.getItem(WORK_DIFF_LAYOUT_KEY) === 'split' ? 'split' : 'inline',
   newJobProjectId: null,
   newJobDraft: null,
   jira: null,
@@ -565,10 +583,16 @@ export const useLoom = create<LoomState>()((set, get) => ({
       return
     }
     // Open diffs show the latest version too, unless that would drop unsaved edits.
-    for (const tab of get().tabs) {
-      if (tab.kind !== 'diff' || !sameScope(tab.scope, scope)) continue
-      const file = get().compares[tabKey(tab)]
-      if (file && file.status !== 'loading' && !isDirty(file)) void get().reloadCompare(tabKey(tab))
+    const keys = get()
+      .tabs.filter((tab) => tab.kind === 'diff' && sameScope(tab.scope, scope))
+      .map(tabKey)
+    for (const [jobId, selection] of Object.entries(get().workSelection)) {
+      const job = get().jobs[jobId]
+      if (job && selection.pane === 'changes' && sameScope(jobScope(job), scope)) keys.push(workKey(jobId))
+    }
+    for (const key of keys) {
+      const file = get().compares[key]
+      if (file && file.status !== 'loading' && !isDirty(file)) void get().reloadCompare(key)
     }
   },
 
@@ -706,6 +730,48 @@ export const useLoom = create<LoomState>()((set, get) => ({
     }
   },
 
+  toggleWorkPane() {
+    const workPaneOpen = !get().workPaneOpen
+    globalThis.localStorage?.setItem(WORK_PANE_KEY, workPaneOpen ? 'open' : 'closed')
+    set({ workPaneOpen })
+  },
+
+  showWorkPane(jobId, pane) {
+    const job = get().jobs[jobId]
+    if (!job) return
+    const current = get().workSelection[jobId] ?? NO_SELECTION
+    if (current.pane !== pane) {
+      if (!dropWorkFile(set, get, jobId)) return
+      set((state) => ({ workSelection: { ...state.workSelection, [jobId]: { pane, path: null, oldPath: null } } }))
+    }
+    const scope = jobScope(job)
+    const key = compareKey(scope)
+    if (pane === 'files' && !get().files[key]) void get().loadFiles(scope)
+    if (pane === 'changes' && !get().changes[key]) void get().loadChanges(scope)
+  },
+
+  async selectWorkFile(jobId, path, oldPath) {
+    const job = get().jobs[jobId]
+    if (!job) return
+    const current = get().workSelection[jobId] ?? NO_SELECTION
+    if (current.path === path) return
+    if (!dropWorkFile(set, get, jobId)) return
+    set((state) => ({ workSelection: { ...state.workSelection, [jobId]: { ...current, path, oldPath } } }))
+    const key = workKey(jobId)
+    const scope = jobScope(job)
+    if (current.pane === 'changes') {
+      putCompare(set, key, { path, oldPath, status: 'loading' })
+      await readCompare(set, key, scope, { path, oldPath }, 0)
+      return
+    }
+    putFile(set, key, { path, status: 'loading' })
+    try {
+      putFile(set, key, fromDisk(path, await api().files.read(scope, path), 0))
+    } catch (error) {
+      putFile(set, key, { path, status: 'error', message: messageOf(error) })
+    }
+  },
+
   editFile(key, text) {
     const file = get().openFiles[key]
     if (file?.status !== 'text') return
@@ -820,12 +886,15 @@ export const useLoom = create<LoomState>()((set, get) => ({
 
   closeTab(key) {
     if (key.startsWith('location-picker:')) get().leavePicker()
-    const unsaved = isDirty(get().compares[key]) || isOpenFileDirty(get().openFiles[key])
-    if (unsaved && !window.confirm('This file has unsaved changes. Close it anyway and lose them?')) return
+    // A job tab takes its Work pane's open file with it.
+    const work = key.startsWith('job:') ? workKey(key.slice('job:'.length)) : null
+    const dirty = (k: string | null) => k !== null && (isDirty(get().compares[k]) || isOpenFileDirty(get().openFiles[k]))
+    if ((dirty(key) || dirty(work)) && !window.confirm('This file has unsaved changes. Close it anyway and lose them?')) return
     set((state) => {
       const closed = closeTabs(state.tabs, state.activeTab, (tab) => tabKey(tab) === key)
-      const { [key]: _file, ...openFiles } = state.openFiles
-      const { [key]: _compare, ...compares } = state.compares
+      const gone = (entry: [string, unknown]) => entry[0] !== key && entry[0] !== work
+      const openFiles = Object.fromEntries(Object.entries(state.openFiles).filter(gone))
+      const compares = Object.fromEntries(Object.entries(state.compares).filter(gone))
       return { tabs: closed.tabs, activeTab: closed.active, openFiles, compares }
     })
     const next = get().activeTab
@@ -848,6 +917,11 @@ export const useLoom = create<LoomState>()((set, get) => ({
   toggleRightPanel() {
     set((state) => ({ rightPanelOpen: !state.rightPanelOpen }))
     if (get().rightPanelOpen) void get().ensureStandup()
+  },
+
+  setWorkDiffLayout(layout) {
+    globalThis.localStorage?.setItem(WORK_DIFF_LAYOUT_KEY, layout)
+    set({ workDiffLayout: layout })
   },
 
   setDiffLayout(layout) {
@@ -961,10 +1035,13 @@ export const useLoom = create<LoomState>()((set, get) => ({
           if (get().changes[key]) void get().loadChanges(scope)
           if (get().files[key]) void get().loadFiles(scope)
           // Claude may have edited open files; take its version unless you have unsaved edits.
-          for (const tab of get().tabs) {
-            if (tab.kind !== 'file' || !sameScope(tab.scope, scope)) continue
-            const open = get().openFiles[tabKey(tab)]
-            if (open?.status === 'text' && open.text === open.saved) void get().reloadFile(tabKey(tab))
+          const fileKeys = get()
+            .tabs.filter((tab) => tab.kind === 'file' && sameScope(tab.scope, scope))
+            .map(tabKey)
+          if (get().workSelection[event.job.id]?.pane === 'files') fileKeys.push(workKey(event.job.id))
+          for (const fileKey of fileKeys) {
+            const open = get().openFiles[fileKey]
+            if (open?.status === 'text' && open.text === open.saved) void get().reloadFile(fileKey)
           }
         }
         return
@@ -981,8 +1058,9 @@ export const useLoom = create<LoomState>()((set, get) => ({
           const { [scopeKey]: _files, ...files } = state.files
           const closed = closeTabs(state.tabs, state.activeTab, (tab) => sameScope(tabScope(tab), scope))
           const openKeys = new Set(closed.tabs.map(tabKey))
-          const openFiles = Object.fromEntries(Object.entries(state.openFiles).filter(([key]) => openKeys.has(key)))
-          const compares = Object.fromEntries(Object.entries(state.compares).filter(([key]) => openKeys.has(key)))
+          const kept = ([key]: [string, unknown]) => keyKept(closed.tabs, openKeys, key)
+          const openFiles = Object.fromEntries(Object.entries(state.openFiles).filter(kept))
+          const compares = Object.fromEntries(Object.entries(state.compares).filter(kept))
           const activeJobId = state.activeJobId === event.jobId ? null : state.activeJobId
           return { jobs, transcripts, changes, activities, suggestions, files, openFiles, compares, tabs: closed.tabs, activeTab: closed.active, activeJobId }
         })
@@ -1329,6 +1407,11 @@ function remembered(
 }
 
 function scopeOfTab(state: LoomState, key: string): CompareScope | null {
+  const workJob = jobOfWorkKey(key)
+  if (workJob) {
+    const job = state.jobs[workJob]
+    return job ? jobScope(job) : null
+  }
   const tab = state.tabs.find((open) => tabKey(open) === key)
   return tab ? tabScope(tab) : null
 }
@@ -1343,8 +1426,8 @@ function showTab(set: Setter, get: () => LoomState, tab: EditorTab): void {
     const tabs = openTab(state.tabs, state.activeTab, tab, keep)
     // The tab a preview replaced loses its contents.
     const openKeys = new Set(tabs.map(tabKey))
-    const openFiles = Object.fromEntries(Object.entries(state.openFiles).filter(([key]) => openKeys.has(key)))
-    const compares = Object.fromEntries(Object.entries(state.compares).filter(([key]) => openKeys.has(key)))
+    const openFiles = Object.fromEntries(Object.entries(state.openFiles).filter(([key]) => keyKept(tabs, openKeys, key)))
+    const compares = Object.fromEntries(Object.entries(state.compares).filter(([key]) => keyKept(tabs, openKeys, key)))
     return { tabs, activeTab: tabKey(tab), openFiles, compares, homeOpen: false, ...contextOf(state, tab) }
   })
   loadSideBar(get, !sameScope(before, workScope(get())))
@@ -1504,4 +1587,13 @@ export function mergeEntries(a: TranscriptEntry[], b: TranscriptEntry[]): Transc
   const bySeq = new Map<number, TranscriptEntry>()
   for (const entry of [...a, ...b]) bySeq.set(entry.seq, entry)
   return [...bySeq.values()].sort((x, y) => x.seq - y.seq)
+}
+
+/** Clears a job's Work pane file, asking first when it has unsaved edits; false when you keep them. */
+function dropWorkFile(set: Setter, get: () => LoomState, jobId: string): boolean {
+  const key = workKey(jobId)
+  const unsaved = isDirty(get().compares[key]) || isOpenFileDirty(get().openFiles[key])
+  if (unsaved && !window.confirm('This file has unsaved changes. Open another one and lose them?')) return false
+  set((state) => ({ compares: withoutKey(state.compares, key), openFiles: withoutKey(state.openFiles, key) }))
+  return true
 }

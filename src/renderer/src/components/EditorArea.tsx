@@ -13,6 +13,7 @@ import { NewJob } from './NewJob'
 import { StatusDot } from './StatusDot'
 import { DraftChat } from './DraftChat'
 import { GeneralChat } from './GeneralChat'
+import { JobWorkspace } from './JobWorkspace'
 import { BoardView } from './BoardView'
 
 /** Tabs on top and the active one below, like VS Code's editor group. */
@@ -138,11 +139,12 @@ function tabTitle(tab: EditorTab): string {
 }
 
 function TabContent({ tab }: { tab: EditorTab }) {
+  const layout = useLoom((s) => s.layout)
   const newJobProjectId = useLoom((s) => s.newJobProjectId)
   const newJobDraft = useLoom((s) => s.newJobDraft)
   switch (tab.kind) {
     case 'job':
-      return <JobView jobId={tab.jobId} />
+      return layout === 'home' ? <JobWorkspace jobId={tab.jobId} /> : <JobView jobId={tab.jobId} />
     case 'chat':
       return <DraftChat projectId={tab.projectId} />
     case 'general':

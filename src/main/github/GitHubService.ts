@@ -20,7 +20,7 @@ const QUERY = `query($mine: String!, $requested: String!, $reviewed: String!) {
   reviewed: search(query: $reviewed, type: ISSUE, first: 50) { nodes { ...pr } }
 }
 fragment pr on PullRequest {
-  number title url isDraft updatedAt
+  number title url isDraft updatedAt headRefName
   repository { nameWithOwner }
   author { login }
   reviewDecision
@@ -39,6 +39,7 @@ interface PrNode {
   url: string
   isDraft: boolean
   updatedAt: string
+  headRefName?: string
   repository: { nameWithOwner: string }
   author: { login: string } | null
   reviewDecision: string | null
@@ -114,6 +115,7 @@ function toPullRequest(node: PrNode): PullRequest {
     draft: node.isDraft,
     author: node.author?.login ?? '',
     updatedAt: node.updatedAt,
+    branch: node.headRefName ?? null,
     reviewState: reviewState(node.reviewDecision, approvedBy, changesRequestedBy),
     approvedBy,
     changesRequestedBy,

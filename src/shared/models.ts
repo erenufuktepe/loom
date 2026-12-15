@@ -293,6 +293,8 @@ export interface PullRequest {
   draft: boolean
   author: string
   updatedAt: string
+  /** The PR's head branch; null from an older answer without it. */
+  branch: string | null
   /** GitHub's review decision, or worked out from the reviews when the repo requires none. */
   reviewState: 'approved' | 'changes-requested' | 'waiting'
   approvedBy: string[]

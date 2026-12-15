@@ -10,6 +10,7 @@ const pr = (number: number, patch: Partial<PullRequest> = {}): PullRequest => ({
   draft: false,
   author: 'me',
   updatedAt: '2026-12-15T10:00:00Z',
+  branch: null,
   reviewState: 'waiting',
   approvedBy: [],
   changesRequestedBy: [],
