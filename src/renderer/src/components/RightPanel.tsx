@@ -2,8 +2,9 @@ import { useLoom } from '../state/store'
 import { GitHubPanel } from './GitHubPanel'
 import { CloseIcon } from './Icons'
 import { JiraPanel } from './JiraPanel'
+import { StandupPanel } from './StandupPanel'
 
-/** The secondary side bar: Jira cards and pull requests. */
+/** The secondary side bar: Jira cards, pull requests and the standup. */
 export function RightPanel() {
   const toggleRightPanel = useLoom((s) => s.toggleRightPanel)
   return (
@@ -18,6 +19,7 @@ export function RightPanel() {
       <div className="right-scroll">
         <JiraPanel />
         <GitHubPanel />
+        <StandupPanel />
       </div>
     </aside>
   )

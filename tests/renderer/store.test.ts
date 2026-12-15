@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import type { ChatChoices, JiraCard, Job, NewJobInput, Project } from '@shared/models'
+import type { ChatChoices, JiraCard, Job, NewJobInput, Project, StandupActivity, StandupDraft } from '@shared/models'
 import type { LoomApi } from '../../src/shared/ipc'
 import { rememberedProject, useLoom } from '../../src/renderer/src/state/store'
 
@@ -264,3 +264,73 @@ describe('store start working', () => {
   })
 })
 
+
+describe('store standup', () => {
+  let activityCalls: number
+  let activityReply: ReturnType<typeof deferred<StandupActivity>>
+  let writes: string[][]
+  let writeReply: () => Promise<StandupDraft>
+
+  const activity: StandupActivity = { since: 1, sessions: [], pullRequests: [], githubNote: null, skipped: [] }
+
+  beforeEach(() => {
+    activityCalls = 0
+    activityReply = deferred<StandupActivity>()
+    writes = []
+    writeReply = () => Promise.resolve({ ok: true, text: 'draft text' })
+    const loom = {
+      standup: {
+        activity: () => {
+          activityCalls++
+          return activityReply.promise
+        },
+        write: (inProgress: string[]) => {
+          writes.push(inProgress)
+          return writeReply()
+        },
+      },
+    }
+    ;(globalThis as { window?: unknown }).window = { loom: loom as unknown as LoomApi }
+    useLoom.setState({
+      standup: null,
+      standupBusy: false,
+      standupError: null,
+      standupDraft: null,
+      standupWriting: false,
+      jiraCards: { status: 'idle' },
+    })
+  })
+
+  it('loads standup activity once while busy', async () => {
+    const first = useLoom.getState().loadStandup()
+    void useLoom.getState().loadStandup()
+    activityReply.resolve(activity)
+    await first
+    expect(activityCalls).toBe(1)
+    expect(useLoom.getState().standup).toEqual(activity)
+    expect(useLoom.getState().standupBusy).toBe(false)
+  })
+
+  it('writes with the in-progress cards', async () => {
+    useLoom.setState({
+      jiraCards: {
+        status: 'ready',
+        cards: [
+          { ...card('ABC-1', null), summary: 'Fix it', stage: 'in-progress' },
+          { ...card('ABC-2', null), summary: 'Later', stage: 'todo' },
+        ],
+      },
+    })
+    await useLoom.getState().writeStandup()
+    expect(writes).toEqual([['ABC-1: Fix it']])
+    expect(useLoom.getState().standupDraft).toBe('draft text')
+    expect(useLoom.getState().standupWriting).toBe(false)
+  })
+
+  it('shows the error when the draft fails', async () => {
+    writeReply = () => Promise.resolve({ ok: false, message: 'Nothing to report for this window.' })
+    await useLoom.getState().writeStandup()
+    expect(useLoom.getState().standupError).toBe('Nothing to report for this window.')
+    expect(useLoom.getState().standupDraft).toBeNull()
+  })
+})

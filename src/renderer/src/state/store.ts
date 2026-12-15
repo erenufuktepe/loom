@@ -9,6 +9,7 @@ import type {
   FileContent,
   FileList,
   GitHubPullRequests,
+  StandupActivity,
   Host,
   HostState,
   Job,
@@ -146,6 +147,13 @@ export interface LoomState {
   /** Null until the first load finishes. */
   pullRequests: GitHubPullRequests | null
   pullRequestsBusy: boolean
+  /** Null until the first load finishes. */
+  standup: StandupActivity | null
+  standupBusy: boolean
+  /** Why the last load or draft failed. */
+  standupError: string | null
+  standupDraft: string | null
+  standupWriting: boolean
 
   init(): Promise<void>
   checkAuth(): Promise<void>
@@ -231,6 +239,10 @@ export interface LoomState {
   disconnectJira(): Promise<void>
   loadJiraCards(refresh: boolean): Promise<void>
   loadPullRequests(): Promise<void>
+  loadStandup(): Promise<void>
+  /** Asks Claude for a standup draft from the loaded activity and your In Progress cards. */
+  writeStandup(): Promise<void>
+  setStandupDraft(text: string): void
   startFromCard(card: JiraCard): void
   /**
    * One click on a To Do card: a job on the card's own branch in the project remembered for its Jira project, then the
@@ -306,6 +318,11 @@ export const useLoom = create<LoomState>()((set, get) => ({
   pendingChoices: {},
   pullRequests: null,
   pullRequestsBusy: false,
+  standup: null,
+  standupBusy: false,
+  standupError: null,
+  standupDraft: null,
+  standupWriting: false,
 
   async init() {
     api().onEvent((event) => get().apply(event))
@@ -325,6 +342,7 @@ export const useLoom = create<LoomState>()((set, get) => ({
       permissions: Object.fromEntries(pending.map((request) => [request.id, request])),
     })
     void get().loadPullRequests()
+    if (get().rightPanelOpen) void get().loadStandup()
     void get().loadHosts()
     void api()
       .jira.status()
@@ -730,6 +748,7 @@ export const useLoom = create<LoomState>()((set, get) => ({
 
   toggleRightPanel() {
     set((state) => ({ rightPanelOpen: !state.rightPanelOpen }))
+    if (get().rightPanelOpen && !get().standup) void get().loadStandup()
   },
 
   setDiffLayout(layout) {
@@ -929,6 +948,40 @@ export const useLoom = create<LoomState>()((set, get) => ({
     } finally {
       set({ pullRequestsBusy: false })
     }
+  },
+
+  async loadStandup() {
+    if (get().standupBusy) return
+    set({ standupBusy: true, standupError: null })
+    try {
+      set({ standup: await api().standup.activity() })
+    } catch (error) {
+      set({ standupError: error instanceof Error ? error.message : String(error) })
+    } finally {
+      set({ standupBusy: false })
+    }
+  },
+
+  async writeStandup() {
+    if (get().standupWriting) return
+    const cards = get().jiraCards
+    const inProgress =
+      cards.status === 'ready'
+        ? cards.cards.filter((card) => card.stage === 'in-progress').map((card) => `${card.key}: ${card.summary}`)
+        : []
+    set({ standupWriting: true, standupError: null })
+    try {
+      const draft = await api().standup.write(inProgress)
+      set(draft.ok ? { standupDraft: draft.text } : { standupError: draft.message })
+    } catch (error) {
+      set({ standupError: error instanceof Error ? error.message : String(error) })
+    } finally {
+      set({ standupWriting: false })
+    }
+  },
+
+  setStandupDraft(text) {
+    set({ standupDraft: text })
   },
 
   startFromCard(card) {
