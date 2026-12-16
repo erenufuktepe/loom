@@ -113,6 +113,10 @@ const MIGRATIONS: readonly string[] = [
   `
   ALTER TABLE projects ADD COLUMN role TEXT;
   `,
+  // Jobs left on Claude Code's own default model move to Opus, at medium effort unless they had one.
+  `
+  UPDATE jobs SET model = 'opus', effort = COALESCE(effort, 'medium') WHERE model IS NULL;
+  `,
 ]
 
 export class LoomDatabase {
