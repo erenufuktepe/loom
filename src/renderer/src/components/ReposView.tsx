@@ -1,10 +1,13 @@
 import { useState, type CSSProperties } from 'react'
-import type { Project } from '@shared/models'
+import type { Job, Project } from '@shared/models'
 import { machineSections, machineState, readable, type MachineSection } from '../state/repos'
 import { projectColour } from '../state/projectColour'
 import { useLoom } from '../state/store'
+import { ConfirmButton } from './ConfirmButton'
 import { OutsideSessions } from './DraftChat'
 import { HostDot } from './StatusDot'
+
+const ACTIVE: Job['status'][] = ['running', 'queued', 'needs-approval']
 
 /** Your repos by machine, with their branch, uncommitted files and jobs; beside them, a repo's outside chats. */
 export function ReposView() {
@@ -64,23 +67,53 @@ function Machine(props: { section: MachineSection; selected: string | null; onSe
   const hostStates = useLoom((s) => s.hostStates)
   const startHost = useLoom((s) => s.startHost)
   const showHiddenProjects = useLoom((s) => s.showHiddenProjects)
+  const unlinkRoot = useLoom((s) => s.unlinkRoot)
+  const removeHost = useLoom((s) => s.removeHost)
+  const [error, setError] = useState<string | null>(null)
   const connection = section.hostId === null ? 'connected' : (hostStates[section.hostId]?.connection ?? 'idle')
   const stopped = connection === 'stopped'
+  const hostId = section.hostId
 
   return (
     <section className="repos-machine">
       <header className="repos-machine-head">
         <HostDot connection={connection} />
         <span className="repos-machine-name">{section.name}</span>
-        <span className="repos-mono muted">{section.roots.map((root) => root.path).join(', ')}</span>
         <span className="spacer" />
         <span className="muted">{machineState(section, hostStates)}</span>
-        {stopped && section.hostId && (
-          <button className="primary" onClick={() => void startHost(section.hostId!)}>
+        {stopped && hostId && (
+          <button className="primary" onClick={() => void startHost(hostId)}>
             Start workspace
           </button>
         )}
+        {hostId && (
+          <ConfirmButton
+            label="Remove"
+            confirmLabel="Remove workspace?"
+            title="Remove this workspace from Loom (remove its repos and linked folders first)"
+            className="ghost small"
+            onConfirm={() => {
+              setError(null)
+              return removeHost(hostId).catch((reason: unknown) => setError(String(reason instanceof Error ? reason.message : reason)))
+            }}
+          />
+        )}
       </header>
+      {error && <p className="repos-note error-text">{error}</p>}
+      {section.roots.map((root) => (
+        <div key={root.id} className="repos-root">
+          <span className="repos-mono muted" title={root.path}>
+            {root.path}
+          </span>
+          <ConfirmButton
+            label="Unlink"
+            confirmLabel="Unlink folder?"
+            title={`Stop showing the repos in ${root.path} (repos with jobs stay)`}
+            className="ghost small"
+            onConfirm={() => unlinkRoot(root.id)}
+          />
+        </div>
+      ))}
       {stopped && <p className="repos-note">Stopped. Loom never starts a workspace without you.</p>}
       {section.projects.length === 0 && !stopped && <p className="repos-note">No repos here yet.</p>}
       {section.projects.map((project) => (
@@ -109,6 +142,11 @@ function RepoRow(props: { project: Project; readable: boolean; on: boolean; onSe
   const jobs = useLoom((s) => Object.values(s.jobs).filter((job) => job.projectId === project.id).length)
   const openProjectChat = useLoom((s) => s.openProjectChat)
   const showNewJob = useLoom((s) => s.showNewJob)
+  const removeProject = useLoom((s) => s.removeProject)
+  const working = useLoom((s) =>
+    Object.values(s.jobs).some((job) => job.projectId === project.id && ACTIVE.includes(job.status)),
+  )
+  const linked = project.rootId !== null
   const info = repo?.status === 'ready' ? repo.repo : undefined
 
   return (
@@ -129,6 +167,19 @@ function RepoRow(props: { project: Project; readable: boolean; on: boolean; onSe
       <button className="small" onClick={() => showNewJob(project.id)}>
         New job
       </button>
+      {working ? (
+        <button className="ghost small" disabled title="A job here is still working; stop it or let it finish first">
+          {linked ? 'Hide' : 'Remove'}
+        </button>
+      ) : (
+        <ConfirmButton
+          label={linked ? 'Hide' : 'Remove'}
+          confirmLabel={linked ? 'Hide repo?' : 'Remove repo?'}
+          title={linked ? 'Hide this repo (its jobs are kept; Show hidden brings it back)' : 'Remove this repo from Loom'}
+          className="ghost small"
+          onConfirm={() => removeProject(project.id)}
+        />
+      )}
     </div>
   )
 }

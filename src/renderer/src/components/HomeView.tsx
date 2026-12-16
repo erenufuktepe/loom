@@ -6,6 +6,7 @@ import { formatDuration, jobLabel } from '../state/jobLabel'
 import { homePullRequests } from '../state/prBadges'
 import { projectColour } from '../state/projectColour'
 import { projectById, useLoom } from '../state/store'
+import { ConfirmButton } from './ConfirmButton'
 import { StandupPanel } from './StandupPanel'
 import { useNow } from './useNow'
 
@@ -219,6 +220,9 @@ function HomeJira() {
   const jira = useLoom((s) => s.jira)
   const cards = useLoom((s) => s.jiraCards)
   const connectJira = useLoom((s) => s.connectJira)
+  const cancelJira = useLoom((s) => s.cancelJira)
+  const selectJiraSite = useLoom((s) => s.selectJiraSite)
+  const disconnectJira = useLoom((s) => s.disconnectJira)
   const loadJiraCards = useLoom((s) => s.loadJiraCards)
   const showBoard = useLoom((s) => s.showBoard)
   const connected = jira?.state === 'connected'
@@ -231,16 +235,35 @@ function HomeJira() {
 
   if (!jira) return null
   let body: ReactNode
-  if (jira.state !== 'connected') {
-    body =
-      jira.state === 'disconnected' ? (
-        <div className="home-card">
-          <p className="home-empty">See your To do cards here and start jobs from them.</p>
-          <button onClick={() => void connectJira()}>Connect Jira</button>
-        </div>
-      ) : (
-        <p className="home-empty">Finish connecting Jira in the classic layout's Work panel.</p>
-      )
+  if (jira.state === 'disconnected') {
+    body = (
+      <div className="home-card">
+        <p className="home-empty">See your To do cards here and start jobs from them.</p>
+        {jira.message && <p className="error-text">{jira.message}</p>}
+        <button onClick={() => void connectJira()}>Connect Jira</button>
+      </div>
+    )
+  } else if (jira.state === 'connecting') {
+    body = (
+      <div className="home-card">
+        <p className="home-empty">Finish signing in to Atlassian in your browser…</p>
+        <button className="ghost" onClick={() => void cancelJira()}>
+          Cancel
+        </button>
+      </div>
+    )
+  } else if (jira.state === 'choose-site') {
+    body = (
+      <div className="home-card">
+        <p className="home-empty">Which Jira site should Loom use?</p>
+        {jira.sites.map((site) => (
+          <button key={site.id} className="site" onClick={() => void selectJiraSite(site.id)}>
+            <span>{site.name}</span>
+            <span className="muted">{new URL(site.url).host}</span>
+          </button>
+        ))}
+      </div>
+    )
   } else if (cards.status === 'error') {
     body = <p className="home-empty error-text">{cards.message}</p>
   } else if (cards.status !== 'ready') {
@@ -261,7 +284,25 @@ function HomeJira() {
     )
   }
   return (
-    <HomeSection title="Jira · up next" action={<button className="ghost small" onClick={showBoard}>Board ›</button>}>
+    <HomeSection
+      title="Jira · up next"
+      action={
+        connected && (
+          <>
+            <ConfirmButton
+              label="Sign out"
+              confirmLabel="Sign out of Jira?"
+              title={`Sign out of Jira · ${jira.site.name}`}
+              className="ghost small"
+              onConfirm={disconnectJira}
+            />
+            <button className="ghost small" onClick={showBoard}>
+              Board ›
+            </button>
+          </>
+        )
+      }
+    >
       {body}
     </HomeSection>
   )

@@ -32,7 +32,7 @@ import type {
 } from '@shared/models'
 import { costVisibleFor, errorText, type AuthView } from './hosts'
 import { compareKey, isDirty, toCompareFile, type ChangeRef, type CompareFile } from './compare'
-import { closeTabs, closesWithProject, latestJobId, newChatProjectId, openTab, pinTab, sameScope, tabKey, tabScope, type EditorTab } from './editors'
+import { closeTabs, closesWithProject, latestJobId, newChatProjectId, openTab, sameScope, tabKey, tabScope, type EditorTab } from './editors'
 import { hostsToDropOnLeave } from './picker'
 import { defaultGeneralRoot } from './general'
 import { dropAction, withCardIn, type BoardColumn } from './board'
@@ -74,10 +74,8 @@ export type OpenFile =
   | { path: string; status: 'too-large'; size: number }
   | { path: string; status: 'error'; message: string }
 
-export type SideView = 'jobs' | 'explorer' | 'scm'
 export type DiffLayout = 'split' | 'inline'
 /** `home`: the sidebar and Home screen; `classic`: VS Code's activity bar, side bars and status bar. */
-export type Layout = 'home' | 'classic'
 
 type CoderWorkspacesView =
   | { status: 'idle' }
@@ -152,7 +150,7 @@ export interface LoomState {
   changes: Record<string, ChangesView>
   /** File lists by `compareKey`. */
   files: Record<string, FilesView>
-  /** Open file tabs by `tabKey`. */
+  /** Files shown in job workspaces' Work panes, by `workKey`. */
   openFiles: Record<string, OpenFile>
   /** Each job workspace's Work pane: changes or files, and the file shown (kept under `workKey(jobId)`). */
   workSelection: Record<string, WorkSelection>
@@ -160,17 +158,13 @@ export interface LoomState {
   workPaneOpen: boolean
   /** Jobs picked for Watch (at most four, oldest first); empty: Watch picks for you. */
   watched: string[]
-  /** Open diff tabs by `tabKey`. */
+  /** Diffs shown in job workspaces' Work panes, by `workKey`. */
   compares: Record<string, CompareFile>
   tabs: EditorTab[]
   activeTab: string | null
-  /** The job the side bar's Explorer and Source Control show; else `activeProjectId`. */
+  /** The job of the open tab, if it is a job's. */
   activeJobId: string | null
-  activeProjectId: string | null
-  sideView: SideView
   sideBarOpen: boolean
-  rightPanelOpen: boolean
-  diffLayout: DiffLayout
   /** The job workspace's Work pane's own diff layout: it is narrower, so inline by default. */
   workDiffLayout: DiffLayout
   newJobProjectId: string | null
@@ -207,8 +201,7 @@ export interface LoomState {
   outsideSessions: Record<string, OutsideSessions>
   /** Posting the draft in today's standup thread (through the skill), and how it went. */
   standupPost: StandupPost | null
-  layout: Layout
-  /** Home shows in place of the editor area (home layout only); opening any tab hides it. */
+  /** Home shows in place of the editor area; opening any tab hides it. */
   homeOpen: boolean
 
   init(): Promise<void>
@@ -246,14 +239,10 @@ export interface LoomState {
   /** A repo's branch and changed-file count; `fresh` reads it again. */
   loadRepo(projectId: string, fresh?: boolean): Promise<void>
   loadChanges(scope: CompareScope): Promise<void>
-  /** Opens a diff tab, as a preview unless `keep`. */
-  openCompare(scope: CompareScope, change: ChangeRef, keep?: boolean): Promise<void>
   editCompare(key: string, text: string): void
   saveCompare(key: string): Promise<void>
   /** Reads both sides again, dropping unsaved edits. */
   reloadCompare(key: string): Promise<void>
-  /** Makes a project the current one for Explorer and Source Control, keeping the side bar view. */
-  selectProject(projectId: string): void
   /** Opens a repo's latest conversation, or an empty chat when it has none. */
   openProjectChat(projectId: string): void
   /** Opens an empty chat for a repo (the + buttons); with no repo given, the current one. */
@@ -264,11 +253,7 @@ export interface LoomState {
   startGeneralChat(text: string): Promise<void>
   /** Turns a repo's empty chat into a job with its first message; rejects (keeping the tab) when that fails. */
   startChat(projectId: string, text: string): Promise<void>
-  /** Shows a project in the side bar's Source Control, with no job chosen. */
-  openProject(projectId: string): void
   loadFiles(scope: CompareScope): Promise<void>
-  /** Opens a file tab, as a preview unless `keep`. */
-  openFile(scope: CompareScope, path: string, keep?: boolean): Promise<void>
   toggleWorkPane(): void
   /** Switches a job workspace's Work pane to its changes or its files, loading the list. */
   showWorkPane(jobId: string, pane: WorkSelection['pane']): void
@@ -281,18 +266,10 @@ export interface LoomState {
   openFolder(jobId: string): Promise<void>
   openJob(jobId: string): Promise<void>
   activateTab(key: string): void
-  /** Keeps a preview tab open. */
-  pinTab(key: string): void
   /** Closes a tab; one with unsaved edits asks first. */
   closeTab(key: string): void
-  /** Shows a side bar view; `toggle` hides the side bar when that view is already showing. */
-  setSideView(view: SideView, toggle?: boolean): void
   toggleSideBar(): void
-  toggleRightPanel(): void
-  setDiffLayout(layout: DiffLayout): void
   setWorkDiffLayout(layout: DiffLayout): void
-  /** Switches between the home and classic layouts; remembered across restarts. */
-  setLayout(layout: Layout): void
   showHome(): void
   /** Opens the Jira board: your cards in a column per status. */
   showBoard(): void
@@ -347,20 +324,11 @@ export interface LoomState {
 
 const api = () => window.loom
 
-const DIFF_LAYOUT_KEY = 'loom.diffLayout'
 const WORK_PANE_KEY = 'loom.workPane'
 const WATCH_KEY = 'loom.watch'
 const WORK_DIFF_LAYOUT_KEY = 'loom.workDiffLayout'
-const LAYOUT_KEY = 'loom.layout'
 
 const DEFAULT_CHOICES: ChatChoices = { model: null, effort: null, mode: 'auto' }
-
-/** Explorer and Source Control's folder: a job's worktree, the project folder for a job without one, or a project. */
-export function workScope(state: Pick<LoomState, 'activeJobId' | 'activeProjectId' | 'jobs'>): CompareScope | null {
-  const job = state.activeJobId ? state.jobs[state.activeJobId] : undefined
-  if (job) return jobScope(job)
-  return state.activeProjectId ? { kind: 'project', id: state.activeProjectId } : null
-}
 
 export function jobScope(job: Job): CompareScope {
   return job.worktree ? { kind: 'job', id: job.id } : { kind: 'project', id: job.projectId }
@@ -402,12 +370,8 @@ export const useLoom = create<LoomState>()((set, get) => ({
   tabs: [],
   activeTab: null,
   activeJobId: null,
-  activeProjectId: null,
-  sideView: 'jobs',
   sideBarOpen: true,
-  rightPanelOpen: true,
   // Absent in unit tests, which import the store's helpers.
-  diffLayout: globalThis.localStorage?.getItem(DIFF_LAYOUT_KEY) === 'inline' ? 'inline' : 'split',
   workDiffLayout: globalThis.localStorage?.getItem(WORK_DIFF_LAYOUT_KEY) === 'split' ? 'split' : 'inline',
   newJobProjectId: null,
   newJobDraft: null,
@@ -429,7 +393,6 @@ export const useLoom = create<LoomState>()((set, get) => ({
   standupDraft: null,
   standupPost: null,
   outsideSessions: {},
-  layout: globalThis.localStorage?.getItem(LAYOUT_KEY) === 'classic' ? 'classic' : 'home',
   homeOpen: true,
 
   async init() {
@@ -451,7 +414,7 @@ export const useLoom = create<LoomState>()((set, get) => ({
       permissions: Object.fromEntries(pending.map((request) => [request.id, request])),
     })
     void get().loadPullRequests()
-    if (standupShowing(get())) void get().ensureStandup()
+    if (get().homeOpen) void get().ensureStandup()
     void get().loadHosts()
     void api()
       .jira.status()
@@ -602,34 +565,16 @@ export const useLoom = create<LoomState>()((set, get) => ({
       return
     }
     // Open diffs show the latest version too, unless that would drop unsaved edits.
-    const keys = get()
-      .tabs.filter((tab) => tab.kind === 'diff' && sameScope(tab.scope, scope))
-      .map(tabKey)
-    for (const [jobId, selection] of Object.entries(get().workSelection)) {
-      const job = get().jobs[jobId]
-      if (job && selection.pane === 'changes' && sameScope(jobScope(job), scope)) keys.push(workKey(jobId))
-    }
-    for (const key of keys) {
+    for (const key of workKeysOf(get(), scope, 'changes')) {
       const file = get().compares[key]
       if (file && file.status !== 'loading' && !isDirty(file)) void get().reloadCompare(key)
     }
-  },
-
-  async openCompare(scope, change, keep = false) {
-    const tab: EditorTab = { kind: 'diff', scope, ...change, preview: !keep }
-    const key = tabKey(tab)
-    showTab(set, get, tab)
-    const current = get().compares[key]
-    if (current && current.status !== 'error') return
-    putCompare(set, key, { ...change, status: 'loading' })
-    await readCompare(set, key, scope, change, 0)
   },
 
   editCompare(key, text) {
     const file = get().compares[key]
     if (file?.status !== 'ready') return
     putCompare(set, key, { ...file, text })
-    get().pinTab(key)
   },
 
   async saveCompare(key) {
@@ -656,16 +601,9 @@ export const useLoom = create<LoomState>()((set, get) => ({
     await readCompare(set, key, scope, change, file.status === 'ready' ? file.version + 1 : 0)
   },
 
-  selectProject(projectId) {
-    set({ activeProjectId: projectId, activeJobId: null })
-    loadSideBar(get, true)
-    checkHostAuthOnce(get, { kind: 'project', id: projectId })
-  },
-
   newChat(projectId) {
     const target = projectId ?? newChatProjectId(get())
     if (!target) return
-    get().selectProject(target)
     showTab(set, get, { kind: 'chat', projectId: target })
   },
 
@@ -695,7 +633,6 @@ export const useLoom = create<LoomState>()((set, get) => ({
   },
 
   openProjectChat(projectId) {
-    get().selectProject(projectId)
     const latest = latestJobId(Object.values(get().jobs), projectId)
     if (latest) void get().openJob(latest)
     else showTab(set, get, { kind: 'chat', projectId })
@@ -715,12 +652,6 @@ export const useLoom = create<LoomState>()((set, get) => ({
     await get().openJob(job.id)
   },
 
-  openProject(projectId) {
-    set({ activeProjectId: projectId, activeJobId: null, sideView: 'scm', sideBarOpen: true })
-    loadSideBar(get, true)
-    checkHostAuthOnce(get, { kind: 'project', id: projectId })
-  },
-
   async loadFiles(scope) {
     const key = compareKey(scope)
     const current = get().files[key]
@@ -732,20 +663,6 @@ export const useLoom = create<LoomState>()((set, get) => ({
       put({ status: 'ready', list: await api().files.list(scope) })
     } catch (error) {
       put({ status: 'error', message: messageOf(error) })
-    }
-  },
-
-  async openFile(scope, path, keep = false) {
-    const tab: EditorTab = { kind: 'file', scope, path, preview: !keep }
-    const key = tabKey(tab)
-    showTab(set, get, tab)
-    const current = get().openFiles[key]
-    if (current && current.status !== 'error') return
-    putFile(set, key, { path, status: 'loading' })
-    try {
-      putFile(set, key, fromDisk(path, await api().files.read(scope, path), 0))
-    } catch (error) {
-      putFile(set, key, { path, status: 'error', message: messageOf(error) })
     }
   },
 
@@ -795,7 +712,6 @@ export const useLoom = create<LoomState>()((set, get) => ({
     const file = get().openFiles[key]
     if (file?.status !== 'text') return
     putFile(set, key, { ...file, text })
-    get().pinTab(key)
   },
 
   async saveFile(key) {
@@ -889,10 +805,6 @@ export const useLoom = create<LoomState>()((set, get) => ({
     if (tab) showTab(set, get, tab)
   },
 
-  pinTab(key) {
-    set((state) => ({ tabs: pinTab(state.tabs, key) }))
-  },
-
   closeTab(key) {
     if (key.startsWith('location-picker:')) get().leavePicker()
     // A job tab takes its Work pane's open file with it.
@@ -911,37 +823,13 @@ export const useLoom = create<LoomState>()((set, get) => ({
     else set({ homeOpen: true })
   },
 
-  setSideView(view, toggle = false) {
-    const { sideView, sideBarOpen } = get()
-    if (toggle && view === sideView && sideBarOpen) return set({ sideBarOpen: false })
-    set({ sideView: view, sideBarOpen: true })
-    loadSideBar(get, false)
-  },
-
   toggleSideBar() {
     set((state) => ({ sideBarOpen: !state.sideBarOpen }))
-    loadSideBar(get, false)
-  },
-
-  toggleRightPanel() {
-    set((state) => ({ rightPanelOpen: !state.rightPanelOpen }))
-    if (get().rightPanelOpen) void get().ensureStandup()
   },
 
   setWorkDiffLayout(layout) {
     globalThis.localStorage?.setItem(WORK_DIFF_LAYOUT_KEY, layout)
     set({ workDiffLayout: layout })
-  },
-
-  setDiffLayout(layout) {
-    localStorage.setItem(DIFF_LAYOUT_KEY, layout)
-    set({ diffLayout: layout })
-  },
-
-  setLayout(layout) {
-    globalThis.localStorage?.setItem(LAYOUT_KEY, layout)
-    set((state) => ({ layout, homeOpen: layout === 'home' && (state.homeOpen || state.activeTab === null) }))
-    if (standupShowing(get())) void get().ensureStandup()
   },
 
   showHome() {
@@ -1076,11 +964,7 @@ export const useLoom = create<LoomState>()((set, get) => ({
           if (get().changes[key]) void get().loadChanges(scope)
           if (get().files[key]) void get().loadFiles(scope)
           // Claude may have edited open files; take its version unless you have unsaved edits.
-          const fileKeys = get()
-            .tabs.filter((tab) => tab.kind === 'file' && sameScope(tab.scope, scope))
-            .map(tabKey)
-          if (get().workSelection[event.job.id]?.pane === 'files') fileKeys.push(workKey(event.job.id))
-          for (const fileKey of fileKeys) {
+          for (const fileKey of workKeysOf(get(), scope, 'files')) {
             const open = get().openFiles[fileKey]
             if (open?.status === 'text' && open.text === open.saved) void get().reloadFile(fileKey)
           }
@@ -1400,17 +1284,15 @@ function withoutKey<T>(record: Record<string, T>, key: string): Record<string, T
 
 type Setter = (update: (state: LoomState) => Partial<LoomState>) => void
 
-/** Takes new project lists, closing tabs and the side bar view of projects that are gone or hidden. */
+/** Takes new project lists, closing the tabs of projects that are gone or hidden. */
 function putProjectLists(set: Setter, lists: ProjectLists): void {
   set((state) => {
     const kept = new Set([...lists.projects, ...lists.general].map((project) => project.id))
-    const dirty = (key: string) => isDirty(state.compares[key]) || isOpenFileDirty(state.openFiles[key])
-    const closed = closeTabs(state.tabs, state.activeTab, (tab) => closesWithProject(tab, kept, dirty))
+    const closed = closeTabs(state.tabs, state.activeTab, (tab) => closesWithProject(tab, kept))
     return {
       projects: lists.projects,
       roots: lists.roots,
       generalProjects: lists.general,
-      activeProjectId: state.activeProjectId && kept.has(state.activeProjectId) ? state.activeProjectId : null,
       tabs: closed.tabs,
       activeTab: closed.active,
     }
@@ -1441,31 +1323,33 @@ function remembered(
   return state.draftTouched ? { chatChoices: choices } : { chatChoices: choices, draftChoices: choices, draftTouched: false }
 }
 
+/** The folder of the job a Work pane key belongs to. */
 function scopeOfTab(state: LoomState, key: string): CompareScope | null {
   const workJob = jobOfWorkKey(key)
-  if (workJob) {
-    const job = state.jobs[workJob]
-    return job ? jobScope(job) : null
-  }
-  const tab = state.tabs.find((open) => tabKey(open) === key)
-  return tab ? tabScope(tab) : null
+  const job = workJob ? state.jobs[workJob] : undefined
+  return job ? jobScope(job) : null
 }
 
-/** Opens or focuses a tab, and points the side bar at its job or project. */
+/** The Work pane keys showing `pane` of a folder: every job working in it (jobs without a worktree share theirs). */
+function workKeysOf(state: LoomState, scope: CompareScope, pane: WorkSelection['pane']): string[] {
+  return Object.entries(state.workSelection)
+    .filter(([jobId, selection]) => {
+      const job = state.jobs[jobId]
+      return job && selection.pane === pane && sameScope(jobScope(job), scope)
+    })
+    .map(([jobId]) => workKey(jobId))
+}
+
+/** Opens or focuses a tab. */
 function showTab(set: Setter, get: () => LoomState, tab: EditorTab): void {
-  const before = workScope(get())
   const leaving = get().activeTab
   if (leaving?.startsWith('location-picker:') && leaving !== tabKey(tab)) get().leavePicker()
-  set((state) => {
-    const keep = (key: string) => isDirty(state.compares[key]) || isOpenFileDirty(state.openFiles[key])
-    const tabs = openTab(state.tabs, state.activeTab, tab, keep)
-    // The tab a preview replaced loses its contents.
-    const openKeys = new Set(tabs.map(tabKey))
-    const openFiles = Object.fromEntries(Object.entries(state.openFiles).filter(([key]) => keyKept(tabs, openKeys, key)))
-    const compares = Object.fromEntries(Object.entries(state.compares).filter(([key]) => keyKept(tabs, openKeys, key)))
-    return { tabs, activeTab: tabKey(tab), openFiles, compares, homeOpen: false, ...contextOf(state, tab) }
-  })
-  loadSideBar(get, !sameScope(before, workScope(get())))
+  set((state) => ({
+    tabs: openTab(state.tabs, state.activeTab, tab),
+    activeTab: tabKey(tab),
+    homeOpen: false,
+    activeJobId: tab.kind === 'job' ? tab.jobId : null,
+  }))
   checkHostAuthOnce(get, tabScope(tab))
   // A conversation's Model dropdown lists what its project's machine offers.
   const projectId = tab.kind === 'job' ? get().jobs[tab.jobId]?.projectId : tab.kind === 'chat' ? tab.projectId : undefined
@@ -1502,30 +1386,6 @@ function generalRootOf(state: LoomState): string | null {
 function checkHostAuthOnce(get: () => LoomState, scope: CompareScope | null): void {
   const hostId = scope ? scopeHostId(get(), scope) : null
   if (hostId && !get().auths[hostId]) void get().checkHostAuth(hostId)
-}
-
-/** The job or project a tab belongs to, unless the side bar already shows that folder. */
-function contextOf(state: LoomState, tab: EditorTab): Partial<LoomState> {
-  if (tab.kind === 'job') return { activeJobId: tab.jobId, activeProjectId: null }
-  const scope = tabScope(tab)
-  if (!scope || sameScope(scope, workScope(state))) return {}
-  return scope.kind === 'job' ? { activeJobId: scope.id, activeProjectId: null } : { activeJobId: null, activeProjectId: scope.id }
-}
-
-/** Loads what the side bar shows for the current folder; `fresh` re-reads the change list even if it's loaded. */
-/** Whether the standup is on screen: in the right panel (classic) or on Home. */
-function standupShowing(state: Pick<LoomState, 'layout' | 'homeOpen' | 'rightPanelOpen'>): boolean {
-  return state.layout === 'home' ? state.homeOpen : state.rightPanelOpen
-}
-
-function loadSideBar(get: () => LoomState, fresh: boolean): void {
-  const state = get()
-  const scope = workScope(state)
-  if (!scope) return
-  const key = compareKey(scope)
-  // Source Control's count shows on the activity bar, so changes load whichever view is open.
-  if (fresh || !state.changes[key]) void state.loadChanges(scope)
-  if (state.sideBarOpen && state.sideView === 'explorer' && !state.files[key]) void state.loadFiles(scope)
 }
 
 async function readCompare(set: Setter, key: string, scope: CompareScope, change: ChangeRef, version: number) {

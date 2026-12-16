@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Host, HostState } from '@shared/models'
-import { connectionText, costVisibleFor, errorText, hostLabel, isStopped, needsStart } from '../../src/renderer/src/state/hosts'
+import { connectionText, costVisibleFor, errorText, hostLabel, needsStart } from '../../src/renderer/src/state/hosts'
 
 const hosts: Host[] = [{ id: 'h1', kind: 'coder', workspace: 'alice/dev', agent: null, label: 'alice/dev' }]
 
@@ -25,20 +25,6 @@ describe('hostLabel', () => {
   it('uses the host label, falling back to the id', () => {
     expect(hostLabel(hosts, 'h1')).toBe('alice/dev')
     expect(hostLabel(hosts, 'gone')).toBe('gone')
-  })
-})
-
-describe('isStopped', () => {
-  const states: Record<string, HostState> = {
-    a: { hostId: 'a', connection: 'stopped', message: null },
-    b: { hostId: 'b', connection: 'connected', message: null },
-  }
-
-  it('is true only for a stopped host', () => {
-    expect(isStopped(states, 'a')).toBe(true)
-    expect(isStopped(states, 'b')).toBe(false)
-    expect(isStopped(states, 'zzz')).toBe(false)
-    expect(isStopped(states, null)).toBe(false)
   })
 })
 

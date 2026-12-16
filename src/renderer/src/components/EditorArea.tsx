@@ -1,13 +1,10 @@
 import type { CSSProperties, MouseEvent } from 'react'
 import { isDirty } from '../state/compare'
-import { fileName, pickerTitle, tabKey, type EditorTab } from '../state/editors'
+import { pickerTitle, tabKey, type EditorTab } from '../state/editors'
+import { workKey } from '../state/workspace'
 import { projectColour, tabProjectId } from '../state/projectColour'
 import { projectById, useLoom } from '../state/store'
-import { DiffPane } from './DiffPane'
-import { FilePane } from './FilePane'
-import { FileIcon } from './FileIcon'
 import { CloseIcon } from './Icons'
-import { JobView } from './JobView'
 import { LocationPicker } from './LocationPicker'
 import { NewJob } from './NewJob'
 import { StatusDot } from './StatusDot'
@@ -33,7 +30,7 @@ export function EditorArea() {
           <div className="tab-strip-rest" />
         </div>
       )}
-      {tab ? <TabContent key={tabKey(tab)} tab={tab} /> : <Welcome />}
+      {tab && <TabContent key={tabKey(tab)} tab={tab} />}
     </>
   )
 }
@@ -42,12 +39,12 @@ function Tab({ tab, active }: { tab: EditorTab; active: boolean }) {
   const key = tabKey(tab)
   const activateTab = useLoom((s) => s.activateTab)
   const closeTab = useLoom((s) => s.closeTab)
-  const pinTab = useLoom((s) => s.pinTab)
+  // A job tab's Work pane file with unsaved edits.
   const dirty = useLoom((s) => {
-    const file = s.openFiles[key]
-    return isDirty(s.compares[key]) || (file?.status === 'text' && file.text !== file.saved)
+    if (tab.kind !== 'job') return false
+    const file = s.openFiles[workKey(tab.jobId)]
+    return isDirty(s.compares[workKey(tab.jobId)]) || (file?.status === 'text' && file.text !== file.saved)
   })
-  const preview = (tab.kind === 'file' || tab.kind === 'diff') && tab.preview
   // Each project's tabs share a colour, so they're easy to pick out.
   const projectId = useLoom((s) => tabProjectId(tab, s.jobs))
   const style = projectId ? ({ '--tab-colour': projectColour(projectId) } as CSSProperties) : undefined
@@ -58,15 +55,13 @@ function Tab({ tab, active }: { tab: EditorTab; active: boolean }) {
 
   return (
     <div
-      className={['tab', active ? 'active' : '', preview ? 'preview' : '', dirty ? 'dirty' : '', projectId ? 'coloured' : ''].join(' ')}
+      className={['tab', active ? 'active' : '', dirty ? 'dirty' : '', projectId ? 'coloured' : ''].join(' ')}
       style={style}
       role="tab"
       aria-selected={active}
       onClick={() => activateTab(key)}
-      onDoubleClick={() => pinTab(key)}
       // Middle click closes, as in VS Code.
       onAuxClick={(event) => event.button === 1 && close(event)}
-      title={tabTitle(tab)}
     >
       <TabLabel tab={tab} projectId={projectId} />
       <button className="tab-close" onClick={close} aria-label="Close" title="Close (Ctrl+W)">
@@ -120,35 +115,15 @@ function TabLabel({ tab, projectId }: { tab: EditorTab; projectId: string | null
           <span className="tab-name">{pickerTitle(tab.mode)}</span>
         </span>
       )
-    case 'file':
-    case 'diff': {
-      const { name } = fileName(tab.path)
-      return (
-        <span className="tab-label">
-          <FileIcon path={tab.path} />
-          <span className="tab-name">
-            {name}
-            {tab.kind === 'diff' && <span className="tab-suffix"> (Working Tree)</span>}
-          </span>
-        </span>
-      )
-    }
   }
 }
 
-function tabTitle(tab: EditorTab): string {
-  if (tab.kind === 'file') return tab.path
-  if (tab.kind === 'diff') return `${tab.oldPath ? `${tab.oldPath} → ` : ''}${tab.path} (changes)`
-  return ''
-}
-
 function TabContent({ tab }: { tab: EditorTab }) {
-  const layout = useLoom((s) => s.layout)
   const newJobProjectId = useLoom((s) => s.newJobProjectId)
   const newJobDraft = useLoom((s) => s.newJobDraft)
   switch (tab.kind) {
     case 'job':
-      return layout === 'home' ? <JobWorkspace jobId={tab.jobId} /> : <JobView jobId={tab.jobId} />
+      return <JobWorkspace jobId={tab.jobId} />
     case 'chat':
       return <DraftChat projectId={tab.projectId} />
     case 'general':
@@ -167,52 +142,5 @@ function TabContent({ tab }: { tab: EditorTab }) {
       )
     case 'location-picker':
       return <LocationPicker mode={tab.mode} />
-    case 'file':
-      return <FilePane tabId={tabKey(tab)} scope={tab.scope} path={tab.path} />
-    case 'diff':
-      return <DiffPane tabId={tabKey(tab)} scope={tab.scope} path={tab.path} />
   }
-}
-
-function Welcome() {
-  const hasProjects = useLoom((s) => s.projects.length > 0)
-  const showLocationPicker = useLoom((s) => s.showLocationPicker)
-  const newChat = useLoom((s) => s.newChat)
-  return (
-    <div className="welcome">
-      <h1>Loom</h1>
-      <div className="welcome-actions">
-        {hasProjects ? (
-          <button className="link" onClick={() => newChat(null)}>
-            New chat…
-          </button>
-        ) : null}
-        <button className="link" onClick={() => showLocationPicker('project')}>
-          Add project folder…
-        </button>
-      </div>
-      <dl className="welcome-keys">
-        <dt>Jobs</dt>
-        <dd>
-          <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>J</kbd>
-        </dd>
-        <dt>Explorer</dt>
-        <dd>
-          <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>E</kbd>
-        </dd>
-        <dt>Source Control</dt>
-        <dd>
-          <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>G</kbd>
-        </dd>
-        <dt>Toggle side bar</dt>
-        <dd>
-          <kbd>Ctrl</kbd> <kbd>B</kbd>
-        </dd>
-        <dt>Jira and pull requests</dt>
-        <dd>
-          <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>B</kbd>
-        </dd>
-      </dl>
-    </div>
-  )
 }

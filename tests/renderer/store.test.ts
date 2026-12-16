@@ -545,7 +545,7 @@ describe('store standup', () => {
   })
 })
 
-describe('store home layout', () => {
+describe('store home', () => {
   let saved: Map<string, string>
 
   beforeEach(() => {
@@ -556,14 +556,12 @@ describe('store home layout', () => {
     }
     ;(globalThis as { window?: unknown }).window = { loom: {} as unknown as LoomApi, confirm: () => true }
     useLoom.setState({
-      layout: 'home',
       homeOpen: true,
       // A standup already chosen for today, so showing Home starts nothing.
       standupJobId: 'standup',
       tabs: [{ kind: 'new-job' }],
       activeTab: null,
       activeJobId: null,
-      activeProjectId: null,
       openFiles: {},
       compares: {},
       projects: [],
@@ -587,21 +585,13 @@ describe('store home layout', () => {
     expect(useLoom.getState()).toMatchObject({ tabs: [], activeTab: null, homeOpen: true })
   })
 
-  it("keeps the Work pane's diff layout apart from diff tabs', and saves both the pane and its layout", () => {
-    useLoom.setState({ diffLayout: 'split', workDiffLayout: 'inline', workPaneOpen: true })
+  it("saves the Work pane's visibility and its diff layout", () => {
+    useLoom.setState({ workDiffLayout: 'inline', workPaneOpen: true })
     useLoom.getState().setWorkDiffLayout('split')
     useLoom.getState().toggleWorkPane()
-    expect(useLoom.getState()).toMatchObject({ diffLayout: 'split', workDiffLayout: 'split', workPaneOpen: false })
+    expect(useLoom.getState()).toMatchObject({ workDiffLayout: 'split', workPaneOpen: false })
     expect(saved.get('loom.workDiffLayout')).toBe('split')
     expect(saved.get('loom.workPane')).toBe('closed')
-  })
-
-  it('remembers the layout and opens Home when switching back with no tab open', () => {
-    useLoom.setState({ homeOpen: false })
-    useLoom.getState().setLayout('classic')
-    expect(saved.get('loom.layout')).toBe('classic')
-    useLoom.getState().setLayout('home')
-    expect(useLoom.getState()).toMatchObject({ layout: 'home', homeOpen: true })
   })
 })
 

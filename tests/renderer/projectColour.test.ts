@@ -17,16 +17,12 @@ describe('projectColour', () => {
 describe('tabProjectId', () => {
   const jobs = { j1: { projectId: 'p1' } }
 
-  it("finds the project of a job's tab, and of files opened from that job", () => {
+  it("finds the project of a job's tab", () => {
     expect(tabProjectId({ kind: 'job', jobId: 'j1' }, jobs)).toBe('p1')
-    expect(tabProjectId({ kind: 'file', scope: { kind: 'job', id: 'j1' }, path: 'a.ts', preview: false }, jobs)).toBe('p1')
   })
 
-  it('uses the project itself for chats and project files', () => {
+  it("uses the project itself for a repo's empty chat", () => {
     expect(tabProjectId({ kind: 'chat', projectId: 'p2' }, jobs)).toBe('p2')
-    expect(
-      tabProjectId({ kind: 'diff', scope: { kind: 'project', id: 'p3' }, path: 'a.ts', oldPath: null, preview: true }, jobs),
-    ).toBe('p3')
   })
 
   it('has none for tabs without a project or an unknown job', () => {

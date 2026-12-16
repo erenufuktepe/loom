@@ -5,52 +5,15 @@ import { shownChoices } from '../state/chatChoices'
 import { formatDuration, jobLabel } from '../state/jobLabel'
 import { pendingToolIds } from '../state/pendingToolIds'
 import { followsBottom } from '../state/scroll'
-import { projectById, useCostVisible, useLoom } from '../state/store'
+import { projectById, useLoom } from '../state/store'
 import { useNow } from '../state/useNow'
 import { Composer } from './Composer'
-import { BranchIcon, FolderOpenIcon } from './Icons'
 import { PermissionCard } from './PermissionCard'
-import { StatusDot } from './StatusDot'
 import { StatusLine } from './StatusLine'
 import { StoppedBanner } from './StoppedBanner'
 import { TitleInput } from './TitleInput'
 
 type ToolResult = Extract<TranscriptItem, { kind: 'tool-result' }>
-
-export function JobView({ jobId }: { jobId: string }) {
-  const job = useLoom((s) => s.jobs[jobId])
-  const project = useLoom((s) => projectById(s, job?.projectId))
-  const costVisible = useCostVisible(project?.hostId ?? null)
-  const activity = useLoom((s) => s.activities[jobId])
-  const openFolder = useLoom((s) => s.openFolder)
-  const setSideView = useLoom((s) => s.setSideView)
-  const jiraSiteUrl = useLoom((s) => (s.jira?.state === 'connected' ? s.jira.site.url : null))
-
-  if (!job) return <div className="empty">This job no longer exists.</div>
-
-  return (
-    <section className="job-view">
-      <header className="job-head">
-        <StatusDot status={job.status} title={jobLabel(job, activity).line} />
-        <JobTitle jobId={jobId} title={job.title} tag="h2" />
-        <span className="muted">{project?.name}</span>
-        {job.jiraKey && <JiraChip jiraKey={job.jiraKey} siteUrl={jiraSiteUrl} />}
-        {job.worktree && (
-          <button className="branch" onClick={() => setSideView('scm')} title={`Worktree: ${job.worktree.root}. Show its changes.`}>
-            <BranchIcon size={13} />
-            {job.worktree.branch}
-          </button>
-        )}
-        <span className="spacer" />
-        {costVisible && <span className="muted">${job.costUsd.toFixed(2)}</span>}
-        <button className="icon-button" onClick={() => void openFolder(jobId)} title="Open the job's folder">
-          <FolderOpenIcon />
-        </button>
-      </header>
-      <JobConversation jobId={jobId} />
-    </section>
-  )
-}
 
 /** A job's title; a double click renames it. */
 export function JobTitle({ jobId, title, tag }: { jobId: string; title: string; tag: 'h1' | 'h2' }) {

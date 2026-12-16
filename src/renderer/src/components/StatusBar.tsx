@@ -1,6 +1,6 @@
 import { compareKey } from '../state/compare'
 import { connectionText, costVisibleFor } from '../state/hosts'
-import { projectById, useLoom, workScope } from '../state/store'
+import { jobScope, projectById, useLoom } from '../state/store'
 import { BranchIcon } from './Icons'
 import { HostDot } from './StatusDot'
 
@@ -17,37 +17,29 @@ export function StatusBar() {
   const countedJobs = all.filter((job) => costVisibleFor(auths[hostOf.get(job.projectId) ?? 'local']))
   const cost = countedJobs.reduce((sum, job) => sum + job.costUsd, 0)
   const costVisible = countedJobs.length > 0 || costVisibleFor(auths.local)
+  // The open job's branch (or repo) and its changed files.
   const where = useLoom((s) => {
-    const job = s.activeJobId ? s.jobs[s.activeJobId] : undefined
-    if (job?.worktree) return job.worktree.branch
-    const projectId = job?.projectId ?? s.activeProjectId
-    return projectById(s, projectId)?.name ?? null
+    const job = !s.homeOpen && s.activeJobId ? s.jobs[s.activeJobId] : undefined
+    if (!job) return null
+    return job.worktree?.branch ?? projectById(s, job.projectId)?.name ?? null
   })
   const changed = useLoom((s) => {
-    const scope = workScope(s)
-    const view = scope ? s.changes[compareKey(scope)] : undefined
+    const job = s.activeJobId ? s.jobs[s.activeJobId] : undefined
+    const view = job ? s.changes[compareKey(jobScope(job))] : undefined
     return view && view.status !== 'error' ? (view.files?.length ?? null) : null
   })
-  const setSideView = useLoom((s) => s.setSideView)
   const hosts = useLoom((s) => s.hosts)
   const hostStates = useLoom((s) => s.hostStates)
-  const layout = useLoom((s) => s.layout)
-  const setLayout = useLoom((s) => s.setLayout)
 
   return (
     <footer className="statusbar">
       <span className="status-brand">Loom</span>
       {where && (
-        <button
-          className="status-item"
-          onClick={() => setSideView('scm')}
-          disabled={layout === 'home'}
-          title={layout === 'home' ? undefined : 'Show Source Control'}
-        >
+        <span className="status-item">
           <BranchIcon size={13} />
           {where}
           {changed ? ` · ${changed} changed` : ''}
-        </button>
+        </span>
       )}
       <span className="status-item">
         {auth.status === 'ok' ? auth.label : 'Not logged in'}
@@ -73,13 +65,6 @@ export function StatusBar() {
       <span className="status-item">
         {running} running · {queued} queued
       </span>
-      <button
-        className="status-item"
-        onClick={() => setLayout(layout === 'home' ? 'classic' : 'home')}
-        title={layout === 'home' ? 'Switch to the classic layout (VS Code style)' : 'Switch to the home layout'}
-      >
-        {layout === 'home' ? 'Classic layout' : 'Home layout'}
-      </button>
       {costVisible && (
         <span className="status-item" title="Cost reported by Claude Code across all jobs">
           ${cost.toFixed(2)}

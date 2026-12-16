@@ -6,16 +6,12 @@ import { Breadcrumbs } from './Breadcrumbs'
 import { DiffEditor, type DiffNavigation } from './DiffEditor'
 import { ArrowDownIcon, ArrowUpIcon, InlineIcon, SaveIcon, SplitIcon } from './Icons'
 
-/**
- * One changed file before and after, like VS Code's diff editor. `work`: shown in a job workspace's narrower Work
- * pane, which keeps its own inline / side-by-side choice.
- */
-export function DiffPane(props: { tabId: string; scope: CompareScope; path: string; work?: boolean }) {
-  const { tabId, scope, path, work = false } = props
+/** One changed file before and after, in a job workspace's Work pane. */
+export function DiffPane({ tabId, scope, path }: { tabId: string; scope: CompareScope; path: string }) {
   const file = useLoom((s) => s.compares[tabId])
   const base = useLoom((s) => (scope.kind === 'job' ? (s.jobs[scope.id]?.worktree?.baseRef ?? 'base') : 'HEAD'))
-  const layout = useLoom((s) => (work ? s.workDiffLayout : s.diffLayout))
-  const setDiffLayout = useLoom((s) => (work ? s.setWorkDiffLayout : s.setDiffLayout))
+  const layout = useLoom((s) => s.workDiffLayout)
+  const setDiffLayout = useLoom((s) => s.setWorkDiffLayout)
   const editCompare = useLoom((s) => s.editCompare)
   const saveCompare = useLoom((s) => s.saveCompare)
   const reloadCompare = useLoom((s) => s.reloadCompare)

@@ -12,10 +12,6 @@ export function hostLabel(hosts: Host[], hostId: string | null): string {
   return hosts.find((host) => host.id === hostId)?.label ?? hostId
 }
 
-export function isStopped(states: Record<string, HostState>, hostId: string | null): boolean {
-  return hostId !== null && states[hostId]?.connection === 'stopped'
-}
-
 /** Whether a view on this host shows the Start banner: the workspace is stopped, or starting after a click. */
 export function needsStart(states: Record<string, HostState>, hostId: string | null): boolean {
   const connection = hostId === null ? undefined : states[hostId]?.connection

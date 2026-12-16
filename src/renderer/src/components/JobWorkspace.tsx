@@ -7,11 +7,12 @@ import { jobLabel } from '../state/jobLabel'
 import { projectColour } from '../state/projectColour'
 import { jobScope, projectById, scopeHostId, useCostVisible, useLoom } from '../state/store'
 import { filterFiles, jobPullRequest, NO_SELECTION, OPEN_PR_PROMPT, workKey } from '../state/workspace'
+import { ConfirmButton } from './ConfirmButton'
 import { DiffPane } from './DiffPane'
 import { FileIcon } from './FileIcon'
 import { FilePane } from './FilePane'
 import { FolderOpenIcon } from './Icons'
-import { JiraChip, JobConversation, JobTitle } from './JobView'
+import { JiraChip, JobConversation, JobTitle } from './JobConversation'
 import { StatusDot } from './StatusDot'
 import { StoppedBanner } from './StoppedBanner'
 
@@ -50,6 +51,7 @@ function WorkspaceHeader({ job, canShowPane }: { job: Job; canShowPane: boolean 
   const costVisible = useCostVisible(project?.hostId ?? null)
   const paneOpen = useLoom((s) => s.workPaneOpen)
   const toggleWorkPane = useLoom((s) => s.toggleWorkPane)
+  const removeJob = useLoom((s) => s.removeJob)
   const stop = useLoom((s) => s.stop)
   const send = useLoom((s) => s.send)
   const openFolder = useLoom((s) => s.openFolder)
@@ -89,7 +91,17 @@ function WorkspaceHeader({ job, canShowPane }: { job: Job; canShowPane: boolean 
           {paneOpen ? 'Hide changes' : 'Show changes'}
         </button>
       )}
-      {ACTIVE.includes(job.status) && <button onClick={() => void stop(job.id)}>Stop</button>}
+      {ACTIVE.includes(job.status) ? (
+        <button onClick={() => void stop(job.id)}>Stop</button>
+      ) : (
+        <ConfirmButton
+          label="Delete"
+          confirmLabel="Delete job?"
+          title="Delete this job (its branch is kept)"
+          className="ghost small"
+          onConfirm={() => removeJob(job.id)}
+        />
+      )}
       {pr ? (
         <a className="button-link primary" href={pr.url} target="_blank" rel="noreferrer" title={pr.title}>
           PR #{pr.number} ↗
@@ -154,7 +166,7 @@ function WorkPane({ job }: { job: Job }) {
               {selection.pane === 'changes' ? 'Pick a changed file to see its diff.' : 'Pick a file to open it.'}
             </p>
           ) : selection.pane === 'changes' ? (
-            <DiffPane tabId={workKey(job.id)} scope={scope} path={selection.path} work />
+            <DiffPane tabId={workKey(job.id)} scope={scope} path={selection.path} />
           ) : (
             <FilePane tabId={workKey(job.id)} scope={scope} path={selection.path} />
           )}

@@ -195,12 +195,6 @@ kbd {
 .warn {
   color: var(--approval);
 }
-.add {
-  color: var(--git-added);
-}
-.del {
-  color: var(--failed);
-}
 
 /* Workbench */
 .workbench {
@@ -242,307 +236,15 @@ kbd {
   color: var(--muted);
   font-size: 12px;
 }
-.project-chooser {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
 
-/* Activity bar */
-.activity-bar {
-  flex: none;
-  width: 48px;
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  background: var(--panel);
-  border-right: 1px solid var(--line);
-  /* Room for the macOS traffic lights. */
-  padding-top: max(4px, env(titlebar-area-height, 0px));
-  padding-bottom: 4px;
-  -webkit-app-region: drag;
-}
-.activity {
-  position: relative;
-  height: 48px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: none;
-  border: none;
-  border-radius: 0;
-  color: #868686;
-  -webkit-app-region: no-drag;
-}
-.activity:hover:not(:disabled) {
-  background: none;
-  color: var(--text-strong);
-}
-.activity.on {
-  color: var(--text-strong);
-}
-.activity.on::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  top: 0;
-  bottom: 0;
-  width: 2px;
-  background: var(--accent);
-}
-.activity-badge {
-  position: absolute;
-  right: 8px;
-  bottom: 9px;
-  min-width: 16px;
-  height: 16px;
-  padding: 0 4px;
-  border-radius: 8px;
-  background: var(--accent);
-  color: #fff;
-  font-size: 9px;
-  font-weight: 600;
-  line-height: 16px;
-  text-align: center;
-}
+/* Notes */
 
-/* Side bars */
-.side-bar,
-.right-bar {
-  flex: none;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  background: var(--panel);
-}
-.side-bar {
-  width: var(--sidebar-w);
-  border-right: 1px solid var(--line);
-}
-.right-bar {
-  width: var(--rightbar-w);
-  border-left: 1px solid var(--line);
-}
-.side-head {
-  flex: none;
-  height: 35px;
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  padding: 0 8px 0 20px;
-  -webkit-app-region: drag;
-}
-.side-head button {
-  -webkit-app-region: no-drag;
-}
-.side-title {
-  font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--text);
-  white-space: nowrap;
-}
-.side-scroll,
-.right-scroll {
-  flex: 1;
-  min-height: 0;
-  overflow-x: hidden;
-  overflow-y: auto;
-}
 .side-note {
   margin: 0;
   padding: 6px 20px;
   color: var(--muted);
 }
-.side-empty {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 6px 20px;
-}
-.side-empty p {
-  margin: 0;
-}
-.side-empty button {
-  width: 100%;
-}
 
-.sash {
-  flex: none;
-  width: 4px;
-  margin: 0 -2px;
-  z-index: 5;
-  cursor: ew-resize;
-  transition: background 0.1s 0.2s;
-}
-.sash:hover,
-.sash.dragging {
-  background: var(--accent);
-}
-
-/* Collapsible sections (VS Code panes) */
-.pane-section + .pane-section {
-  border-top: 1px solid var(--line);
-}
-.pane-head {
-  height: 22px;
-  display: flex;
-  align-items: center;
-  padding-right: 8px;
-}
-.pane-head.on .pane-title {
-  color: var(--text-strong);
-}
-.pane-toggle {
-  flex: 1;
-  min-width: 0;
-  height: 22px;
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  background: none;
-  border: none;
-  border-radius: 0;
-  padding: 0 0 0 2px;
-  text-align: left;
-}
-.pane-chevron {
-  flex: none;
-  width: 18px;
-  height: 22px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: none;
-  border: none;
-  border-radius: 0;
-  padding: 0 0 0 2px;
-  color: inherit;
-}
-.pane-chevron:hover:not(:disabled) {
-  background: none;
-}
-.pane-toggle:hover:not(:disabled) {
-  background: none;
-}
-.pane-title {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 11px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.02em;
-}
-.pane-actions {
-  display: flex;
-  gap: 1px;
-  opacity: 0;
-}
-.pane-head:hover .pane-actions,
-.pane-actions:focus-within {
-  opacity: 1;
-}
-.pane-actions .icon {
-  width: 14px;
-  height: 14px;
-}
-.count {
-  min-width: 18px;
-  padding: 0 5px;
-  border-radius: 9px;
-  background: var(--badge);
-  color: #fff;
-  font-size: 11px;
-  line-height: 18px;
-  text-align: center;
-  letter-spacing: 0;
-}
-.chevron {
-  width: 16px;
-}
-/* A repo of a linked folder: a tree row under the folder's section, its jobs indented below. */
-.project-row {
-  height: 22px;
-  display: flex;
-  align-items: center;
-  padding: 0 8px 0 10px;
-}
-.project-row:hover {
-  background: var(--hover);
-}
-.project-row.on {
-  background: var(--selected);
-}
-.project-row:hover .pane-actions {
-  opacity: 1;
-}
-.project-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.project-count {
-  margin-left: 6px;
-  color: var(--muted);
-  font-size: 11px;
-}
-.project.nested .job-open {
-  padding-left: 34px;
-}
-.project.nested .list-note {
-  padding-left: 36px;
-}
-.section-label {
-  padding: 8px 20px 2px;
-}
-.list-note {
-  padding: 2px 20px 4px 22px;
-}
-
-/* Jobs */
-.job-list {
-  list-style: none;
-  margin: 0;
-  padding: 0 0 6px;
-}
-.job {
-  display: flex;
-  align-items: center;
-  height: 22px;
-  padding-right: 6px;
-}
-.job:hover {
-  background: var(--hover);
-}
-.job.active {
-  background: var(--selected);
-}
-.job-open {
-  flex: 1;
-  min-width: 0;
-  height: 22px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  background: none;
-  border: none;
-  border-radius: 0;
-  padding: 0 4px 0 22px;
-  text-align: left;
-}
-.job-open:hover:not(:disabled) {
-  background: none;
-}
-.job-title {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.job.active .job-title {
-  color: var(--text-strong);
-}
 /* A job's title being renamed in place: the row's height, so nothing around it moves. */
 .title-input {
   flex: 1;
@@ -558,26 +260,10 @@ kbd {
   font-weight: 600;
   color: var(--text-strong);
 }
-.job-label {
-  margin-left: auto;
-  padding-left: 6px;
-  font-size: 11px;
-  color: var(--muted);
-  white-space: nowrap;
-}
-.job-label.needs-you {
-  color: var(--approval);
-}
-.job-label.failed {
-  color: var(--failed);
-}
 .reveal {
   opacity: 0;
 }
-.job:hover .reveal,
-.reveal:focus-visible,
-.card:hover .reveal,
-.card:focus-within .reveal {
+.reveal:focus-visible {
   opacity: 1;
 }
 
@@ -625,73 +311,6 @@ kbd {
   }
 }
 
-/* Explorer tree */
-.tree ul {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-.tree-children {
-  position: relative;
-}
-/* Indent guides, shown while the pointer is over the tree. */
-.tree-children::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: var(--guide);
-  border-left: 1px solid transparent;
-}
-.tree:hover .tree-children::before {
-  border-left-color: #585858;
-}
-.tree-row {
-  width: 100%;
-  height: 22px;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  background: none;
-  border: 1px solid transparent;
-  border-radius: 0;
-  padding-top: 0;
-  padding-bottom: 0;
-  padding-right: 12px;
-  text-align: left;
-  white-space: nowrap;
-}
-.tree-row:hover:not(:disabled) {
-  background: var(--hover);
-}
-.tree-row.on {
-  background: var(--selected);
-}
-.tree-row:focus-visible {
-  outline: none;
-  border-color: var(--focus);
-  background: var(--focus-row);
-}
-.tree-row.file {
-  gap: 6px;
-}
-.tree-name {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.tree-row.changed .tree-name {
-  color: var(--git-modified);
-}
-.tree-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--git-modified);
-  opacity: 0.6;
-}
-
 /* Git status colours, as VS Code's decorations */
 .file-status {
   flex: none;
@@ -699,23 +318,15 @@ kbd {
   font-size: 12px;
   text-align: center;
 }
-.status-modified .tree-name,
-.status-modified .change-name,
 .status-modified .file-status {
   color: var(--git-modified);
 }
-.status-added .tree-name,
-.status-added .change-name,
 .status-added .file-status {
   color: var(--git-added);
 }
-.status-deleted .tree-name,
-.status-deleted .change-name,
 .status-deleted .file-status {
   color: var(--git-deleted);
 }
-.status-renamed .tree-name,
-.status-renamed .change-name,
 .status-renamed .file-status {
   color: var(--git-renamed);
 }
@@ -730,82 +341,6 @@ kbd {
   font-size: 150%;
   line-height: 1;
   -webkit-font-smoothing: antialiased;
-}
-
-/* Source Control */
-.scm-where {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 2px 20px 8px;
-  font-size: 12px;
-  white-space: nowrap;
-  overflow: hidden;
-}
-.scm-where .muted {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.scm-branch {
-  color: var(--text-strong);
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.change-list {
-  list-style: none;
-  margin: 0;
-  padding: 0 0 6px;
-}
-.change-row {
-  width: 100%;
-  height: 22px;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  background: none;
-  border: 1px solid transparent;
-  border-radius: 0;
-  padding: 0 12px 0 20px;
-  text-align: left;
-  white-space: nowrap;
-}
-.change-row:hover:not(:disabled) {
-  background: var(--hover);
-}
-.change-row.on {
-  background: var(--selected);
-}
-.change-row:focus-visible {
-  outline: none;
-  border-color: var(--focus);
-  background: var(--focus-row);
-}
-.change-name {
-  flex: 0 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.change-name.deleted {
-  text-decoration: line-through;
-}
-.change-folder {
-  flex: 1 1 0;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  color: var(--muted);
-  font-size: 12px;
-}
-.change-stat {
-  flex: none;
-  font-family: var(--mono);
-  font-size: 11px;
-  opacity: 0;
-}
-.change-row:hover .change-stat,
-.change-row.on .change-stat {
-  opacity: 1;
 }
 
 /* Editor tabs */
@@ -857,9 +392,6 @@ kbd {
   height: 1px;
   background: var(--accent);
 }
-.tab.preview .tab-name {
-  font-style: italic;
-}
 .tab-label {
   flex: 1;
   min-width: 0;
@@ -891,9 +423,6 @@ kbd {
 }
 .tab-repo::after {
   content: ' · ';
-  color: var(--muted);
-}
-.tab-suffix {
   color: var(--muted);
 }
 .tab-close {
@@ -1045,8 +574,7 @@ kbd {
   border-left: 1px solid var(--line);
 }
 
-/* Welcome */
-.welcome,
+/* Empty states */
 .empty {
   flex: 1;
   display: flex;
@@ -1057,31 +585,6 @@ kbd {
   padding: 32px;
   text-align: center;
   color: var(--muted);
-}
-.welcome h1 {
-  margin: 0;
-  font-size: 64px;
-  font-weight: 300;
-  letter-spacing: 0.02em;
-  color: #2f2f2f;
-}
-.welcome-actions {
-  display: flex;
-  gap: 18px;
-}
-.welcome-keys {
-  display: grid;
-  grid-template-columns: auto auto;
-  gap: 8px 14px;
-  margin: 12px 0 0;
-  align-items: center;
-}
-.welcome-keys dt {
-  text-align: right;
-}
-.welcome-keys dd {
-  margin: 0;
-  text-align: left;
 }
 
 /* Splash (login) */
@@ -1368,31 +871,6 @@ kbd {
   font-size: 20px;
   color: var(--text-strong);
 }
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-}
-.field > span {
-  color: var(--muted);
-  font-size: 12px;
-}
-.segmented {
-  display: inline-flex;
-  align-self: flex-start;
-  border: 1px solid var(--input-line);
-  border-radius: var(--radius);
-  padding: 2px;
-  gap: 2px;
-}
-.segmented button {
-  border: none;
-  background: none;
-}
-.segmented button.on {
-  background: var(--selected);
-  color: var(--text-strong);
-}
 .skill-picker {
   display: flex;
   flex-direction: column;
@@ -1433,11 +911,6 @@ kbd {
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
-.worktree-option {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
 .check {
   display: flex;
   align-items: center;
@@ -1448,9 +921,6 @@ kbd {
   width: auto;
   margin: 0;
   accent-color: var(--accent);
-}
-.worktree-option .check {
-  align-self: flex-start;
 }
 .branch-input {
   font-family: var(--mono);
@@ -1497,8 +967,7 @@ button.status-item:hover:not(:disabled) {
   background: rgba(255, 255, 255, 0.12);
 }
 
-/* Jira and GitHub (right side bar) */
-.section-label,
+/* Standup panel sections, and Jira site choice */
 .section-toggle {
   font-size: 11px;
   font-weight: 700;
@@ -1526,18 +995,15 @@ button.status-item:hover:not(:disabled) {
 .section-toggle:hover:not(:disabled) {
   background: none;
 }
-.jira,
 .panel {
   display: flex;
   flex-direction: column;
   min-height: 0;
   padding-bottom: 6px;
 }
-.jira + .panel,
 .panel + .panel {
   border-top: 1px solid var(--line);
 }
-.jira-note,
 .panel-note {
   margin: 0;
   padding: 4px 20px 6px;
@@ -1546,7 +1012,6 @@ button.status-item:hover:not(:disabled) {
   align-items: flex-start;
   gap: 8px;
 }
-.jira-note p,
 .panel-note p {
   margin: 0;
 }
@@ -1560,119 +1025,13 @@ button.status-item:hover:not(:disabled) {
 .site .muted {
   font-size: 12px;
 }
-.card-group + .card-group {
-  margin-top: 6px;
-}
-.card-group-title {
-  padding: 4px 20px 2px;
-  font-size: 11px;
-  color: var(--text);
-}
-.card-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-/* Jira and pull request lists show at most five cards and scroll for the rest. A card is two lines: 3px padding,
-   the title (13px x 1.4), the status line (a status pill is 16px plus its 1px borders; a PR's plain text is shorter), 3px. */
-.right-bar .card-list {
-  --card-height: calc(6px + 13px * 1.4 + 18px);
-  max-height: calc(var(--card-height) * 5);
-  overflow-y: auto;
-  scrollbar-width: thin;
-}
-.card {
-  position: relative;
-  display: flex;
-  align-items: flex-start;
-}
-.card:hover {
-  background: var(--hover);
-}
-.card-open,
-.card-body {
-  flex: 1;
-  min-width: 0;
-  display: grid;
-  grid-template-columns: auto 1fr;
-  column-gap: 8px;
-  background: none;
-  border: none;
-  border-radius: 0;
-  padding: 3px 8px 3px 20px;
-  text-align: left;
-}
-.card-open:hover:not(:disabled) {
-  background: none;
-}
+
 .card-key {
   font-family: var(--mono);
   font-size: 11.5px;
   color: #4daafc;
   white-space: nowrap;
   text-decoration: none;
-}
-.card-summary {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-a.card-open,
-a.card-body {
-  color: inherit;
-  text-decoration: none;
-  cursor: pointer;
-}
-a.card-open:focus-visible,
-a.card-body:focus-visible {
-  outline: 1px solid var(--focus);
-  outline-offset: -1px;
-}
-.card-new {
-  margin: 3px 6px 0 0;
-}
-/* A Jira status in its own colour (statusColor), tinted behind like VS Code's badges. */
-.status-pill {
-  display: inline-block;
-  padding: 0 6px;
-  border-radius: 9px;
-  line-height: 16px;
-  font-size: 11px;
-  color: var(--pill);
-  background: color-mix(in srgb, var(--pill) 16%, transparent);
-  border: 1px solid color-mix(in srgb, var(--pill) 35%, transparent);
-}
-.card-status {
-  grid-column: 2;
-  color: var(--muted);
-  font-size: 11.5px;
-}
-/* Over the end of the summary, so it takes no room until shown. Hidden, not see-through, so it can't catch clicks. */
-.card-start {
-  position: absolute;
-  right: 30px;
-  top: 50%;
-  transform: translateY(-50%);
-  font-size: 11.5px;
-  white-space: nowrap;
-  visibility: hidden;
-}
-.card:hover .card-start,
-.card:focus-within .card-start,
-.card-start.starting {
-  visibility: visible;
-}
-.card-error {
-  padding: 0 8px 4px 20px;
-  font-size: 11.5px;
-}
-.card-link {
-  color: var(--muted);
-  text-decoration: none;
-  padding: 3px 8px;
-}
-.card-link:hover {
-  color: var(--text);
 }
 
 /* Coder workspaces: connection dots, sections in the Jobs view, the Start banner */
@@ -1694,38 +1053,6 @@ a.card-body:focus-visible {
 .statusbar .dot {
   width: 7px;
   height: 7px;
-}
-.host-section {
-  border-top: 1px solid var(--line);
-  margin-top: 6px;
-}
-.host-head {
-  height: 26px;
-  display: flex;
-  align-items: center;
-  padding-right: 8px;
-}
-.host-head .pane-toggle {
-  height: 26px;
-  gap: 6px;
-}
-.host-head:hover .pane-actions {
-  opacity: 1;
-}
-.host-label {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-weight: 600;
-  color: var(--text-strong);
-}
-.host-state {
-  flex: none;
-  color: var(--muted);
-  font-size: 11px;
-}
-.host-section .pane-section {
-  border-top: none;
 }
 .stopped-banner {
   flex: none;
@@ -3556,4 +2883,20 @@ a.button-link.primary {
   .new-job-form {
     animation: none;
   }
+}
+
+.repos-root {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 14px;
+  border-bottom: 1px solid #1d1e21;
+}
+
+.repos-root .repos-mono {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }

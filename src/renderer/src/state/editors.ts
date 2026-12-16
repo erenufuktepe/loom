@@ -1,10 +1,6 @@
 import type { CompareScope } from '@shared/models'
-import { compareKey } from './compare'
 
-/**
- * A tab in the editor area. File and diff tabs open as a preview (single click), which the next preview replaces,
- * like VS Code; editing or double-clicking keeps them.
- */
+/** A tab in the editor area. */
 export type EditorTab =
   | { kind: 'job'; jobId: string }
   /** A repo's empty conversation: it becomes a job when its first message is sent. */
@@ -20,8 +16,6 @@ export type EditorTab =
   | { kind: 'repos' }
   /** Where to add a project (`project`) or link a folder of repos (`root`): this computer or a Coder workspace. */
   | { kind: 'location-picker'; mode: 'project' | 'root' }
-  | { kind: 'file'; scope: CompareScope; path: string; preview: boolean }
-  | { kind: 'diff'; scope: CompareScope; path: string; oldPath: string | null; preview: boolean }
 
 export function tabKey(tab: EditorTab): string {
   switch (tab.kind) {
@@ -41,10 +35,6 @@ export function tabKey(tab: EditorTab): string {
       return 'repos'
     case 'location-picker':
       return `location-picker:${tab.mode}`
-    case 'file':
-      return `file:${compareKey(tab.scope)}:${tab.path}`
-    case 'diff':
-      return `diff:${compareKey(tab.scope)}:${tab.path}`
   }
 }
 
@@ -53,40 +43,22 @@ export function pickerTitle(mode: 'project' | 'root'): string {
   return mode === 'project' ? 'Add a project' : 'Link a folder of repos'
 }
 
-export function isPreview(tab: EditorTab): boolean {
-  return (tab.kind === 'file' || tab.kind === 'diff') && tab.preview
-}
-
 export function tabScope(tab: EditorTab): CompareScope | null {
   if (tab.kind === 'job') return { kind: 'job', id: tab.jobId }
-  if (tab.kind === 'chat') return { kind: 'project', id: tab.projectId }
-  return tab.kind === 'file' || tab.kind === 'diff' ? tab.scope : null
+  return tab.kind === 'chat' ? { kind: 'project', id: tab.projectId } : null
 }
 
 export function sameScope(a: CompareScope | null, b: CompareScope | null): boolean {
   return a !== null && b !== null && a.kind === b.kind && a.id === b.id
 }
 
-/**
- * Adds `tab` after the active one, or keeps it where it is if it's open (opening it for good keeps a preview).
- * A preview replaces the open preview unless `keep(key)` says that one must stay (it has unsaved edits).
- */
-export function openTab(tabs: EditorTab[], active: string | null, tab: EditorTab, keep: (key: string) => boolean): EditorTab[] {
+/** Adds `tab` after the active one, or keeps it where it is if it's open. */
+export function openTab(tabs: EditorTab[], active: string | null, tab: EditorTab): EditorTab[] {
   const key = tabKey(tab)
-  const existing = tabs.find((open) => tabKey(open) === key)
-  if (existing) return isPreview(existing) && !isPreview(tab) ? pinTab(tabs, key) : tabs
-  if (isPreview(tab)) {
-    const previewIndex = tabs.findIndex((open) => isPreview(open) && !keep(tabKey(open)))
-    if (previewIndex >= 0) return tabs.map((open, i) => (i === previewIndex ? tab : open))
-  }
+  if (tabs.some((open) => tabKey(open) === key)) return tabs
   const activeIndex = tabs.findIndex((open) => tabKey(open) === active)
   const at = activeIndex >= 0 ? activeIndex + 1 : tabs.length
   return [...tabs.slice(0, at), tab, ...tabs.slice(at)]
-}
-
-export function pinTab(tabs: EditorTab[], key: string): EditorTab[] {
-  if (!tabs.some((tab) => isPreview(tab) && tabKey(tab) === key)) return tabs
-  return tabs.map((tab) => ((tab.kind === 'file' || tab.kind === 'diff') && tabKey(tab) === key ? { ...tab, preview: false } : tab))
 }
 
 /** Removes the tabs `drop` picks; a closed active tab hands over to its right neighbour, else its left one. */
@@ -110,10 +82,10 @@ export function fileName(path: string): { name: string; folder: string } {
   return { name: path.slice(slash + 1), folder: slash > 0 ? path.slice(0, slash) : '' }
 }
 
-/** Whether a tab goes when its project leaves the list (removed or hidden); one with unsaved edits stays open. */
-export function closesWithProject(tab: EditorTab, keptProjectIds: Set<string>, dirty: (key: string) => boolean): boolean {
+/** Whether a tab goes when its project leaves the list (removed or hidden). */
+export function closesWithProject(tab: EditorTab, keptProjectIds: Set<string>): boolean {
   const scope = tabScope(tab)
-  return scope?.kind === 'project' && !keptProjectIds.has(scope.id) && !dirty(tabKey(tab))
+  return scope?.kind === 'project' && !keptProjectIds.has(scope.id)
 }
 
 /** The window title, as VS Code's title bar shows it: the active tab's name, then the app. */
@@ -139,10 +111,6 @@ function tabName(tab: EditorTab, jobTitle: (jobId: string) => string | undefined
       return 'Repos'
     case 'location-picker':
       return pickerTitle(tab.mode)
-    case 'file':
-      return fileName(tab.path).name
-    case 'diff':
-      return `${fileName(tab.path).name} (Working Tree)`
   }
 }
 
@@ -155,13 +123,12 @@ export function latestJobId(jobs: { id: string; projectId: string; updatedAt: nu
   return latest?.id ?? null
 }
 
-/** Where the Jobs header's + starts a chat: the current job's repo, else the current repo, else the first one. */
+/** Where a new chat with no repo given starts: the open job's repo, else the first one. */
 export function newChatProjectId(state: {
   activeJobId: string | null
-  activeProjectId: string | null
   jobs: Record<string, { projectId: string }>
   projects: { id: string }[]
 }): string | null {
   const fromJob = state.activeJobId ? state.jobs[state.activeJobId]?.projectId : undefined
-  return fromJob ?? state.activeProjectId ?? state.projects[0]?.id ?? null
+  return fromJob ?? state.projects[0]?.id ?? null
 }
