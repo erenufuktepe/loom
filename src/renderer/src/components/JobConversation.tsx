@@ -8,6 +8,7 @@ import { followsBottom } from '../state/scroll'
 import { projectById, useLoom } from '../state/store'
 import { useNow } from '../state/useNow'
 import { Composer } from './Composer'
+import { Markdown } from './Markdown'
 import { PermissionCard } from './PermissionCard'
 import { StatusLine } from './StatusLine'
 import { StoppedBanner } from './StoppedBanner'
@@ -88,7 +89,11 @@ export function JobConversation({ jobId }: { jobId: string }) {
       <StoppedBanner hostId={project?.hostId ?? null} />
       <div className="transcript" ref={scroller}>
         {entries ? <Transcript entries={entries} live={jobLabel(job, activity).live} /> : <p className="muted">Loading…</p>}
-        {streaming && <div className="msg assistant streaming">{streaming}</div>}
+        {streaming && (
+          <div className="msg assistant markdown streaming">
+            <Markdown text={streaming} />
+          </div>
+        )}
         {permissions.map((request) => (
           <PermissionCard key={request.id} request={request} />
         ))}
@@ -129,7 +134,11 @@ function Item({ item, results, running }: { item: TranscriptItem; results: Map<s
     case 'user':
       return <div className="msg user">{item.text}</div>
     case 'assistant':
-      return <div className="msg assistant">{item.text}</div>
+      return (
+        <div className="msg assistant markdown">
+          <Markdown text={item.text} />
+        </div>
+      )
     case 'tool-use':
       return <ToolCall name={item.name} input={item.input} result={results.get(item.id)} running={running.has(item.id)} />
     case 'tool-result':
