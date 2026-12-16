@@ -2574,6 +2574,7 @@ a.button-link.primary {
   min-height: 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr) 360px;
+  grid-template-rows: minmax(0, 1fr);
   gap: 22px;
 }
 
@@ -2587,6 +2588,8 @@ a.button-link.primary {
 }
 
 .repos-machine {
+  /* Full height in the scrolling column: shrunk, its rows would be clipped instead of scrolled to. */
+  flex: none;
   border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--panel);
