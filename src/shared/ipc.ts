@@ -1,17 +1,22 @@
 import type {
   AuthState,
-  ExternalSession,
   ChatChoices,
-  CompareScope,
-  CompareSides,
   CoderStatus,
   CoderWorkspace,
+  CompareScope,
+  CompareSides,
+  ExternalSession,
+  FileChange,
+  FileContent,
+  FileList,
   FolderListing,
+  GitHubPullRequests,
   Host,
   HostState,
-  Job,
   JiraCard,
   JiraStatus,
+  Job,
+  KerberosStatus,
   LoomEvent,
   ModelOption,
   NewJobInput,
@@ -20,14 +25,10 @@ import type {
   Project,
   ProjectLists,
   ProjectRoot,
-  RepoInfo,
   RemoteFolder,
-  SkillInfo,
-  FileChange,
-  FileContent,
-  FileList,
+  RepoInfo,
   SaveResult,
-  GitHubPullRequests,
+  SkillInfo,
   TranscriptEntry,
 } from './models'
 
@@ -59,6 +60,15 @@ export interface LoomApi {
   models: {
     /** The models Claude Code offers on the project's machine, with each one's effort levels. */
     list(projectId: string): Promise<ModelOption[]>
+  }
+  kerberos: {
+    /** `readTicket` false: no klist (and no connection is needed on a workspace not connected yet). */
+    status(hostId: string | null, readTicket?: boolean): Promise<KerberosStatus>
+    /** Stores the principal and the password (encrypted) once kinit accepts them. */
+    setup(hostId: string | null, principal: string, password: string): Promise<KerberosStatus>
+    /** kinit again with what's stored. */
+    renew(hostId: string | null): Promise<KerberosStatus>
+    forget(hostId: string | null): Promise<void>
   }
   coder: {
     /** Whether the Coder CLI is installed and logged in. */
@@ -164,6 +174,10 @@ export const INVOKE_CHANNELS: readonly InvokeChannel[] = [
   'projects.changes',
   'skills.list',
   'models.list',
+  'kerberos.status',
+  'kerberos.setup',
+  'kerberos.renew',
+  'kerberos.forget',
   'coder.status',
   'coder.workspaces',
   'hosts.list',

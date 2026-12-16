@@ -916,3 +916,33 @@ describe('store workspace connected', () => {
     expect(reads).toEqual(['on-host'])
   })
 })
+
+describe('store kerberos', () => {
+  it('reads each machine, asking for the ticket only where Loom is connected, and keeps what setup returns', async () => {
+    const asked: [string | null, boolean | undefined][] = []
+    const status = (principal: string | null) => ({ principal, hasPassword: !!principal, renewedAt: null, expires: null })
+    const loom = {
+      projects: { repo: () => Promise.resolve(null) },
+      kerberos: {
+        status: (hostId: string | null, readTicket?: boolean) => (asked.push([hostId, readTicket]), Promise.resolve(status(null))),
+        setup: (_hostId: string | null, principal: string) => Promise.resolve(status(principal)),
+      },
+    }
+    ;(globalThis as { window?: unknown }).window = { loom: loom as unknown as LoomApi }
+    useLoom.setState({
+      projects: [],
+      hosts: [{ id: 'h1' } as Host, { id: 'h2' } as Host],
+      hostStates: { h1: { hostId: 'h1', connection: 'connected', message: null } },
+      kerberos: {},
+    })
+    useLoom.getState().refreshRepos()
+    await vi.waitFor(() => expect(Object.keys(useLoom.getState().kerberos).sort()).toEqual(['h1', 'h2', 'local']))
+    expect(asked).toEqual([
+      [null, true],
+      ['h1', true],
+      ['h2', false],
+    ])
+    await useLoom.getState().setupKerberos('h1', 'me@EXAMPLE.COM', 'secret')
+    expect(useLoom.getState().kerberos.h1).toMatchObject({ principal: 'me@EXAMPLE.COM', hasPassword: true })
+  })
+})

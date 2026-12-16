@@ -85,6 +85,17 @@ export interface FolderListing {
 }
 
 /** Where Loom's connection to a workspace stands; `message` says why for `stopped` and `unreachable`. */
+/** Kerberos on one machine: who kinit signs in as, whether a password is stored, and the current ticket. */
+export interface KerberosStatus {
+  /** Null until set up. */
+  principal: string | null
+  hasPassword: boolean
+  /** When Loom last got a ticket (ms). */
+  renewedAt: number | null
+  /** The ticket-granting ticket's end time as klist prints it; null when unknown (no ticket, or Windows). */
+  expires: string | null
+}
+
 export interface HostState {
   hostId: string
   connection: HostConnection

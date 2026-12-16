@@ -18,6 +18,7 @@ import type {
   JobActivity,
   JiraCard,
   JiraStatus,
+  KerberosStatus,
   LoomEvent,
   ModelOption,
   PermissionDecision,
@@ -201,6 +202,8 @@ export interface LoomState {
   outsideSessions: Record<string, OutsideSessions>
   /** Posting the draft in today's standup thread (through the skill), and how it went. */
   standupPost: StandupPost | null
+  /** Kerberos per machine (`hostId ?? 'local'`), as Repos shows it. */
+  kerberos: Record<string, KerberosStatus>
   /** Home shows in place of the editor area; opening any tab hides it. */
   homeOpen: boolean
 
@@ -279,6 +282,12 @@ export interface LoomState {
   showRepos(): void
   /** Reads the branch and changed files of every repo Loom can read now (never connecting to a workspace). */
   refreshRepos(): void
+  /** Reads a machine's Kerberos setup; its ticket only where Loom is connected. */
+  loadKerberos(hostId: string | null): Promise<void>
+  /** Stores the principal and password once kinit accepts them; rejects with kinit's reason. */
+  setupKerberos(hostId: string | null, principal: string, password: string): Promise<void>
+  renewKerberos(hostId: string | null): Promise<void>
+  forgetKerberos(hostId: string | null): Promise<void>
   toggleWatch(jobId: string): void
   /** Drops a card on a board column: Start working, or the workflow step into that status (see `dropAction`). */
   moveCard(card: JiraCard, column: BoardColumn): Promise<void>
@@ -393,6 +402,7 @@ export const useLoom = create<LoomState>()((set, get) => ({
   standupDraft: null,
   standupPost: null,
   outsideSessions: {},
+  kerberos: {},
   homeOpen: true,
 
   async init() {
@@ -843,8 +853,29 @@ export const useLoom = create<LoomState>()((set, get) => ({
   },
 
   refreshRepos() {
-    const { projects, hostStates } = get()
+    const { projects, hostStates, hosts } = get()
     for (const project of projects) if (readable(project.hostId, hostStates)) void get().loadRepo(project.id, true)
+    for (const hostId of [null, ...hosts.map((host) => host.id)]) void get().loadKerberos(hostId)
+  },
+
+  async loadKerberos(hostId) {
+    const status = await api()
+      .kerberos.status(hostId, readable(hostId, get().hostStates))
+      .catch(() => null)
+    if (status) putKerberos(set, hostId, status)
+  },
+
+  async setupKerberos(hostId, principal, password) {
+    putKerberos(set, hostId, await api().kerberos.setup(hostId, principal, password))
+  },
+
+  async renewKerberos(hostId) {
+    putKerberos(set, hostId, await api().kerberos.renew(hostId))
+  },
+
+  async forgetKerberos(hostId) {
+    await api().kerberos.forget(hostId)
+    await get().loadKerberos(hostId)
   },
 
   showWatch() {
@@ -1301,6 +1332,10 @@ function putProjectLists(set: Setter, lists: ProjectLists): void {
       activeTab: closed.active,
     }
   })
+}
+
+function putKerberos(set: Setter, hostId: string | null, status: KerberosStatus): void {
+  set((state) => ({ kerberos: { ...state.kerberos, [hostId ?? 'local']: status } }))
 }
 
 function putCompare(set: Setter, key: string, file: CompareFile): void {

@@ -88,6 +88,7 @@ class LoomApp {
       hosts,
       coder,
       claudeExecutable: claudeExecutable(app.isPackaged),
+      secrets,
     })
     registerHandlers(ipcMain, this.services.handlers())
   }

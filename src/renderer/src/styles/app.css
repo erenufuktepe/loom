@@ -3022,3 +3022,40 @@ a.button-link.primary {
 .markdown input[type='checkbox'] {
   margin: 0 6px 0 0;
 }
+
+/* Kerberos per machine on Repos: set up once, then Renew runs kinit. */
+.repos-kerberos {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 14px;
+  border-bottom: 1px solid #1d1e21;
+}
+
+.repos-kerberos-label {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.repos-kerberos input {
+  flex: 1 1 180px;
+  width: auto;
+  min-width: 0;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #181818;
+  color: var(--text-strong);
+  font: inherit;
+}
+
+.repos-kerberos-note {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 12px;
+}

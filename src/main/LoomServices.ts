@@ -40,6 +40,7 @@ import { JobManager, type SessionContext } from './jobs/JobManager'
 import { JobStore } from './jobs/JobStore'
 import type { CoderCli } from './machines/CoderCli'
 import type { HostStore } from './machines/HostStore'
+import { KerberosService, type SecretValues } from './kerberos/KerberosService'
 import type { Machine, ProcessMachine } from './machines/Machine'
 import type { MachineRegistry, MachineTools } from './machines/MachineRegistry'
 import { checkRemoteClaude, killStale, remoteSpawner, type RemoteClaude } from './machines/remoteClaude'
@@ -80,6 +81,8 @@ export interface LoomServicesOptions {
   claudeExecutable?: string
   /** Reads repos' Claude Code sessions that Loom didn't start; default reads them on each project's machine. */
   externalSessions?: Pick<ExternalSessions, 'list' | 'transcript'>
+  /** Encrypted secrets (Kerberos passwords); default keeps them in memory only. */
+  secrets?: SecretValues
   /** The empty folder standup jobs run in, on this computer; default `<tmp>/loom-standup`. */
   standupFolder?: string
   /** Where a general chat runs when no folder of repos is linked; default `<tmp>/loom-general`. */
@@ -94,6 +97,7 @@ export class LoomServices {
   readonly manager: JobManager
   readonly probe: ClaudeProbe
   readonly settings: SettingsStore
+  private readonly kerberos: KerberosService
   readonly chatChoices: ChatChoicesSetting
   readonly jira: JiraService
   readonly github: GitHubService
@@ -130,6 +134,11 @@ export class LoomServices {
       })
     this.github = github ?? new GitHubService()
     this.settings = new SettingsStore(database)
+    this.kerberos = new KerberosService(this.settings, options.secrets ?? memorySecrets(), async (hostId) => {
+      const { machine } = await this.machines.tools(hostId)
+      if (!canSpawn(machine)) throw new Error("Loom can't run kinit on this machine.")
+      return machine
+    })
     this.chatChoices = new ChatChoicesSetting(this.settings)
     this.jira = new JiraService(atlassian.mcp, this.settings, atlassian.auth, (status) =>
       host.emit({ type: 'jira', status }),
@@ -199,6 +208,13 @@ export class LoomServices {
       },
       'skills.list': (projectId) => this.skills(projectId),
       'models.list': (projectId) => this.models(projectId),
+      'kerberos.status': (hostId, readTicket = true) => {
+        if (readTicket && hostId !== null && !this.machines.connected(hostId)) readTicket = false
+        return this.kerberos.status(hostId, readTicket)
+      },
+      'kerberos.setup': (hostId, principal, password) => this.kerberos.setup(hostId, principal, password),
+      'kerberos.renew': (hostId) => this.kerberos.renew(hostId),
+      'kerberos.forget': (hostId) => Promise.resolve(this.kerberos.forget(hostId)),
       'coder.status': () => this.coder.status(),
       'coder.workspaces': () => this.coder.workspaces(),
       'hosts.list': () => Promise.resolve({ hosts: this.hosts.list(), states: this.machines.states() }),
@@ -724,4 +740,14 @@ export function lastReply(entries: TranscriptEntry[]): string | null {
     if (item.kind === 'assistant' && item.text.trim()) return item.text
   }
   return null
+}
+
+/** Secrets kept for this run only, when no encrypted store is given (tests). */
+function memorySecrets(): SecretValues {
+  const values = new Map<string, unknown>()
+  return {
+    get: <T>(key: string) => values.get(key) as T | undefined,
+    set: (key, value) => void values.set(key, value),
+    delete: (...keys) => keys.forEach((key) => values.delete(key)),
+  }
 }

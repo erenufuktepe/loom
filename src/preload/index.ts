@@ -22,6 +22,12 @@ const api: LoomApi = {
   },
   skills: { list: invoke('skills.list') },
   models: { list: invoke('models.list') },
+  kerberos: {
+    status: invoke('kerberos.status'),
+    setup: invoke('kerberos.setup'),
+    renew: invoke('kerberos.renew'),
+    forget: invoke('kerberos.forget'),
+  },
   coder: { status: invoke('coder.status'), workspaces: invoke('coder.workspaces') },
   hosts: {
     list: invoke('hosts.list'),
