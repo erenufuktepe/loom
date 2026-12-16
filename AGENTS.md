@@ -25,7 +25,7 @@ Electron desktop app (macOS + Windows): many projects, many concurrent Claude Co
 
 - **SQLite is `node:sqlite`**, not better-sqlite3: no native module to rebuild for Electron. Electron 45 ships Node 24.
 - **The CLI is a native binary per platform** (`@anthropic-ai/claude-agent-sdk-<platform>-<arch>`, optional dependency). Packaged builds unpack it (`asarUnpack` in `electron-builder.yml`) and pass `pathToClaudeCodeExecutable` (`src/main/platform/claudeExecutable.ts`). In dev the SDK finds it itself.
-- **Sessions use streaming input** (`MessageQueue`): one CLI process per job stays up between turns; `JobManager` closes it after 10 idle minutes and resumes by `sessionId` on the next message.
+- **Sessions use streaming input** (`MessageQueue`): one CLI process per job stays up between turns; `JobManager` closes it after 10 idle minutes and resumes by `sessionId` on the next message. A new process connects its MCP servers after it starts, so `AgentSession` holds messages until `mcpServerStatus()` shows none `pending` (at most 15 s); sent sooner, the turn runs without them (Slack, Jira…) and Claude reports them disconnected.
 - **Cost from the SDK is a running total per process**; `JobManager.addCost` stores only the difference. It's priced at API rates even on a Claude plan, so the renderer hides dollars when `AuthState.subscription` is true (plan login and no `ANTHROPIC_API_KEY` in the environment).
 - **Skills come from `query.supportedCommands()`** in the project folder (`ClaudeProbe`), which includes plugins and project skills. Probing sends no prompt, so it costs nothing.
 - **Options are explicit**: `settingSources: ['user','project','local']` and the `claude_code` system-prompt preset, so jobs behave like the CLI.

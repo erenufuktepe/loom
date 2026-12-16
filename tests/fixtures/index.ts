@@ -119,6 +119,8 @@ export interface FakeQueryCall {
   models: (string | undefined)[]
   /** Settings passed to applyFlagSettings, in order. */
   flagSettings: Record<string, unknown>[]
+  /** How many times mcpServerStatus was asked. */
+  mcpChecks?: number
 }
 
 /**
@@ -133,6 +135,8 @@ export function fakeQuery(
     models?: Awaited<ReturnType<Query['supportedModels']>>
     /** Makes supportedModels reject, as a Claude Code too old to list models would. */
     modelsError?: Error
+    /** What each mcpServerStatus() call answers, in turn; the last one repeats. None: no servers. */
+    mcpStatus?: Awaited<ReturnType<Query['mcpServerStatus']>>[]
   } = {},
 ): { queryFn: QueryFn; calls: FakeQueryCall[] } {
   const calls: FakeQueryCall[] = []
@@ -161,6 +165,11 @@ export function fakeQuery(
       },
       accountInfo: () => Promise.resolve(script.account ?? {}),
       supportedCommands: () => Promise.resolve(script.commands ?? []),
+      mcpServerStatus: () => {
+        const answers = script.mcpStatus ?? [[]]
+        call.mcpChecks = (call.mcpChecks ?? 0) + 1
+        return Promise.resolve(answers[Math.min(call.mcpChecks - 1, answers.length - 1)])
+      },
       supportedModels: () => (script.modelsError ? Promise.reject(script.modelsError) : Promise.resolve(script.models ?? [])),
     }) as unknown as Query
   }) as QueryFn

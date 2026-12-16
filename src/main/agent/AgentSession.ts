@@ -52,6 +52,10 @@ export interface Session {
   close(): void
 }
 
+/** How long the first message waits for MCP servers to connect, and how often it checks. */
+export const MCP_WAIT_MS = 15_000
+const MCP_POLL_MS = 250
+
 export type SessionFactory = (config: SessionConfig, onEvent: (event: SessionEvent) => void) => Session
 
 /**
@@ -63,6 +67,8 @@ export class AgentSession implements Session {
   private readonly abort = new AbortController()
   private readonly normalizer = new MessageNormalizer()
   private readonly query: Query
+  /** Messages wait for this: a new process's MCP servers connect after it starts, and a turn sent sooner runs without them. */
+  private readonly ready: Promise<void>
 
   constructor(
     config: SessionConfig,
@@ -70,6 +76,7 @@ export class AgentSession implements Session {
     queryFn: QueryFn,
   ) {
     this.query = queryFn({ prompt: this.input, options: AgentSession.options(config, this.abort) })
+    this.ready = this.mcpSettled()
     void this.pump()
   }
 
@@ -99,7 +106,11 @@ export class AgentSession implements Session {
   }
 
   send(text: string): void {
-    this.input.push({ type: 'user', message: { role: 'user', content: text }, parent_tool_use_id: null })
+    const message: SDKUserMessage = { type: 'user', message: { role: 'user', content: text }, parent_tool_use_id: null }
+    // Callbacks on one promise run in order, so messages keep theirs.
+    void this.ready.then(() => {
+      if (!this.input.isClosed) this.input.push(message)
+    })
   }
 
   async interrupt(): Promise<void> {
@@ -121,6 +132,21 @@ export class AgentSession implements Session {
   close(): void {
     if (!this.input.isClosed) this.input.close()
     this.query.close()
+  }
+
+  /** Resolves once no MCP server is still connecting, or after MCP_WAIT_MS; a failed check doesn't hold messages. */
+  private async mcpSettled(): Promise<void> {
+    const deadline = Date.now() + MCP_WAIT_MS
+    const timeLeft = () => new Promise<void>((resolve) => setTimeout(resolve, Math.max(0, deadline - Date.now())))
+    try {
+      while (Date.now() < deadline && !this.abort.signal.aborted && !this.input.isClosed) {
+        const servers = await Promise.race([this.query.mcpServerStatus(), timeLeft().then(() => null)])
+        if (!servers || !servers.some((server) => server.status === 'pending')) return
+        await new Promise((resolve) => setTimeout(resolve, MCP_POLL_MS))
+      }
+    } catch {
+      // An older Claude Code without the status request: send right away.
+    }
   }
 
   private async pump(): Promise<void> {

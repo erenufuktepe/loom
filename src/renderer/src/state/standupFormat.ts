@@ -29,3 +29,13 @@ export function postedLink(text: string): string | null {
   const match = /https:\/\/[\w.-]+\.slack\.com\/archives\/[^\s|>)]+/.exec(text)
   return match ? match[0].replace(/[.,]+$/, '') : null
 }
+
+/** Why it didn't post, from the skill's answer: without the draft's code block (the panel shows it) or a leading "Not posted.". */
+export function notPostedReason(text: string): string {
+  const reason = text
+    .replace(/```[\s\S]*?(```|$)/g, '')
+    .replace(/^\s*not posted[.:!]?\s*/i, '')
+    .replace(/[\s:]+$/, '')
+    .trim()
+  return reason || 'It did not post.'
+}

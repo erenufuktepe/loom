@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
-import { AgentSession, type SessionEvent } from '../../../src/main/agent/AgentSession'
+import { AgentSession, MCP_WAIT_MS, type SessionEvent } from '../../../src/main/agent/AgentSession'
 import { fakeQuery } from '../../fixtures'
 
 const allow = () => Promise.resolve({ behavior: 'allow' as const })
@@ -90,12 +90,60 @@ describe('AgentSession', () => {
     const { queryFn, calls } = fakeQuery()
     const session = new AgentSession(config, () => {}, queryFn)
     session.send('hello')
+    session.send('again')
+    await settle()
     session.close()
     const received: SDKUserMessage[] = []
     for await (const message of calls[0]!.prompt as AsyncIterable<SDKUserMessage>) received.push(message)
     expect(received).toEqual([
       { type: 'user', message: { role: 'user', content: 'hello' }, parent_tool_use_id: null },
+      { type: 'user', message: { role: 'user', content: 'again' }, parent_tool_use_id: null },
     ])
+  })
+
+  it('holds the first message until no MCP server is still connecting', async () => {
+    vi.useFakeTimers()
+    try {
+      const pending = [{ name: 'plugin:x:slack', status: 'pending' }] as never
+      const connected = [{ name: 'plugin:x:slack', status: 'connected' }] as never
+      const { queryFn, calls } = fakeQuery({ mcpStatus: [pending, pending, connected] })
+      const session = new AgentSession(config, () => {}, queryFn)
+      session.send('post it')
+      const received: SDKUserMessage[] = []
+      const reading = (async () => {
+        for await (const message of calls[0]!.prompt as AsyncIterable<SDKUserMessage>) received.push(message)
+      })()
+      await vi.advanceTimersByTimeAsync(300)
+      expect(received).toEqual([])
+      await vi.advanceTimersByTimeAsync(300)
+      expect(received.map((m) => m.message.content)).toEqual(['post it'])
+      expect(calls[0]!.mcpChecks).toBe(3)
+      session.close()
+      await reading
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('sends anyway when MCP servers are still connecting after the wait', async () => {
+    vi.useFakeTimers()
+    try {
+      const { queryFn, calls } = fakeQuery({ mcpStatus: [[{ name: 'slow', status: 'pending' }] as never] })
+      const session = new AgentSession(config, () => {}, queryFn)
+      session.send('hi')
+      const received: SDKUserMessage[] = []
+      const reading = (async () => {
+        for await (const message of calls[0]!.prompt as AsyncIterable<SDKUserMessage>) received.push(message)
+      })()
+      await vi.advanceTimersByTimeAsync(MCP_WAIT_MS - 500)
+      expect(received).toEqual([])
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(received).toHaveLength(1)
+      session.close()
+      await reading
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('emits normalized messages, then closed', async () => {

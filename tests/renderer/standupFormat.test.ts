@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseStandup, postedLink } from '../../src/renderer/src/state/standupFormat'
+import { notPostedReason, parseStandup, postedLink } from '../../src/renderer/src/state/standupFormat'
 
 describe('parseStandup', () => {
   it('splits the post into sections under its bold headings', () => {
@@ -27,5 +27,17 @@ describe('postedLink', () => {
 
   it('returns null when the reply has no Slack link', () => {
     expect(postedLink("The bot hasn't posted today's thread yet.")).toBeNull()
+  })
+})
+
+describe('notPostedReason', () => {
+  it('drops a leading "Not posted." and the draft code block', () => {
+    const reply = 'Not posted. Slack is disconnected.\n\nThe draft is still there for copy-paste:\n\n```\n*Today*\n• work\n```\n'
+    expect(notPostedReason(reply)).toBe('Slack is disconnected.\n\nThe draft is still there for copy-paste')
+  })
+
+  it('falls back when nothing is left', () => {
+    expect(notPostedReason('')).toBe('It did not post.')
+    expect(notPostedReason('Not posted.')).toBe('It did not post.')
   })
 })

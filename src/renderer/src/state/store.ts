@@ -1,5 +1,5 @@
 import { lastReply, standupDraft } from './standupDraft'
-import { postedLink } from './standupFormat'
+import { notPostedReason, postedLink } from './standupFormat'
 import { create } from 'zustand'
 import { branchName } from '@shared/branchName'
 import type {
@@ -1576,7 +1576,7 @@ async function loadPostResult(set: Setter, jobId: string): Promise<void> {
   try {
     const reply = lastReply(await api().jobs.transcript(jobId)) ?? ''
     const link = postedLink(reply)
-    if (!link) return set(() => ({ standupPost: { status: 'not-posted', message: reply || 'It did not post.' } }))
+    if (!link) return set(() => ({ standupPost: { status: 'not-posted', message: notPostedReason(reply) } }))
     set(() => ({ standupPost: { status: 'posted', link } }))
     const saved = savedStandup()
     if (saved?.jobId === jobId) saveStandup({ ...saved, posted: link })
