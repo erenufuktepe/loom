@@ -1885,11 +1885,11 @@ button.accent:hover:not(:disabled) {
 }
 
 .board-group.stage-in-progress .board-group-head {
-  border-bottom-color: #4daafc;
+  border-bottom-color: var(--link);
 }
 
 .board-group.stage-done .board-group-head {
-  border-bottom-color: #73c991;
+  border-bottom-color: var(--ok-text);
 }
 
 .board-group-columns {
