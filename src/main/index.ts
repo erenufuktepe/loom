@@ -113,8 +113,14 @@ class LoomApp {
     })
     window.once('ready-to-show', () => window.show())
     // Linked folders pick up repos cloned since: once the page can hear about them, then on every focus.
-    window.webContents.once('did-finish-load', () => void this.services?.rescan(true))
-    window.on('focus', () => void this.services?.rescan())
+    window.webContents.once('did-finish-load', () => {
+      void this.services?.rescan(true)
+      void this.services?.connectWorkspaces(true)
+    })
+    window.on('focus', () => {
+      void this.services?.rescan()
+      void this.services?.connectWorkspaces()
+    })
     window.on('closed', () => {
       if (this.window === window) this.window = null
     })

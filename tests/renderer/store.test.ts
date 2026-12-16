@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { ChatChoices, ExternalSession, JiraCard, Job, NewJobInput, Project, TranscriptEntry } from '@shared/models'
+import type { ChatChoices, ExternalSession, Host, JiraCard, Job, NewJobInput, Project, TranscriptEntry } from '@shared/models'
 import type { LoomApi } from '../../src/shared/ipc'
 import { rememberedProject, useLoom } from '../../src/renderer/src/state/store'
 
@@ -889,5 +889,30 @@ describe('store repos', () => {
     await useLoom.getState().loadRepo('local', true)
     expect(reads).toEqual(['local', 'local'])
     expect(useLoom.getState().repos.local).toEqual({ status: 'ready', repo: { branch: 'main', changed: 2 } })
+  })
+})
+
+describe('store workspace connected', () => {
+  it('reads the branches of its repos when Repos is open', async () => {
+    const reads: string[] = []
+    const loom = {
+      projects: { repo: (projectId: string) => (reads.push(projectId), Promise.resolve({ branch: 'main', changed: 0 })) },
+      hosts: { auth: () => Promise.resolve({ status: 'ok' }) },
+    }
+    ;(globalThis as { window?: unknown }).window = { loom: loom as unknown as LoomApi }
+    useLoom.setState({
+      projects: [
+        { ...project('on-host'), hostId: 'h1' },
+        { ...project('local'), hostId: null },
+      ],
+      hosts: [{ id: 'h1' } as Host],
+      hostStates: { h1: { hostId: 'h1', connection: 'connecting', message: null } },
+      auths: { h1: { status: 'ok' } as never },
+      repos: {},
+      tabs: [{ kind: 'repos' }],
+    })
+    useLoom.getState().apply({ type: 'host', state: { hostId: 'h1', connection: 'connected', message: null } })
+    await Promise.resolve()
+    expect(reads).toEqual(['on-host'])
   })
 })

@@ -799,6 +799,44 @@ describe('LoomServices with a remote host', () => {
     expect(coder.listCalls).toBe(lists)
   })
 
+  it('connects at start to a running workspace your repos are on, and picks up repos added there meanwhile', async () => {
+    await handlers['projects.linkRoot']({ hostId: remote.id, path: home })
+    machines.closeAll()
+    const added = join(home, 'new-repo')
+    mkdirSync(join(added, '.git'), { recursive: true })
+    await services.connectWorkspaces(true)
+    expect(machines.connected(remote.id)).toBe(true)
+    expect((await handlers['projects.list']()).projects.map((p) => p.path)).toContain(added)
+  })
+
+  it('never starts a stopped workspace, and leaves it to Start on focus', async () => {
+    await addProject()
+    machines.closeAll()
+    coder.workspaceStatus = 'stopped'
+    const start = vi.spyOn(coder, 'start')
+    await services.connectWorkspaces(true)
+    expect(machines.connected(remote.id)).toBe(false)
+    expect(machines.states()).toContainEqual(expect.objectContaining({ hostId: remote.id, connection: 'stopped' }))
+    const lists = coder.listCalls
+    await services.connectWorkspaces()
+    expect(coder.listCalls).toBe(lists)
+    expect(start).not.toHaveBeenCalled()
+  })
+
+  it('retries an unreachable workspace on focus at most once a minute', async () => {
+    await addProject()
+    machines.closeAll()
+    connectTools.mockRejectedValue(new Error('no route'))
+    await services.connectWorkspaces()
+    await services.connectWorkspaces()
+    expect(connectTools).toHaveBeenCalledTimes(2)
+  })
+
+  it('leaves workspaces without repos alone', async () => {
+    await services.connectWorkspaces(true)
+    expect(coder.listCalls).toBe(0)
+  })
+
   it("keeps a workspace folder's projects when its scan fails during a rescan", async () => {
     await handlers['projects.linkRoot']({ hostId: remote.id, path: home })
     const { scanner } = await machines.tools(remote.id)

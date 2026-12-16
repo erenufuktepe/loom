@@ -1041,6 +1041,10 @@ export const useLoom = create<LoomState>()((set, get) => ({
         if (connection === 'connected' && before !== 'connected' && auth !== 'ok' && auth !== 'checking') {
           void get().checkHostAuth(hostId)
         }
+        // Repos shows this workspace's branches and changes once it can be read.
+        if (connection === 'connected' && before !== 'connected' && get().tabs.some((tab) => tab.kind === 'repos')) {
+          for (const project of get().projects) if (project.hostId === hostId) void get().loadRepo(project.id, true)
+        }
         return
       }
       case 'projects':

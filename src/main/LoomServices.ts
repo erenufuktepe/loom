@@ -48,6 +48,8 @@ import { ChatChoicesSetting } from './settings/ChatChoicesSetting'
 import { SettingsStore } from './settings/SettingsStore'
 
 const RESCAN_INTERVAL_MS = 2000
+/** Window focus retries a workspace it couldn't connect to at most this often. */
+const RECONNECT_INTERVAL_MS = 60_000
 
 const isWorking = (status: Job['status']) => status === 'running' || status === 'needs-approval' || status === 'queued'
 
@@ -106,6 +108,7 @@ export class LoomServices {
   private readonly generalTools: GeneralChatTools
   private readonly externalSessions: Pick<ExternalSessions, 'list' | 'transcript'>
   private lastScanAt: number | null = null
+  private readonly connectTriedAt = new Map<string, number>()
   /** Each workspace's Claude Code, checked once per run of Loom (a failed check is tried again). */
   private readonly remoteClaude = new Map<string, Promise<RemoteClaude>>()
 
@@ -201,7 +204,10 @@ export class LoomServices {
       'hosts.list': () => Promise.resolve({ hosts: this.hosts.list(), states: this.machines.states() }),
       'hosts.add': (input) => Promise.resolve(this.hosts.add(input)),
       'hosts.remove': (hostId) => Promise.resolve(this.hosts.remove(hostId)),
-      'hosts.start': (hostId) => this.machines.start(hostId),
+      'hosts.start': async (hostId) => {
+        await this.machines.start(hostId)
+        void this.connectWorkspace(hostId)
+      },
       'hosts.browse': (hostId, path) => this.browse(hostId, path),
       'jobs.list': () => Promise.resolve(this.jobs.list()),
       'jobs.create': (input) => this.createJob(input),
@@ -572,6 +578,42 @@ export class LoomServices {
       // A workspace connection lost meanwhile keeps the root's projects, like a missing folder; local errors surface.
       const synced = this.syncRoot(root)
       if (await (root.hostId === null ? synced : synced.catch(() => false))) changed = true
+    }
+    if (changed) this.emitProjects()
+  }
+
+  /**
+   * Connects to the Coder workspaces your repos and linked folders are on, so they're ready without a click. Only a
+   * workspace Coder reports running is connected to (`MachineRegistry.tools` checks); a stopped one is never started.
+   * `retryAll` (app start) also re-checks stopped ones; on window focus they're left until you press Start.
+   */
+  connectWorkspaces(retryAll = false): Promise<void> {
+    const hostIds = new Set<string>()
+    for (const item of [...this.projects.list(), ...this.projects.roots()]) if (item.hostId) hostIds.add(item.hostId)
+    const states = new Map(this.machines.states().map((state) => [state.hostId, state.connection]))
+    const waiting = ['stopped', 'starting', 'connecting']
+    const now = this.now()
+    const recently = (hostId: string) => now - (this.connectTriedAt.get(hostId) ?? -Infinity) < RECONNECT_INTERVAL_MS
+    const tries = [...hostIds]
+      .filter((hostId) => !this.machines.connected(hostId))
+      .filter((hostId) => retryAll || (!waiting.includes(states.get(hostId) ?? 'idle') && !recently(hostId)))
+      .map((hostId) => {
+        this.connectTriedAt.set(hostId, now)
+        return this.connectWorkspace(hostId)
+      })
+    return Promise.all(tries).then(() => undefined)
+  }
+
+  /** Connects to one workspace, then picks up repos added to its linked folders meanwhile. Failures show as its state. */
+  private async connectWorkspace(hostId: string): Promise<void> {
+    try {
+      await this.machines.tools(hostId)
+    } catch {
+      return
+    }
+    let changed = false
+    for (const root of this.projects.roots().filter((item) => item.hostId === hostId)) {
+      if (await this.syncRoot(root).catch(() => false)) changed = true
     }
     if (changed) this.emitProjects()
   }
