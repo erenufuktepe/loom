@@ -687,8 +687,10 @@ describe('store board moves', () => {
     })
   })
 
+  const doneColumn = { name: 'Done', statuses: ['Done'], status: 'Done', stage: 'done' as const, cards: [] }
+
   it('moves the card to the column right away, asks Jira, then shows what Jira says', async () => {
-    const moving = useLoom.getState().moveCard(cards[0]!, { status: 'Done', stage: 'done', cards: [] })
+    const moving = useLoom.getState().moveCard(cards[0]!, doneColumn)
     expect(useLoom.getState().jiraCards).toMatchObject({ cards: [{ key: 'APP-1', status: 'Done', stage: 'done' }] })
     expect(useLoom.getState().movingCards).toEqual({ 'APP-1': true })
     cards = [boardCard('APP-1', 'Done', 'done')]
@@ -699,13 +701,15 @@ describe('store board moves', () => {
 
   it('puts the card back and says why when Jira refuses', async () => {
     moveReply = () => Promise.reject(new Error("There's no step from In Progress to Done for APP-1."))
-    await useLoom.getState().moveCard(cards[0]!, { status: 'Done', stage: 'done', cards: [] })
+    await useLoom.getState().moveCard(cards[0]!, doneColumn)
     expect(useLoom.getState().jiraCards).toMatchObject({ cards: [{ status: 'In Progress' }] })
     expect(useLoom.getState().cardErrors['APP-1']).toContain('no step')
   })
 
-  it('does nothing when dropped on its own column', async () => {
-    await useLoom.getState().moveCard(cards[0]!, { status: 'In Progress', stage: 'in-progress', cards: [] })
+  it('does nothing when dropped on its own column, a merged one too', async () => {
+    const statuses = ['Doing', 'In Progress']
+    const own = { ...doneColumn, name: 'Doing', statuses, status: 'Doing', stage: 'in-progress' as const }
+    await useLoom.getState().moveCard(cards[0]!, own)
     expect(moves).toEqual([])
   })
 })

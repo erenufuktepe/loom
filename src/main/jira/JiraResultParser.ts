@@ -28,7 +28,7 @@ export class JiraResultParser {
         projectKey: str(field(fields.project, 'key')) ?? key.split('-')[0]!,
         summary: str(fields.summary) ?? '',
         status: str(field(fields.status, 'name')) ?? '',
-        stage: stageOf(str(field(field(fields.status, 'statusCategory'), 'key'))),
+        stage: stageOf(fields.status),
         type: str(field(fields.issuetype, 'name')),
         priority: str(field(fields.priority, 'name')),
         updated: str(fields.updated),
@@ -53,11 +53,40 @@ export class JiraResultParser {
   }
 }
 
-/** Jira's status category keys: 'new' is To Do, 'done' is Done, anything else ('indeterminate') In Progress. */
-function stageOf(category: string | null): JiraCard['stage'] {
-  if (category === 'new') return 'todo'
-  return category === 'done' ? 'done' : 'in-progress'
+/**
+ * Which list a status goes in, from its Jira status category: 'new' is To Do, 'done' is Done, 'indeterminate' In
+ * Progress. Servers send the category in different shapes (`key`, `name`, `id`, `colorName`, or a plain string, under
+ * `statusCategory` or `category`); without one, common status names decide, and anything else is In Progress.
+ */
+function stageOf(status: unknown): JiraCard['stage'] {
+  const category = field(status, 'statusCategory') ?? field(status, 'category')
+  const named = typeof category === 'string' ? category : null
+  const hints = [
+    field(category, 'key'),
+    field(category, 'name'),
+    field(category, 'colorName'),
+    field(category, 'id'),
+    named,
+  ].map((hint) => (typeof hint === 'number' ? String(hint) : str(hint)?.trim().toLowerCase()))
+  for (const hint of hints) {
+    if (!hint) continue
+    if (CATEGORY_HINTS.todo.includes(hint)) return 'todo'
+    if (CATEGORY_HINTS.done.includes(hint)) return 'done'
+    if (CATEGORY_HINTS['in-progress'].includes(hint)) return 'in-progress'
+  }
+  const name = str(field(status, 'name'))?.trim().toLowerCase() ?? ''
+  if (TODO_NAME.test(name)) return 'todo'
+  return DONE_NAME.test(name) ? 'done' : 'in-progress'
 }
+
+// Jira's status category key, name, colour and id for each list.
+const CATEGORY_HINTS: Record<JiraCard['stage'], string[]> = {
+  todo: ['new', 'to do', 'blue-gray', '2'],
+  'in-progress': ['indeterminate', 'in progress', 'yellow', '4'],
+  done: ['done', 'green', '3'],
+}
+const TODO_NAME = /^(backlog|open|new|reopened|to ?do|selected for development|ready( for development)?)$/
+const DONE_NAME = /^(done|resolved|closed|released|completed?|won'?t (do|fix)|cancell?ed|rejected|duplicate)$/
 
 function findArray(value: unknown, matches: (item: Json) => boolean, depth = 0): Json[] {
   if (depth > 4) return []

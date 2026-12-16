@@ -1815,9 +1815,43 @@ button.accent:hover:not(:disabled) {
   flex: 1;
   min-height: 0;
   display: flex;
-  gap: 12px;
+  gap: 28px;
   padding: 6px 24px 20px;
   overflow-x: auto;
+}
+
+/* A stage (To do, In progress, Done) heading its status columns. */
+.board-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+}
+
+.board-group-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 0 2px 6px;
+  border-bottom: 2px solid var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.board-group.stage-in-progress .board-group-head {
+  border-bottom-color: #4daafc;
+}
+
+.board-group.stage-done .board-group-head {
+  border-bottom-color: #73c991;
+}
+
+.board-group-columns {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  gap: 12px;
 }
 
 .board-column {
@@ -1847,7 +1881,7 @@ button.accent:hover:not(:disabled) {
   border-color: #4daafc;
 }
 
-.board-column h3 {
+.board-column h4 {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -1904,9 +1938,22 @@ button.accent:hover:not(:disabled) {
   font-size: 11px;
 }
 
+.board-status {
+  margin-left: auto;
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
 .board-priority {
   margin-left: auto;
   color: var(--muted);
+}
+
+.board-status + .board-priority {
+  margin-left: 0;
 }
 
 .board-card-title {

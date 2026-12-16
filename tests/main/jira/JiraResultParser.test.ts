@@ -83,6 +83,35 @@ describe('JiraResultParser', () => {
     ])
   })
 
+  it('reads the status category in the other shapes servers send, and falls back on common status names', () => {
+    const withStatus = (key: string, status: object) => ({ key, fields: { summary: key, status } })
+    const cards = parser.cards(
+      [
+        withStatus('A-1', { name: 'Backlog', statusCategory: { name: 'To Do' } }),
+        withStatus('A-2', { name: 'Shipped', statusCategory: { id: 3 } }),
+        withStatus('A-3', { name: 'Parked', statusCategory: { colorName: 'blue-gray' } }),
+        withStatus('A-4', { name: 'Staging', category: 'In Progress' }),
+        withStatus('A-5', { name: 'Finished', category: 'Done' }),
+        withStatus('A-6', { name: 'Selected for Development' }),
+        withStatus('A-7', { name: 'Closed' }),
+        withStatus('A-8', { name: 'QA Testing' }),
+        withStatus('A-9', { name: 'Done', statusCategory: { key: 'indeterminate' } }),
+      ],
+      site,
+    )
+    expect(cards.map((card) => card.stage)).toEqual([
+      'todo',
+      'done',
+      'todo',
+      'in-progress',
+      'done',
+      'todo',
+      'done',
+      'in-progress',
+      'in-progress',
+    ])
+  })
+
   it("reads an issue's transitions with their target status category", () => {
     const result = {
       content: {

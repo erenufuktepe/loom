@@ -1,35 +1,146 @@
 import type { JiraCard } from '@shared/models'
 
 export interface BoardColumn {
-  status: string
+  /** The column's heading: a merged name (`COLUMNS`) or the status itself. */
+  name: string
   stage: JiraCard['stage']
+  /** The Jira statuses whose cards it shows, most cards first. */
+  statuses: string[]
+  /** Where a card dropped on it goes: the status most of its cards are in. */
+  status: string
   cards: JiraCard[]
 }
 
-const STAGE_ORDER: JiraCard['stage'][] = ['todo', 'in-progress', 'done']
+export interface BoardGroup {
+  stage: JiraCard['stage']
+  label: string
+  count: number
+  columns: BoardColumn[]
+}
+
+const STAGES: { stage: JiraCard['stage']; label: string }[] = [
+  { stage: 'todo', label: 'To do' },
+  { stage: 'in-progress', label: 'In progress' },
+  { stage: 'done', label: 'Done' },
+]
 
 /**
- * One column per status your cards are in, To do statuses first, then In progress, then Done; within a stage, in
- * the order the statuses first appear. Cards keep their order (most recently updated first).
+ * The board's columns per stage, in workflow order, each taking the statuses whose (lower-case) name matches: Jira
+ * doesn't give us the workflow's order, and teams name statuses differently, so statuses that mean the same go in
+ * one column. A status that matches none gets its own column after these, in the order it first appears.
+ */
+const COLUMNS: Record<JiraCard['stage'], { name: string; match: RegExp }[]> = {
+  todo: [
+    { name: 'Backlog', match: /^backlog$/ },
+    { name: 'Ready', match: /^(open|new|reopened|to ?do|selected for development|ready( for development)?)$/ },
+  ],
+  'in-progress': [
+    { name: 'In Progress', match: /^(in progress|in development|doing)$/ },
+    { name: 'Blocked', match: /^(blocked|on hold)$/ },
+    { name: 'Review', match: /review/ },
+    { name: 'Testing', match: /test|\bqa\b|\buat\b/ },
+    { name: 'Staging', match: /stag(ing|ed)/ },
+    { name: 'Ready for release', match: /^(ready for release|ready to (deploy|release))$/ },
+  ],
+  done: [
+    { name: 'Done', match: /^(done|resolved|closed|released|completed?)$/ },
+    { name: "Won't do", match: /^(won'?t (do|fix)|cancell?ed|rejected|duplicate)$/ },
+  ],
+}
+
+const PRIORITY_ORDER = [
+  'blocker',
+  'highest',
+  'critical',
+  'high',
+  'major',
+  'medium',
+  'low',
+  'minor',
+  'lowest',
+  'trivial',
+]
+
+/** The merged column a status goes in, with its place in the stage; null when it matches none. */
+function columnFor(status: string, stage: JiraCard['stage']): { name: string; rank: number } | null {
+  const name = status.trim().toLowerCase()
+  const rank = COLUMNS[stage].findIndex((column) => column.match.test(name))
+  return rank === -1 ? null : { name: COLUMNS[stage][rank]!.name, rank }
+}
+
+/** Highest first; a card without a known priority goes with Medium. */
+function priorityRank(card: JiraCard): number {
+  const rank = PRIORITY_ORDER.indexOf((card.priority ?? '').trim().toLowerCase())
+  return rank === -1 ? PRIORITY_ORDER.indexOf('medium') : rank
+}
+
+function updatedAt(card: JiraCard): number {
+  const time = card.updated ? Date.parse(card.updated) : NaN
+  return Number.isNaN(time) ? 0 : time
+}
+
+/** Open cards: highest priority first, then most recently updated. Done cards: most recently updated first. */
+function compareCards(a: JiraCard, b: JiraCard): number {
+  if (a.stage !== 'done') {
+    const byPriority = priorityRank(a) - priorityRank(b)
+    if (byPriority !== 0) return byPriority
+  }
+  return updatedAt(b) - updatedAt(a) || a.key.localeCompare(b.key, undefined, { numeric: true })
+}
+
+/**
+ * The board's columns: To do first, then In progress, then Done; within a stage the merged columns of `COLUMNS` in
+ * their order, then a column per other status in the order it first appears. Cards by `compareCards`.
  */
 export function boardColumns(cards: JiraCard[]): BoardColumn[] {
-  const columns = new Map<string, BoardColumn>()
+  const columns = new Map<string, BoardColumn & { rank: number; counts: Map<string, number> }>()
   for (const card of cards) {
-    const column = columns.get(card.status) ?? { status: card.status, stage: card.stage, cards: [] }
+    const merged = columnFor(card.status, card.stage)
+    const name = merged?.name ?? card.status
+    const id = `${card.stage}\u0000${name}`
+    const column = columns.get(id) ?? {
+      name,
+      stage: card.stage,
+      statuses: [],
+      status: card.status,
+      cards: [],
+      rank: merged?.rank ?? Number.MAX_SAFE_INTEGER,
+      counts: new Map<string, number>(),
+    }
     column.cards.push(card)
-    columns.set(card.status, column)
+    column.counts.set(card.status, (column.counts.get(card.status) ?? 0) + 1)
+    columns.set(id, column)
   }
-  return STAGE_ORDER.flatMap((stage) => [...columns.values()].filter((column) => column.stage === stage))
+  return STAGES.flatMap(({ stage }) =>
+    [...columns.values()]
+      .filter((column) => column.stage === stage)
+      .sort((a, b) => a.rank - b.rank)
+      .map(({ rank: _rank, counts, ...column }) => {
+        // Map keeps first-appearance order, and the sort is stable, so ties stay in that order.
+        const statuses = [...counts.keys()].sort((a, b) => counts.get(b)! - counts.get(a)!)
+        return { ...column, statuses, status: statuses[0]!, cards: column.cards.sort(compareCards) }
+      }),
+  )
+}
+
+/** The columns under a heading per stage (To do, In progress, Done), leaving out stages without cards. */
+export function boardGroups(columns: BoardColumn[]): BoardGroup[] {
+  return STAGES.flatMap(({ stage, label }) => {
+    const own = columns.filter((column) => column.stage === stage)
+    const count = own.reduce((sum, column) => sum + column.cards.length, 0)
+    return own.length > 0 ? [{ stage, label, count, columns: own }] : []
+  })
 }
 
 export type DropAction = 'none' | 'start' | 'move'
 
 /**
- * What dropping `card` on `column` does: nothing in its own column; Start working (job, then the move to In
- * progress) when a To do card without a job goes to an In progress column; otherwise the move to that status.
+ * What dropping `card` on `column` does: nothing in its own column (merged ones included); Start working (job, then
+ * the move to In progress) when a To do card without a job goes to an In progress column; otherwise the move to the
+ * column's `status`.
  */
 export function dropAction(card: JiraCard, column: BoardColumn, hasJob: boolean): DropAction {
-  if (card.status === column.status) return 'none'
+  if (column.statuses.includes(card.status)) return 'none'
   if (card.stage === 'todo' && column.stage === 'in-progress' && !hasJob) return 'start'
   return 'move'
 }
