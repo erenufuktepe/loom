@@ -8,6 +8,9 @@ files:
   - resources/**
   - package.json
   - '!**/*.map'
+# No native modules to rebuild for Electron: SQLite is node:sqlite, and ssh2's optional
+# cpu-features / sshcrypto bindings fall back to pure JS when they aren't built.
+npmRebuild: false
 # The Claude Code CLI is a native binary: it has to sit outside app.asar to run.
 asarUnpack:
   - node_modules/@anthropic-ai/claude-agent-sdk-*/**
