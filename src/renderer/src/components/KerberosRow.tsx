@@ -1,8 +1,10 @@
 import { useState, type FormEvent } from 'react'
 import { errorText } from '../state/hosts'
+import { ticketLabel } from '../state/kerberos'
 import { useLoom } from '../state/store'
 import { timeAgo } from '../state/timeAgo'
 import { ConfirmButton } from './ConfirmButton'
+import { useNow } from './useNow'
 
 /**
  * Kerberos on one machine: set up once (principal and password, stored encrypted by the OS), then Renew runs kinit.
@@ -18,6 +20,7 @@ export function KerberosRow({ hostId }: { hostId: string | null }) {
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const now = useNow(30_000)
 
   const run = async (action: () => Promise<void>) => {
     setBusy(true)
@@ -85,22 +88,21 @@ export function KerberosRow({ hostId }: { hostId: string | null }) {
   }
 
   const ready = status.principal !== null && status.hasPassword
-  const ticket = status.expires
-    ? ` · ticket until ${status.expires}`
-    : status.renewedAt
-      ? ` · renewed ${timeAgo(new Date(status.renewedAt).toISOString())}`
-      : ''
+  const label = status.ticket ? ticketLabel(status.ticket, now) : null
+  const renewed = status.renewedAt ? `renewed ${timeAgo(new Date(status.renewedAt).toISOString())}` : null
+  const who = status.principal ?? status.ticket?.principal
   return (
     <div className="repos-kerberos">
       <span className="repos-kerberos-label">Kerberos</span>
-      {ready ? (
-        <span className="muted">
-          {status.principal}
-          {ticket}
+      {who && <span>{who}</span>}
+      {label ? (
+        <span className={`kerberos-state tone-${label.tone}`} title={renewed ?? undefined}>
+          {label.text}
         </span>
       ) : (
-        <span className="muted">not set up</span>
+        <span className="muted">{renewed ?? 'connect to read its ticket'}</span>
       )}
+      {!ready && <span className="muted">· password not stored</span>}
       <span className="spacer" />
       {ready ? (
         <>
@@ -125,7 +127,13 @@ export function KerberosRow({ hostId }: { hostId: string | null }) {
           />
         </>
       ) : (
-        <button className="ghost small" onClick={() => setEditing(true)}>
+        <button
+          className="ghost small"
+          onClick={() => {
+            setPrincipal(who ?? '')
+            setEditing(true)
+          }}
+        >
           Set up
         </button>
       )}

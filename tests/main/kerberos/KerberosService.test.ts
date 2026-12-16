@@ -4,7 +4,9 @@ import { posix } from 'node:path'
 import { beforeEach, describe, expect, it } from 'vitest'
 import {
   KerberosService,
+  clockTime,
   kinitCommand,
+  parseTicket,
   ticketExpiry,
   type SecretValues,
 } from '../../../src/main/kerberos/KerberosService'
@@ -82,6 +84,10 @@ describe('KerberosService', () => {
 
   it('gives kinit the password on stdin only, then keeps the principal and the password', async () => {
     machine.klist = [
+      'LOOM_VALID=1',
+      'LOOM_WALL=2026-12-16 09:00:00',
+      `LOOM_EPOCH=${Date.UTC(2026, 11, 16, 9) / 1000}`,
+      'Default principal: me@EXAMPLE.COM',
       'Valid starting     Expires            Service principal',
       '12/16/26 09:00:00  12/16/26 19:00:00  krbtgt/EXAMPLE.COM@EXAMPLE.COM',
     ].join('\n')
@@ -94,7 +100,7 @@ describe('KerberosService', () => {
       principal: 'me@EXAMPLE.COM',
       hasPassword: true,
       renewedAt: 1000,
-      expires: '12/16/26 19:00:00',
+      ticket: { state: 'valid', principal: 'me@EXAMPLE.COM', expiresAt: Date.UTC(2026, 11, 16, 19) },
     })
     expect(secrets.get('kerberos.password.h1')).toBe('hunter2')
   })
@@ -122,7 +128,47 @@ describe('KerberosService', () => {
     await kerberos.setup('h1', 'me@EXAMPLE.COM', 'hunter2')
     kerberos.forget('h1')
     expect(secrets.size).toBe(0)
-    expect(await kerberos.status('h1')).toEqual({ principal: null, hasPassword: false, renewedAt: null, expires: null })
+    expect(await kerberos.status('h1')).toEqual({
+      principal: null,
+      hasPassword: false,
+      renewedAt: null,
+      ticket: { state: 'none', principal: null, expiresAt: null },
+    })
+  })
+
+  it("reads a machine's ticket without any setup, and skips it when asked to", async () => {
+    machine.klist = ['LOOM_VALID=0', 'LOOM_WALL=2026-12-16 09:00:00', 'LOOM_EPOCH=0', 'Default principal: you@X'].join('\n')
+    expect((await kerberos.status('h1')).ticket).toMatchObject({ state: 'expired', principal: 'you@X' })
+    expect((await kerberos.status('h1', false)).ticket).toBeNull()
+  })
+})
+
+describe('parseTicket', () => {
+  const out = (valid: boolean, ...klist: string[]) =>
+    // The machine's wall clock says 10:00 while it is 09:00 UTC: one hour east of UTC.
+    [`LOOM_VALID=${valid ? 1 : 0}`, 'LOOM_WALL=2026-12-16 10:00:00', `LOOM_EPOCH=${Date.UTC(2026, 11, 16, 9) / 1000}`, ...klist].join('\n')
+
+  it("turns klist's local end time into a moment, using the machine's own offset", () => {
+    const ticket = parseTicket(
+      out(true, 'Default principal: me@X', '12/16/2026 08:00:00  12/16/2026 18:00:00  krbtgt/X@X'),
+    )
+    expect(ticket).toEqual({ state: 'valid', principal: 'me@X', expiresAt: Date.UTC(2026, 11, 16, 17) })
+  })
+
+  it('reads Heimdal, an expired ticket and no ticket at all', () => {
+    const heimdal = out(false, '        Principal: me@X', 'Dec 16 08:00:00 2026  Dec 16 09:30:00 2026  krbtgt/X@X')
+    expect(parseTicket(heimdal)).toEqual({ state: 'expired', principal: 'me@X', expiresAt: Date.UTC(2026, 11, 16, 8, 30) })
+    expect(parseTicket(out(false))).toEqual({ state: 'none', principal: null, expiresAt: null })
+  })
+})
+
+describe('clockTime', () => {
+  it('reads MIT, Heimdal and date times as UTC, and nothing else', () => {
+    expect(clockTime('12/16/26 19:00:00')).toBe(Date.UTC(2026, 11, 16, 19))
+    expect(clockTime('Dec 6 07:05:09 2026')).toBe(Date.UTC(2026, 11, 6, 7, 5, 9))
+    expect(clockTime('2026-12-16 19:00:00')).toBe(Date.UTC(2026, 11, 16, 19))
+    expect(clockTime('Foo 16 19:00:00 2026')).toBeNull()
+    expect(clockTime('soon')).toBeNull()
   })
 })
 

@@ -1,4 +1,4 @@
-import type { KerberosStatus } from '../../shared/models'
+import type { KerberosStatus, KerberosTicket } from '../../shared/models'
 import type { ProcessMachine } from '../machines/Machine'
 import type { SettingsStore } from '../settings/SettingsStore'
 
@@ -23,13 +23,13 @@ export class KerberosService {
     private readonly now: () => number = Date.now,
   ) {}
 
-  /** What's set up for a machine; `ticket` comes from klist, and is only read when `readTicket`. */
+  /** What's set up for a machine, and with `readTicket` its ticket now (any machine, set up in Loom or not). */
   async status(hostId: string | null, readTicket = true): Promise<KerberosStatus> {
     const principal = this.settings.get<string>(principalKey(hostId))
     const renewedAt = this.settings.get<number>(renewedKey(hostId))
     const hasPassword = Boolean(this.secrets.get<string>(passwordKey(hostId)))
-    const expires = principal && readTicket ? await this.expires(hostId).catch(() => null) : null
-    return { principal, hasPassword, renewedAt, expires }
+    const ticket = readTicket ? await this.ticket(hostId).catch(() => null) : null
+    return { principal, hasPassword, renewedAt, ticket }
   }
 
   /** Saves the principal and password, then gets a ticket with them; nothing is kept if kinit refuses them. */
@@ -90,12 +90,11 @@ export class KerberosService {
     if (code !== 0) throw new Error(kinitFailure(output.split(password).join('•••'), hostId))
   }
 
-  private async expires(hostId: string | null): Promise<string | null> {
+  private async ticket(hostId: string | null): Promise<KerberosTicket> {
     const machine = await this.machine(hostId)
-    // Windows' own klist.exe lists Windows logon tickets, not kinit's cache: no expiry is shown there.
-    if (machine.hostId === null && process.platform === 'win32') return null
-    const output = await machine.exec('bash', ['-lc', 'klist 2>/dev/null || true'])
-    return ticketExpiry(output)
+    // Windows' own klist.exe lists Windows logon tickets, not kinit's cache.
+    if (machine.hostId === null && process.platform === 'win32') return { state: 'unknown', principal: null, expiresAt: null }
+    return parseTicket(await machine.exec('bash', ['-lc', KLIST_SCRIPT]))
   }
 }
 
@@ -105,6 +104,51 @@ export function kinitCommand(machine: Pick<ProcessMachine, 'hostId'>, principal:
   const script =
     'if kinit --version 2>&1 | grep -qi heimdal; then exec kinit --password-file=STDIN "$1"; else exec kinit "$1"; fi'
   return ['bash', ['-lc', script, 'loom-kinit', principal]]
+}
+
+/**
+ * klist in the C locale (fixed date formats), whether the ticket is valid (`klist -s`, MIT and Heimdal), and the
+ * machine's own clock: klist prints the machine's local time, which may be in another zone than this computer.
+ */
+const KLIST_SCRIPT = [
+  'export LC_ALL=C LANG=C',
+  'if klist -s 2>/dev/null; then echo LOOM_VALID=1; else echo LOOM_VALID=0; fi',
+  "echo \"LOOM_WALL=$(date '+%Y-%m-%d %H:%M:%S')\"",
+  'echo "LOOM_EPOCH=$(date +%s)"',
+  'klist 2>/dev/null || true',
+].join('\n')
+
+/** The ticket in `KLIST_SCRIPT`'s output: valid or not, whose, and when it ends. */
+export function parseTicket(output: string): KerberosTicket {
+  const valid = /^LOOM_VALID=1$/m.test(output)
+  const principal = /^\s*(?:Default principal|Principal):\s*(\S+)/m.exec(output)?.[1] ?? null
+  const expiry = ticketExpiry(output)
+  const wall = /^LOOM_WALL=(.+)$/m.exec(output)?.[1]
+  const epoch = Number(/^LOOM_EPOCH=(\d+)$/m.exec(output)?.[1])
+  const wallAsUtc = wall ? clockTime(wall.trim()) : null
+  const expiryAsUtc = expiry ? clockTime(expiry) : null
+  // Both times read as if UTC; the machine's offset is how far its wall clock is from its epoch.
+  const expiresAt =
+    expiryAsUtc !== null && wallAsUtc !== null && Number.isFinite(epoch) ? expiryAsUtc - (wallAsUtc - epoch * 1000) : null
+  const state = valid ? 'valid' : principal || expiry ? 'expired' : 'none'
+  return { state, principal, expiresAt }
+}
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+
+/** A klist or `date` time read as UTC: MIT's `12/16/26 19:00:00`, Heimdal's `Dec 16 19:00:00 2026`, ISO-like. */
+export function clockTime(text: string): number | null {
+  const at = (year: number, month: number, day: number, h: string, m: string, s: string) =>
+    Date.UTC(year < 100 ? 2000 + year : year, month - 1, day, Number(h), Number(m), Number(s))
+  let match = /^(\d{1,2})\/(\d{1,2})\/(\d{2,4})\s+(\d{1,2}):(\d{2}):(\d{2})$/.exec(text)
+  if (match) return at(Number(match[3]), Number(match[1]), Number(match[2]), match[4]!, match[5]!, match[6]!)
+  match = /^([A-Z][a-z]{2})\s+(\d{1,2})\s+(\d{1,2}):(\d{2}):(\d{2})\s+(\d{4})$/.exec(text)
+  if (match && MONTHS.includes(match[1]!)) {
+    return at(Number(match[6]), MONTHS.indexOf(match[1]!) + 1, Number(match[2]), match[3]!, match[4]!, match[5]!)
+  }
+  match = /^(\d{4})-(\d{2})-(\d{2})\s+(\d{2}):(\d{2}):(\d{2})$/.exec(text)
+  if (match) return at(Number(match[1]), Number(match[2]), Number(match[3]), match[4]!, match[5]!, match[6]!)
+  return null
 }
 
 /** The end time of the ticket-granting ticket in klist's output (MIT or Heimdal), as klist prints it. */

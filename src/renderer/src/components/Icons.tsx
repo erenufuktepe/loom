@@ -175,3 +175,12 @@ export const RemoteIcon = (p: Props) => (
     <path d="M20 15l-4 4-4-4M16 19v-9" />
   </Icon>
 )
+
+export const KeyIcon = (p: Props) => (
+  <Icon {...p}>
+    <circle cx="8" cy="15" r="4" />
+    <path d="M10.8 12.2 20 3" />
+    <path d="M17 6l3 3" />
+    <path d="M14.5 8.5l2.5 2.5" />
+  </Icon>
+)

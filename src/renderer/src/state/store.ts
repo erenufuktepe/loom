@@ -282,6 +282,8 @@ export interface LoomState {
   showRepos(): void
   /** Reads the branch and changed files of every repo Loom can read now (never connecting to a workspace). */
   refreshRepos(): void
+  /** `loadKerberos` for this computer and every workspace. */
+  loadAllKerberos(): void
   /** Reads a machine's Kerberos setup; its ticket only where Loom is connected. */
   loadKerberos(hostId: string | null): Promise<void>
   /** Stores the principal and password once kinit accepts them; rejects with kinit's reason. */
@@ -425,7 +427,9 @@ export const useLoom = create<LoomState>()((set, get) => ({
     })
     void get().loadPullRequests()
     if (get().homeOpen) void get().ensureStandup()
-    void get().loadHosts()
+    void get()
+      .loadHosts()
+      .then(() => get().loadAllKerberos())
     void api()
       .jira.status()
       .then((jira) => {
@@ -853,9 +857,13 @@ export const useLoom = create<LoomState>()((set, get) => ({
   },
 
   refreshRepos() {
-    const { projects, hostStates, hosts } = get()
+    const { projects, hostStates } = get()
     for (const project of projects) if (readable(project.hostId, hostStates)) void get().loadRepo(project.id, true)
-    for (const hostId of [null, ...hosts.map((host) => host.id)]) void get().loadKerberos(hostId)
+    get().loadAllKerberos()
+  },
+
+  loadAllKerberos() {
+    for (const hostId of [null, ...get().hosts.map((host) => host.id)]) void get().loadKerberos(hostId)
   },
 
   async loadKerberos(hostId) {
@@ -1072,6 +1080,8 @@ export const useLoom = create<LoomState>()((set, get) => ({
         if (connection === 'connected' && before !== 'connected' && auth !== 'ok' && auth !== 'checking') {
           void get().checkHostAuth(hostId)
         }
+        // Its Kerberos ticket can be read now.
+        if (connection === 'connected' && before !== 'connected') void get().loadKerberos(hostId)
         // Repos shows this workspace's branches and changes once it can be read.
         if (connection === 'connected' && before !== 'connected' && get().tabs.some((tab) => tab.kind === 'repos')) {
           for (const project of get().projects) if (project.hostId === hostId) void get().loadRepo(project.id, true)

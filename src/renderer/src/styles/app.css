@@ -3059,3 +3059,39 @@ a.button-link.primary {
   margin: 0;
   font-size: 12px;
 }
+
+/* Kerberos ticket state: on the Repos row and as a key beside each machine in the sidebar. */
+.kerberos-state.tone-ok,
+.app-kerberos.tone-ok {
+  color: #73c991;
+}
+
+.kerberos-state.tone-warn,
+.app-kerberos.tone-warn {
+  color: var(--approval);
+}
+
+.kerberos-state.tone-bad,
+.app-kerberos.tone-bad {
+  color: var(--failed);
+}
+
+.kerberos-state.tone-muted,
+.app-kerberos.tone-muted {
+  color: var(--muted);
+}
+
+.app-kerberos {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+}
+
+.app-kerberos:hover {
+  background: var(--hover);
+}

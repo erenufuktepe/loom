@@ -857,6 +857,7 @@ describe('store repos', () => {
           return Promise.resolve({ branch: 'main', changed: reads.length })
         },
       },
+      kerberos: { status: () => Promise.resolve(null) },
     }
     ;(globalThis as { window?: unknown }).window = { loom: loom as unknown as LoomApi }
     useLoom.setState({
@@ -893,11 +894,17 @@ describe('store repos', () => {
 })
 
 describe('store workspace connected', () => {
-  it('reads the branches of its repos when Repos is open', async () => {
+  it('reads the branches of its repos when Repos is open, and its Kerberos ticket', async () => {
     const reads: string[] = []
+    const tickets: [string | null, boolean | undefined][] = []
     const loom = {
       projects: { repo: (projectId: string) => (reads.push(projectId), Promise.resolve({ branch: 'main', changed: 0 })) },
       hosts: { auth: () => Promise.resolve({ status: 'ok' }) },
+      kerberos: {
+        status: (hostId: string | null, readTicket?: boolean) => (
+          tickets.push([hostId, readTicket]), Promise.resolve({ principal: null, hasPassword: false, renewedAt: null, ticket: null })
+        ),
+      },
     }
     ;(globalThis as { window?: unknown }).window = { loom: loom as unknown as LoomApi }
     useLoom.setState({
@@ -914,13 +921,15 @@ describe('store workspace connected', () => {
     useLoom.getState().apply({ type: 'host', state: { hostId: 'h1', connection: 'connected', message: null } })
     await Promise.resolve()
     expect(reads).toEqual(['on-host'])
+    // Once for the connect itself; Repos being open reads every machine again.
+    expect(tickets).toContainEqual(['h1', true])
   })
 })
 
 describe('store kerberos', () => {
   it('reads each machine, asking for the ticket only where Loom is connected, and keeps what setup returns', async () => {
     const asked: [string | null, boolean | undefined][] = []
-    const status = (principal: string | null) => ({ principal, hasPassword: !!principal, renewedAt: null, expires: null })
+    const status = (principal: string | null) => ({ principal, hasPassword: !!principal, renewedAt: null, ticket: null })
     const loom = {
       projects: { repo: () => Promise.resolve(null) },
       kerberos: {

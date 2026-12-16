@@ -1,13 +1,14 @@
-import { useMemo, type CSSProperties } from 'react'
+import { useEffect, useMemo, type CSSProperties } from 'react'
 import type { Job } from '@shared/models'
 import { sidebarGroups } from '../state/home'
 import { connectionText, needsStart } from '../state/hosts'
 import { jobLabel } from '../state/jobLabel'
 import { projectColour } from '../state/projectColour'
 import { projectById, useLoom } from '../state/store'
-import { LinkFolderIcon, PlusIcon } from './Icons'
+import { KeyIcon, LinkFolderIcon, PlusIcon } from './Icons'
 import { HostDot, StatusDot } from './StatusDot'
 import { useNow } from './useNow'
+import { showsKerberos, ticketLabel } from '../state/kerberos'
 
 /** The home layout's sidebar: New job, Home, every job by what it needs, your repos and machines. */
 export function AppSidebar() {
@@ -129,8 +130,16 @@ function RepoList() {
   )
 }
 
+/** Re-reads tickets every few minutes, so a kinit run in a terminal or an expiry shows without a click. */
+const KERBEROS_REFRESH_MS = 5 * 60_000
+
 function Machines() {
   const hosts = useLoom((s) => s.hosts)
+  const loadAllKerberos = useLoom((s) => s.loadAllKerberos)
+  useEffect(() => {
+    const timer = setInterval(loadAllKerberos, KERBEROS_REFRESH_MS)
+    return () => clearInterval(timer)
+  }, [loadAllKerberos])
   const hostStates = useLoom((s) => s.hostStates)
   const startHost = useLoom((s) => s.startHost)
   const auth = useLoom((s) => s.auth)
@@ -139,6 +148,8 @@ function Machines() {
       <span className="app-machine">
         <HostDot connection="connected" />
         This computer
+        <span className="spacer" />
+        <KerberosKey hostId={null} />
       </span>
       {hosts.map((host) => {
         const state = hostStates[host.id]
@@ -148,6 +159,7 @@ function Machines() {
             <HostDot connection={connection} />
             {host.label}
             <span className="spacer" />
+            <KerberosKey hostId={host.id} />
             {connection === 'stopped' ? (
               <button className="small" onClick={() => void startHost(host.id)}>
                 Start
@@ -160,5 +172,25 @@ function Machines() {
       })}
       <span className="app-account muted">{auth.status === 'ok' ? auth.label : 'Not logged in'}</span>
     </footer>
+  )
+}
+
+/** A machine's Kerberos ticket as a key: green valid, amber about to expire, red expired; a click opens Repos. */
+function KerberosKey({ hostId }: { hostId: string | null }) {
+  const status = useLoom((s) => s.kerberos[hostId ?? 'local'])
+  const showRepos = useLoom((s) => s.showRepos)
+  const now = useNow(30_000)
+  if (!showsKerberos(status) || !status?.ticket) return null
+  const label = ticketLabel(status.ticket, now)
+  const who = status.principal ?? status.ticket.principal
+  return (
+    <button
+      className={`app-kerberos tone-${label.tone}`}
+      onClick={showRepos}
+      title={`Kerberos${who ? ` · ${who}` : ''}: ${label.text}. Open Repos to renew.`}
+      aria-label={`Kerberos ticket: ${label.text}`}
+    >
+      <KeyIcon size={13} />
+    </button>
   )
 }

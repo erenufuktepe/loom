@@ -92,8 +92,18 @@ export interface KerberosStatus {
   hasPassword: boolean
   /** When Loom last got a ticket (ms). */
   renewedAt: number | null
-  /** The ticket-granting ticket's end time as klist prints it; null when unknown (no ticket, or Windows). */
-  expires: string | null
+  /** The machine's ticket now, from klist; null when not read (a workspace Loom isn't connected to). */
+  ticket: KerberosTicket | null
+}
+
+/** A machine's Kerberos ticket-granting ticket, wherever it came from (Loom's Renew or your own kinit). */
+export interface KerberosTicket {
+  /** `unknown`: klist can't be read here (Windows' own klist.exe lists logon tickets, not kinit's). */
+  state: 'valid' | 'expired' | 'none' | 'unknown'
+  /** Who the ticket cache belongs to, as klist says. */
+  principal: string | null
+  /** When the ticket ends (ms), when klist's time could be read. */
+  expiresAt: number | null
 }
 
 export interface HostState {
