@@ -3095,3 +3095,107 @@ a.button-link.primary {
 .app-kerberos:hover {
   background: var(--hover);
 }
+
+/* Kubeconfigs per machine on Repos. */
+.repos-kube {
+  padding: 7px 14px;
+  border-bottom: 1px solid #1d1e21;
+}
+
+.repos-kube-head,
+.repos-kube-fields,
+.repos-kube-file > summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.repos-kube .repos-root {
+  padding-left: 0;
+  padding-right: 0;
+}
+
+.repos-kube .repos-note {
+  padding-left: 0;
+}
+
+.repos-kube-file > summary {
+  padding: 4px 0 4px 12px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.repos-kube-file > summary::-webkit-details-marker {
+  display: none;
+}
+
+.repos-kube-file > summary:hover {
+  background: var(--hover);
+}
+
+.repos-kube-file ul {
+  margin: 2px 0 6px 28px;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+}
+
+.repos-kube-file li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 2px 0;
+}
+
+.repos-kube-file li.current .repos-mono::after {
+  content: ' ●';
+  color: var(--ok);
+}
+
+.repos-kube-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.repos-kube-form input:not([type='radio']),
+.repos-kube-form select,
+.repos-kube-form textarea {
+  min-width: 0;
+  padding: 4px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #181818;
+  color: inherit;
+  font: inherit;
+}
+
+.repos-kube-form input:not([type='radio']) {
+  flex: 1 1 180px;
+  height: 28px;
+}
+
+.repos-kube-form textarea {
+  resize: vertical;
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+.repos-kube-modes {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+}
+
+.repos-kube-modes label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.repos-kube .folder-browser {
+  margin: 0;
+}

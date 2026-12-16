@@ -46,6 +46,7 @@ export function LocationPicker({ mode }: { mode: Mode }) {
   const linkRoot = useLoom((s) => s.linkRoot)
   const closeTab = useLoom((s) => s.closeTab)
   const leavePicker = useLoom((s) => s.leavePicker)
+  const keepPickerHost = useLoom((s) => s.keepPickerHost)
   const close = () => closeTab(tabKey({ kind: 'location-picker', mode }))
 
   const pickLocal = async () => {
@@ -68,13 +69,18 @@ export function LocationPicker({ mode }: { mode: Mode }) {
       {browsing ? (
         <RemoteFolderBrowser
           key={browsing.host.id}
-          mode={mode}
           host={browsing.host}
           initial={browsing.listing}
           initialError={browsing.error}
           onBack={() => {
             leavePicker()
             setBrowsing(null)
+          }}
+          onUse={async (path) => {
+            const hostId = browsing.host.id
+            const added = await (mode === 'project' ? addProject({ hostId, path }) : linkRoot({ hostId, path }))
+            if (added) keepPickerHost(hostId)
+            return added
           }}
           onDone={close}
         />

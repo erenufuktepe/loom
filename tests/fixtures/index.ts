@@ -246,6 +246,9 @@ export class FakeHost implements ServiceHost {
   pickFolder(): Promise<string | null> {
     return Promise.resolve(this.folder)
   }
+  pickFile(): Promise<string | null> {
+    return Promise.resolve(null)
+  }
   notify(): void {}
   openFolder(path: string): Promise<void> {
     this.opened.push(path)

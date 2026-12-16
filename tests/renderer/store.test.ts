@@ -858,6 +858,7 @@ describe('store repos', () => {
         },
       },
       kerberos: { status: () => Promise.resolve(null) },
+      kube: { list: () => Promise.resolve([]) },
     }
     ;(globalThis as { window?: unknown }).window = { loom: loom as unknown as LoomApi }
     useLoom.setState({
@@ -936,6 +937,7 @@ describe('store kerberos', () => {
         status: (hostId: string | null, readTicket?: boolean) => (asked.push([hostId, readTicket]), Promise.resolve(status(null))),
         setup: (_hostId: string | null, principal: string) => Promise.resolve(status(principal)),
       },
+      kube: { list: () => Promise.resolve([]) },
     }
     ;(globalThis as { window?: unknown }).window = { loom: loom as unknown as LoomApi }
     useLoom.setState({
@@ -953,5 +955,27 @@ describe('store kerberos', () => {
     ])
     await useLoom.getState().setupKerberos('h1', 'me@EXAMPLE.COM', 'secret')
     expect(useLoom.getState().kerberos.h1).toMatchObject({ principal: 'me@EXAMPLE.COM', hasPassword: true })
+  })
+})
+
+describe('store kube', () => {
+  it('reads every machine when Repos refreshes, and keeps what a save returns', async () => {
+    const listed: (string | null)[] = []
+    const folder = (path: string) => ({ path, files: [], error: null })
+    const loom = {
+      projects: { repo: () => Promise.resolve(null) },
+      kerberos: { status: () => Promise.resolve(null) },
+      kube: {
+        list: (hostId: string | null) => (listed.push(hostId), Promise.resolve([folder('/k')])),
+        save: () => Promise.resolve([folder('/k'), folder('/saved')]),
+      },
+    }
+    ;(globalThis as { window?: unknown }).window = { loom: loom as unknown as LoomApi }
+    useLoom.setState({ projects: [], hosts: [{ id: 'h1' } as Host], hostStates: {}, kube: {} })
+    useLoom.getState().refreshRepos()
+    await vi.waitFor(() => expect(Object.keys(useLoom.getState().kube).sort()).toEqual(['h1', 'local']))
+    expect(listed).toEqual([null, 'h1'])
+    await useLoom.getState().saveKube('h1', { folder: '/k', name: 'c', text: 'x', mode: 'new' })
+    expect(useLoom.getState().kube.h1!.map((entry) => entry.path)).toEqual(['/k', '/saved'])
   })
 })

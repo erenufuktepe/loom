@@ -6,6 +6,7 @@ import { useLoom } from '../state/store'
 import { ConfirmButton } from './ConfirmButton'
 import { OutsideSessions } from './DraftChat'
 import { KerberosRow } from './KerberosRow'
+import { KubeSection } from './KubeSection'
 import { HostDot } from './StatusDot'
 
 const ACTIVE: Job['status'][] = ['running', 'queued', 'needs-approval']
@@ -102,6 +103,7 @@ function Machine(props: { section: MachineSection; selected: string | null; onSe
       </header>
       {error && <p className="repos-note error-text">{error}</p>}
       <KerberosRow hostId={hostId} />
+      <KubeSection hostId={hostId} />
       {section.roots.map((root) => (
         <div key={root.id} className="repos-root">
           <span className="repos-mono muted" title={root.path}>

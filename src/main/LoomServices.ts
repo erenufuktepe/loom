@@ -9,6 +9,7 @@ import type {
   ChatChoices,
   FileChange,
   FolderListing,
+  KubeFolder,
   Host,
   Job,
   LoomEvent,
@@ -41,6 +42,7 @@ import { JobStore } from './jobs/JobStore'
 import type { CoderCli } from './machines/CoderCli'
 import type { HostStore } from './machines/HostStore'
 import { KerberosService, type SecretValues } from './kerberos/KerberosService'
+import { KubeConfigService } from './kube/KubeConfigService'
 import type { Machine, ProcessMachine } from './machines/Machine'
 import type { MachineRegistry, MachineTools } from './machines/MachineRegistry'
 import { checkRemoteClaude, killStale, remoteSpawner, type RemoteClaude } from './machines/remoteClaude'
@@ -57,6 +59,7 @@ const isWorking = (status: Job['status']) => status === 'running' || status === 
 export interface ServiceHost {
   emit(event: LoomEvent): void
   pickFolder(title?: string): Promise<string | null>
+  pickFile(title?: string): Promise<string | null>
   notify(title: string, body: string): void
   openFolder(path: string): Promise<void>
   /** Opens a URL in the app that handles it (VS Code for a workspace folder). */
@@ -98,6 +101,7 @@ export class LoomServices {
   readonly probe: ClaudeProbe
   readonly settings: SettingsStore
   private readonly kerberos: KerberosService
+  private readonly kube: KubeConfigService
   readonly chatChoices: ChatChoicesSetting
   readonly jira: JiraService
   readonly github: GitHubService
@@ -138,6 +142,12 @@ export class LoomServices {
       const { machine } = await this.machines.tools(hostId)
       if (!canSpawn(machine)) throw new Error("Loom can't run kinit on this machine.")
       return machine
+    })
+    this.kube = new KubeConfigService({
+      settings: this.settings,
+      machine: async (hostId) => (await this.machines.tools(hostId)).machine,
+      pickFile: () => host.pickFile('Choose a kubeconfig'),
+      pickFolder: () => host.pickFolder('Choose a folder of kubeconfigs'),
     })
     this.chatChoices = new ChatChoicesSetting(this.settings)
     this.jira = new JiraService(atlassian.mcp, this.settings, atlassian.auth, (status) =>
@@ -215,6 +225,15 @@ export class LoomServices {
       'kerberos.setup': (hostId, principal, password) => this.kerberos.setup(hostId, principal, password),
       'kerberos.renew': (hostId) => this.kerberos.renew(hostId),
       'kerberos.forget': (hostId) => Promise.resolve(this.kerberos.forget(hostId)),
+      // Listing never connects to a workspace; adding and saving do, like any other action on it.
+      'kube.list': (hostId) => this.kubeList(hostId),
+      'kube.addFolder': (hostId, path) => this.kube.addFolder(hostId, path),
+      'kube.removeFolder': (hostId, path) => {
+        this.kube.removeFolder(hostId, path)
+        return this.kubeList(hostId)
+      },
+      'kube.save': (hostId, input) => this.kube.save(hostId, input),
+      'kube.localFile': () => this.kube.localFile(),
       'coder.status': () => this.coder.status(),
       'coder.workspaces': () => this.coder.workspaces(),
       'hosts.list': () => Promise.resolve({ hosts: this.hosts.list(), states: this.machines.states() }),
@@ -224,7 +243,7 @@ export class LoomServices {
         await this.machines.start(hostId)
         void this.connectWorkspace(hostId)
       },
-      'hosts.browse': (hostId, path) => this.browse(hostId, path),
+      'hosts.browse': (hostId, path, showHidden = false) => this.browse(hostId, path, showHidden),
       'jobs.list': () => Promise.resolve(this.jobs.list()),
       'jobs.create': (input) => this.createJob(input),
       'jobs.send': (jobId, text) => Promise.resolve(this.manager.send(jobId, text)),
@@ -556,11 +575,15 @@ export class LoomServices {
   }
 
   /** A workspace folder's subfolders, for picking one to add. */
-  private async browse(hostId: string, path: string | null): Promise<FolderListing> {
+  private kubeList(hostId: string | null): Promise<KubeFolder[]> {
+    return this.kube.list(hostId, hostId === null || this.machines.connected(hostId))
+  }
+
+  private async browse(hostId: string, path: string | null, showHidden: boolean): Promise<FolderListing> {
     const { machine } = await this.machines.tools(hostId)
     const dir = path ?? (await machine.homeDir())
     const folders = (await machine.readdir(dir))
-      .filter((entry) => entry.kind === 'dir' && !entry.name.startsWith('.'))
+      .filter((entry) => entry.kind === 'dir' && (showHidden || !entry.name.startsWith('.')))
       .map((entry) => entry.name)
       .sort((a, b) => a.localeCompare(b))
     const parent = machine.path.dirname(dir)

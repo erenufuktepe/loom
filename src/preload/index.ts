@@ -28,6 +28,13 @@ const api: LoomApi = {
     renew: invoke('kerberos.renew'),
     forget: invoke('kerberos.forget'),
   },
+  kube: {
+    list: invoke('kube.list'),
+    addFolder: invoke('kube.addFolder'),
+    removeFolder: invoke('kube.removeFolder'),
+    save: invoke('kube.save'),
+    localFile: invoke('kube.localFile'),
+  },
   coder: { status: invoke('coder.status'), workspaces: invoke('coder.workspaces') },
   hosts: {
     list: invoke('hosts.list'),

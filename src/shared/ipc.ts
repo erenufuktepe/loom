@@ -17,6 +17,8 @@ import type {
   JiraStatus,
   Job,
   KerberosStatus,
+  KubeFolder,
+  KubeSaveInput,
   LoomEvent,
   ModelOption,
   NewJobInput,
@@ -70,6 +72,17 @@ export interface LoomApi {
     renew(hostId: string | null): Promise<KerberosStatus>
     forget(hostId: string | null): Promise<void>
   }
+  kube: {
+    /** The kubeconfigs in a machine's watched folders; a workspace not connected lists only the folders. */
+    list(hostId: string | null): Promise<KubeFolder[]>
+    /** Watches a folder: `path` on a workspace; null on this computer asks in a dialog. */
+    addFolder(hostId: string | null, path: string | null): Promise<KubeFolder[]>
+    removeFolder(hostId: string | null, path: string): Promise<KubeFolder[]>
+    /** Writes a kubeconfig into a watched folder (readable by you only); replace and merge keep a `.bak`. */
+    save(hostId: string | null, input: KubeSaveInput): Promise<KubeFolder[]>
+    /** A kubeconfig file from this computer, picked in a dialog; null when cancelled. */
+    localFile(): Promise<{ name: string; text: string } | null>
+  }
   coder: {
     /** Whether the Coder CLI is installed and logged in. */
     status(): Promise<CoderStatus>
@@ -84,7 +97,7 @@ export interface LoomApi {
     /** Starts a stopped workspace and waits until it runs. */
     start(hostId: string): Promise<void>
     /** The folders in `path` (null = the workspace's home), sorted, without dot folders. */
-    browse(hostId: string, path: string | null): Promise<FolderListing>
+    browse(hostId: string, path: string | null, showHidden?: boolean): Promise<FolderListing>
   }
   jobs: {
     list(): Promise<Job[]>
@@ -178,6 +191,11 @@ export const INVOKE_CHANNELS: readonly InvokeChannel[] = [
   'kerberos.setup',
   'kerberos.renew',
   'kerberos.forget',
+  'kube.list',
+  'kube.addFolder',
+  'kube.removeFolder',
+  'kube.save',
+  'kube.localFile',
   'coder.status',
   'coder.workspaces',
   'hosts.list',

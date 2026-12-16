@@ -19,6 +19,8 @@ import type {
   JiraCard,
   JiraStatus,
   KerberosStatus,
+  KubeFolder,
+  KubeSaveInput,
   LoomEvent,
   ModelOption,
   PermissionDecision,
@@ -204,6 +206,8 @@ export interface LoomState {
   standupPost: StandupPost | null
   /** Kerberos per machine (`hostId ?? 'local'`), as Repos shows it. */
   kerberos: Record<string, KerberosStatus>
+  /** Kubeconfig folders per machine (`hostId ?? 'local'`), as Repos shows them. */
+  kube: Record<string, KubeFolder[]>
   /** Home shows in place of the editor area; opening any tab hides it. */
   homeOpen: boolean
 
@@ -290,6 +294,12 @@ export interface LoomState {
   setupKerberos(hostId: string | null, principal: string, password: string): Promise<void>
   renewKerberos(hostId: string | null): Promise<void>
   forgetKerberos(hostId: string | null): Promise<void>
+  /** Reads a machine's kubeconfig folders; their files only where Loom is connected. */
+  loadKube(hostId: string | null): Promise<void>
+  /** `path` null on this computer: picked in a dialog. */
+  addKubeFolder(hostId: string | null, path: string | null): Promise<void>
+  removeKubeFolder(hostId: string | null, path: string): Promise<void>
+  saveKube(hostId: string | null, input: KubeSaveInput): Promise<void>
   toggleWatch(jobId: string): void
   /** Drops a card on a board column: Start working, or the workflow step into that status (see `dropAction`). */
   moveCard(card: JiraCard, column: BoardColumn): Promise<void>
@@ -405,6 +415,7 @@ export const useLoom = create<LoomState>()((set, get) => ({
   standupPost: null,
   outsideSessions: {},
   kerberos: {},
+  kube: {},
   homeOpen: true,
 
   async init() {
@@ -860,6 +871,7 @@ export const useLoom = create<LoomState>()((set, get) => ({
     const { projects, hostStates } = get()
     for (const project of projects) if (readable(project.hostId, hostStates)) void get().loadRepo(project.id, true)
     get().loadAllKerberos()
+    for (const hostId of [null, ...get().hosts.map((host) => host.id)]) void get().loadKube(hostId)
   },
 
   loadAllKerberos() {
@@ -884,6 +896,25 @@ export const useLoom = create<LoomState>()((set, get) => ({
   async forgetKerberos(hostId) {
     await api().kerberos.forget(hostId)
     await get().loadKerberos(hostId)
+  },
+
+  async loadKube(hostId) {
+    const folders = await api()
+      .kube.list(hostId)
+      .catch(() => null)
+    if (folders) putKube(set, hostId, folders)
+  },
+
+  async addKubeFolder(hostId, path) {
+    putKube(set, hostId, await api().kube.addFolder(hostId, path))
+  },
+
+  async removeKubeFolder(hostId, path) {
+    putKube(set, hostId, await api().kube.removeFolder(hostId, path))
+  },
+
+  async saveKube(hostId, input) {
+    putKube(set, hostId, await api().kube.save(hostId, input))
   },
 
   showWatch() {
@@ -1346,6 +1377,10 @@ function putProjectLists(set: Setter, lists: ProjectLists): void {
 
 function putKerberos(set: Setter, hostId: string | null, status: KerberosStatus): void {
   set((state) => ({ kerberos: { ...state.kerberos, [hostId ?? 'local']: status } }))
+}
+
+function putKube(set: Setter, hostId: string | null, folders: KubeFolder[]): void {
+  set((state) => ({ kube: { ...state.kube, [hostId ?? 'local']: folders } }))
 }
 
 function putCompare(set: Setter, key: string, file: CompareFile): void {

@@ -6,34 +6,37 @@ import { FolderIcon } from './Icons'
 import { StoppedBanner } from './StoppedBanner'
 
 interface Props {
-  mode: 'project' | 'root'
   host: Host
   /** The workspace's home folder, read when it was chosen; null when that failed with `initialError`. */
   initial: FolderListing | null
   initialError: string | null
   onBack: () => void
-  /** The folder was added. */
+  /** What the breadcrumb's first link goes back to. */
+  backLabel?: string
+  /** Also lists folders whose names start with a dot (like `.kube`). */
+  showHidden?: boolean
+  /** Does something with the chosen folder; false (or an error) keeps the browser open. */
+  onUse: (path: string) => Promise<boolean>
+  /** `onUse` succeeded. */
   onDone: () => void
 }
 
 /** A workspace's folders, one level at a time: a breadcrumb of the path, its subfolders, and "Use this folder". */
-export function RemoteFolderBrowser({ mode, host, initial, initialError, onBack, onDone }: Props) {
+export function RemoteFolderBrowser(props: Props) {
+  const { host, initial, initialError, onBack, onUse, onDone, showHidden = false } = props
   const [listing, setListing] = useState(initial)
   const [error, setError] = useState(initialError)
   const [busy, setBusy] = useState(false)
   // Only the latest folder opened may land, however the answers arrive.
   const request = useRef(0)
   const stopped = useLoom((s) => needsStart(s.hostStates, host.id))
-  const addProject = useLoom((s) => s.addProject)
-  const linkRoot = useLoom((s) => s.linkRoot)
-  const keepPickerHost = useLoom((s) => s.keepPickerHost)
 
   const open = async (path: string | null) => {
     const id = ++request.current
     setBusy(true)
     setError(null)
     try {
-      const next = await window.loom.hosts.browse(host.id, path)
+      const next = await window.loom.hosts.browse(host.id, path, showHidden)
       if (id === request.current) setListing(next)
     } catch (reason) {
       if (id === request.current) setError(errorText(reason))
@@ -46,11 +49,7 @@ export function RemoteFolderBrowser({ mode, host, initial, initialError, onBack,
     setBusy(true)
     setError(null)
     try {
-      const target = { hostId: host.id, path }
-      if (await (mode === 'project' ? addProject(target) : linkRoot(target))) {
-        keepPickerHost(host.id)
-        return onDone()
-      }
+      if (await onUse(path)) return onDone()
     } catch (reason) {
       setError(errorText(reason))
     }
@@ -61,7 +60,7 @@ export function RemoteFolderBrowser({ mode, host, initial, initialError, onBack,
     <section className="picker-group folder-browser">
       <h3 className="picker-head">
         <button className="link" onClick={onBack}>
-          Coder workspaces
+          {props.backLabel ?? 'Coder workspaces'}
         </button>
         <span className="muted">›</span>
         {host.label}

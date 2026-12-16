@@ -96,6 +96,46 @@ export interface KerberosStatus {
   ticket: KerberosTicket | null
 }
 
+/** One context of a kubeconfig, without any credential: what it points at and how it signs in. */
+export interface KubeContext {
+  name: string
+  cluster: string | null
+  /** The cluster's API server URL. */
+  server: string | null
+  namespace: string | null
+  user: string | null
+  /** How the user signs in: `token`, `certificate`, `exec: <command>`, `provider: <name>`, `basic` or `none`. */
+  auth: string
+}
+
+/** A kubeconfig file in one of the folders Loom watches. */
+export interface KubeFile {
+  name: string
+  path: string
+  mtimeMs: number
+  currentContext: string | null
+  contexts: KubeContext[]
+  /** Set when the file looks like a kubeconfig but can't be read as one. */
+  error: string | null
+}
+
+/** A folder Loom lists kubeconfigs from. `files` is null when it wasn't read (a workspace that isn't connected). */
+export interface KubeFolder {
+  path: string
+  files: KubeFile[] | null
+  error: string | null
+}
+
+/** How a save treats the file: `new` refuses to overwrite, `replace` and `merge` keep the old file as `.bak`. */
+export type KubeSaveMode = 'new' | 'replace' | 'merge'
+
+export interface KubeSaveInput {
+  folder: string
+  name: string
+  text: string
+  mode: KubeSaveMode
+}
+
 /** A machine's Kerberos ticket-granting ticket, wherever it came from (Loom's Renew or your own kinit). */
 export interface KerberosTicket {
   /** `unknown`: klist can't be read here (Windows' own klist.exe lists logon tickets, not kinit's). */

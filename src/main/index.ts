@@ -78,6 +78,7 @@ class LoomApp {
       host: {
         emit: (event) => this.emit(event),
         pickFolder: (title) => this.pickFolder(title),
+        pickFile: (title) => this.pickFile(title),
         notify: (title, body) => this.notify(title, body),
         openFolder: (path) => this.openFolder(path),
         openExternal: (url) => this.openExternal(url),
@@ -146,6 +147,14 @@ class LoomApp {
 
   private async pickFolder(title = 'Add a project folder'): Promise<string | null> {
     const options = { title, properties: ['openDirectory' as const] }
+    const result = this.window
+      ? await dialog.showOpenDialog(this.window, options)
+      : await dialog.showOpenDialog(options)
+    return result.canceled ? null : (result.filePaths[0] ?? null)
+  }
+
+  private async pickFile(title = 'Choose a file'): Promise<string | null> {
+    const options = { title, properties: ['openFile' as const, 'showHiddenFiles' as const] }
     const result = this.window
       ? await dialog.showOpenDialog(this.window, options)
       : await dialog.showOpenDialog(options)
