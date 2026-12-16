@@ -1,3 +1,4 @@
+import { agentsLabel } from '../state/agents'
 import { compareKey } from '../state/compare'
 import { connectionText, costVisibleFor } from '../state/hosts'
 import { jobScope, projectById, useLoom } from '../state/store'
@@ -12,6 +13,7 @@ export function StatusBar() {
   const all = Object.values(jobs)
   const running = all.filter((job) => job.status === 'running' || job.status === 'needs-approval').length
   const queued = all.filter((job) => job.status === 'queued').length
+  const agents = useLoom((s) => Object.values(s.agents).reduce((sum, running) => sum + running.length, 0))
   // Only jobs on machines whose login shows dollars count: plan usage isn't a charge.
   const hostOf = new Map(projects.map((project) => [project.id, project.hostId]))
   const countedJobs = all.filter((job) => costVisibleFor(auths[hostOf.get(job.projectId) ?? 'local']))
@@ -63,7 +65,8 @@ export function StatusBar() {
       })}
       <span className="spacer" />
       <span className="status-item">
-        {running} running · {queued} queued
+        {running} running · {agents > 0 && `${agentsLabel(agents)} · `}
+        {queued} queued
       </span>
       {costVisible && (
         <span className="status-item" title="Cost reported by Claude Code across all jobs">

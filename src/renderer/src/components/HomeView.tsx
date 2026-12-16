@@ -2,6 +2,7 @@ import { useEffect, useMemo, type CSSProperties, type ReactNode } from 'react'
 import type { JiraCard, Job, PermissionRequest } from '@shared/models'
 import { homeHeadline, homeJiraCards, homeSections, jobForCard, permissionSummary } from '../state/home'
 import { hostLabel } from '../state/hosts'
+import { withAgents } from '../state/agents'
 import { formatDuration, jobLabel } from '../state/jobLabel'
 import { homePullRequests } from '../state/prBadges'
 import { projectColour } from '../state/projectColour'
@@ -184,6 +185,7 @@ function FailedRow({ job }: { job: Job }) {
 
 function WorkingRow({ job, now, index }: { job: Job; now: number; index: number }) {
   const activity = useLoom((s) => s.activities[job.id])
+  const agents = useLoom((s) => s.agents[job.id]?.length ?? 0)
   const openJob = useLoom((s) => s.openJob)
   const repo = useRepo(job)
   const label = jobLabel(job, activity)
@@ -193,7 +195,9 @@ function WorkingRow({ job, now, index }: { job: Job; now: number; index: number 
       {job.status === 'running' ? <WorkingIndicator width={72} height={38} fallback={badge} /> : badge}
       <span className="home-row-text">
         <span className="home-row-title">{job.title}</span>
-        <span className={`home-activity${job.status === 'running' ? ' live' : ''}`}>{label.line}</span>
+        <span className={`home-activity${job.status === 'running' ? ' live' : ''}`}>
+          {withAgents(label.line, agents)}
+        </span>
       </span>
       <span className="home-row-side">{repo.host}</span>
       {job.status === 'running' && <WorkingBar delay={rowDelay(index)} />}

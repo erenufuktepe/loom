@@ -3,12 +3,14 @@ import type { Job, PermissionRequest } from '@shared/models'
 import { composerKey } from '../state/composerKey'
 import { permissionSummary } from '../state/home'
 import { hostLabel } from '../state/hosts'
+import { agentsLabel, crewFigures } from '../state/agents'
 import { jobLabel } from '../state/jobLabel'
 import { projectColour } from '../state/projectColour'
 import { projectById, useLoom, visibleIds } from '../state/store'
 import { tileLines, watchCandidates, watchedJobs } from '../state/watch'
 import { StatusDot } from './StatusDot'
 import { SuggestionChip } from './SuggestionChip'
+import { AgentCrew } from './theme/AgentCrew'
 import { WorkingIndicator } from './theme/WorkingIndicator'
 
 /** Several jobs side by side, live: pick up to four, answer their approvals and reply without leaving. */
@@ -75,6 +77,8 @@ function WatchTile({ job }: { job: Job }) {
   const [reply, setReply] = useState('')
   const lines = useMemo(() => tileLines(entries ?? []), [entries])
   const label = jobLabel(job, activity)
+  const agents = useLoom((s) => s.agents[job.id]?.length ?? 0)
+  const crew = crewFigures(agents)
   const scroller = useRef<HTMLDivElement>(null)
 
   // New lines arrive at the bottom; the tile follows them.
@@ -105,6 +109,7 @@ function WatchTile({ job }: { job: Job }) {
             {[project?.name, job.worktree?.branch, hostLabel(hosts, project?.hostId ?? null)].filter(Boolean).join(' · ')}
           </span>
         </span>
+        {agents > 0 && <span className="watch-agents">{agentsLabel(agents)}</span>}
         <span className={`watch-state status-${job.status}`} title={label.line}>
           {label.short}
         </span>
@@ -121,6 +126,12 @@ function WatchTile({ job }: { job: Job }) {
           </div>
         ))}
         {streaming && <div className="watch-line say">{streaming}</div>}
+        {crew.figures > 0 && (
+          <div className="watch-crew">
+            <AgentCrew count={crew.figures} width={crew.figures * 46} height={40} />
+            {crew.more > 0 && <span className="agent-more">+{crew.more}</span>}
+          </div>
+        )}
         {label.live &&
           (job.status === 'running' ? (
             <WorkingIndicator width={84} height={44} fallback={<div className="watch-caret" aria-hidden />} />

@@ -2,6 +2,7 @@ import { useEffect, useMemo, type CSSProperties } from 'react'
 import type { Job } from '@shared/models'
 import { sidebarGroups } from '../state/home'
 import { connectionText, needsStart } from '../state/hosts'
+import { agentsLabel } from '../state/agents'
 import { jobLabel } from '../state/jobLabel'
 import { projectColour } from '../state/projectColour'
 import { projectById, useLoom } from '../state/store'
@@ -89,6 +90,7 @@ function JobGroup({ title, jobs, working = false }: { title: string; jobs: Job[]
 /** `delay` set: a running job in the Working group, marked with the theme's working icon. */
 function JobRow({ job, delay }: { job: Job; delay?: string }) {
   const activity = useLoom((s) => s.activities[job.id])
+  const agents = useLoom((s) => s.agents[job.id]?.length ?? 0)
   const on = useLoom((s) => !s.homeOpen && s.activeJobId === job.id)
   const repo = useLoom((s) => projectById(s, job.projectId)?.name)
   const openJob = useLoom((s) => s.openJob)
@@ -100,6 +102,11 @@ function JobRow({ job, delay }: { job: Job; delay?: string }) {
         <span className="app-job-title">{job.title}</span>
         <span className="app-job-sub">{[repo, label.short].filter(Boolean).join(' · ')}</span>
       </span>
+      {agents > 0 && (
+        <span className="app-job-agents" title={agentsLabel(agents)}>
+          {agents}
+        </span>
+      )}
     </button>
   )
 }

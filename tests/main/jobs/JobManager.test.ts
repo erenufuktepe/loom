@@ -768,4 +768,73 @@ describe('JobManager', () => {
       expect(sessions.last().sent).toEqual(['try again'])
     })
   })
+
+  describe('subagents', () => {
+    const agentEvents = () => events.filter((event) => event.type === 'agents')
+    const call = (id: string, input: object = { description: 'Find callers' }) =>
+      sessions.last().emit({ type: 'item', item: { kind: 'tool-use', id, name: 'Agent', input } })
+
+    it('counts an Agent call as running until its result comes back', () => {
+      const job = chat('a')
+      call('t1')
+      call('t2')
+      sessions.last().emit({ type: 'item', item: { kind: 'tool-result', toolUseId: 't1', text: 'done', isError: false } })
+      expect(agentEvents()).toEqual([
+        { type: 'agents', jobId: job.id, running: ['t1'] },
+        { type: 'agents', jobId: job.id, running: ['t1', 't2'] },
+        { type: 'agents', jobId: job.id, running: ['t2'] },
+      ])
+    })
+
+    it('keeps a background subagent past its call and its turn, until its end notice', () => {
+      const job = chat('a')
+      call('t1')
+      sessions.last().emit({ type: 'agent-start', toolUseId: 't1', background: true })
+      sessions.last().emit({ type: 'item', item: { kind: 'tool-result', toolUseId: 't1', text: 'launched', isError: false } })
+      sessions.last().finishTurn()
+      expect(agentEvents().at(-1)).toEqual({ type: 'agents', jobId: job.id, running: ['t1'] })
+      sessions.last().emit({
+        type: 'item',
+        item: { kind: 'agent-end', parentId: 't1', status: 'completed', toolUses: 4, durationMs: 900 },
+      })
+      expect(agentEvents().at(-1)).toEqual({ type: 'agents', jobId: job.id, running: [] })
+    })
+
+    it('treats run_in_background calls as background from the start', () => {
+      chat('a')
+      call('t1', { description: 'x', run_in_background: true })
+      sessions.last().emit({ type: 'item', item: { kind: 'tool-result', toolUseId: 't1', text: 'launched', isError: false } })
+      expect(agentEvents().at(-1)?.running).toEqual(['t1'])
+    })
+
+    it('drops foreground subagents at turn end and all of them when the session closes', () => {
+      chat('a')
+      call('t1')
+      call('t2', { description: 'x', run_in_background: true })
+      sessions.last().finishTurn()
+      expect(agentEvents().at(-1)?.running).toEqual(['t2'])
+      sessions.last().emit({ type: 'closed' })
+      expect(agentEvents().at(-1)?.running).toEqual([])
+    })
+
+    it('stores subagent steps and end notices in the transcript', () => {
+      const job = chat('a')
+      sessions.last().emit({ type: 'item', item: { kind: 'agent-step', parentId: 't1', name: 'Read', summary: 'a.ts' } })
+      expect(jobs.transcript(job.id).at(-1)?.item).toEqual({ kind: 'agent-step', parentId: 't1', name: 'Read', summary: 'a.ts' })
+    })
+
+    it("doesn't close an idle session while a background subagent runs", () => {
+      chat('a')
+      call('t1', { description: 'x', run_in_background: true })
+      sessions.last().finishTurn()
+      timers.fireAll()
+      expect(sessions.last().closed).toBe(false)
+      sessions.last().emit({
+        type: 'item',
+        item: { kind: 'agent-end', parentId: 't1', status: 'completed', toolUses: null, durationMs: null },
+      })
+      timers.fireAll()
+      expect(sessions.last().closed).toBe(true)
+    })
+  })
 })

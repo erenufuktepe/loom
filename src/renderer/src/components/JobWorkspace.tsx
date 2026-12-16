@@ -3,6 +3,7 @@ import type { FileChange, Job } from '@shared/models'
 import { compareKey, STATUS_LETTER } from '../state/compare'
 import { fileName } from '../state/editors'
 import { hostLabel, needsStart } from '../state/hosts'
+import { withAgents } from '../state/agents'
 import { jobLabel } from '../state/jobLabel'
 import { projectColour } from '../state/projectColour'
 import { jobScope, projectById, scopeHostId, useCostVisible, useLoom } from '../state/store'
@@ -56,6 +57,7 @@ function WorkspaceHeader({ job, canShowPane }: { job: Job; canShowPane: boolean 
   const send = useLoom((s) => s.send)
   const openFolder = useLoom((s) => s.openFolder)
   const label = jobLabel(job, activity)
+  const agents = useLoom((s) => s.agents[job.id]?.length ?? 0)
   const pr = jobPullRequest(job, mine)
   const colour = { '--repo': project ? projectColour(project.id) : undefined } as CSSProperties
 
@@ -80,7 +82,7 @@ function WorkspaceHeader({ job, canShowPane }: { job: Job; canShowPane: boolean 
       </div>
       <span className={`workspace-status status-${job.status}${label.live ? ' live' : ''}`} title={label.line}>
         <StatusDot status={job.status} />
-        {label.line}
+        {withAgents(label.line, agents)}
       </span>
       {costVisible && <span className="muted">${job.costUsd.toFixed(2)}</span>}
       <button className="icon-button" onClick={() => void openFolder(job.id)} title="Open the job's folder">

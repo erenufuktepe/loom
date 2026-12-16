@@ -13,6 +13,7 @@ import {
   type TurnOutcome,
   type Worktree,
 } from '@shared/models'
+import { isAgentCall, startsInBackground } from '@shared/agentTools'
 import { errorMessage, type Session, type SessionConfig, type SessionEvent, type SessionFactory } from '../agent/AgentSession'
 import type { PermissionBroker } from '../agent/PermissionBroker'
 import type { ProjectStore } from '../projects/ProjectStore'
@@ -75,6 +76,8 @@ export class JobManager {
   private readonly active = new Set<string>()
   private readonly stopping = new Set<string>()
   private readonly activities = new Map<string, JobActivity>()
+  /** Subagents still running per job: Agent call id → whether it runs in the background (outlives its call). */
+  private readonly agents = new Map<string, Map<string, boolean>>()
   /** The suggested next message per job; it arrives after the turn ends, so a turn's end doesn't clear it. */
   private readonly suggestions = new Set<string>()
   /** Messages for sessions whose context is still being prepared, by job. */
@@ -202,6 +205,7 @@ export class JobManager {
     this.active.delete(jobId)
     this.stopping.delete(jobId)
     this.activities.delete(jobId)
+    this.agents.delete(jobId)
     this.clearSuggestion(jobId)
     this.deps.jobs.remove(jobId)
     this.deps.emit({ type: 'job-removed', jobId })
@@ -396,8 +400,12 @@ export class JobManager {
         this.suggestions.add(jobId)
         this.deps.emit({ type: 'suggestion', jobId, text: event.text })
         return
+      case 'agent-start':
+        this.trackAgent(jobId, event.toolUseId, event.background)
+        return
       case 'item':
         this.addItem(jobId, event.item)
+        this.followAgents(jobId, event.item)
         return
       case 'turn-end': {
         this.addCost(jobId, session, event.totalCostUsd)
@@ -414,6 +422,7 @@ export class JobManager {
         this.release(session)
         this.deps.broker.forgetJob(jobId)
         this.clearSuggestion(jobId)
+        this.untrackAgents(jobId, () => true)
         if (this.active.has(jobId)) this.finishTurn(jobId, this.stopping.has(jobId) ? 'stopped' : 'failed')
         return
     }
@@ -423,6 +432,8 @@ export class JobManager {
     this.active.delete(jobId)
     this.stopping.delete(jobId)
     if (this.activities.delete(jobId)) this.deps.emit({ type: 'activity', jobId, activity: null })
+    // A foreground subagent can't outlive its turn; background ones end with their own notice.
+    this.untrackAgents(jobId, (background) => !background)
     const job = this.updateJob(jobId, { status: outcome === 'failed' ? 'failed' : 'idle', lastOutcome: outcome })
     const session = this.sessions.get(jobId)
     if (session && this.staleSessions.has(session)) this.closeSession(jobId)
@@ -474,6 +485,43 @@ export class JobManager {
     return job
   }
 
+  /** Keeps the running subagents in step with the transcript: an Agent call starts one, its end notice ends it. */
+  private followAgents(jobId: string, item: TranscriptItem): void {
+    if (isAgentCall(item)) {
+      if (!this.agents.get(jobId)?.has(item.id)) this.trackAgent(jobId, item.id, startsInBackground(item.input))
+    } else if (item.kind === 'tool-result') {
+      this.untrackAgents(jobId, (background, id) => id === item.toolUseId && !background)
+    } else if (item.kind === 'agent-end') {
+      this.untrackAgents(jobId, (_background, id) => id === item.parentId)
+    }
+  }
+
+  private trackAgent(jobId: string, toolUseId: string, background: boolean): void {
+    const running = this.agents.get(jobId) ?? new Map<string, boolean>()
+    const known = running.has(toolUseId)
+    running.set(toolUseId, background || (running.get(toolUseId) ?? false))
+    this.agents.set(jobId, running)
+    if (!known) this.emitAgents(jobId)
+  }
+
+  private untrackAgents(jobId: string, ends: (background: boolean, toolUseId: string) => boolean): void {
+    const running = this.agents.get(jobId)
+    if (!running) return
+    let changed = false
+    for (const [id, background] of running) {
+      if (ends(background, id)) changed = running.delete(id) || changed
+    }
+    if (!changed) return
+    if (running.size === 0) this.agents.delete(jobId)
+    this.emitAgents(jobId)
+    // The idle close waited for the last background subagent.
+    if (running.size === 0 && !this.active.has(jobId) && this.sessions.has(jobId)) this.scheduleIdleClose(jobId)
+  }
+
+  private emitAgents(jobId: string): void {
+    this.deps.emit({ type: 'agents', jobId, running: [...(this.agents.get(jobId)?.keys() ?? [])] })
+  }
+
   /** Sends the activity on only when it changes, so a stream of text deltas is one event. */
   private setActivity(jobId: string, next: Omit<JobActivity, 'since'>): void {
     const current = this.activities.get(jobId)
@@ -491,7 +539,7 @@ export class JobManager {
     this.clearIdleTimer(jobId)
     const handle = this.timers.set(() => {
       this.idleTimers.delete(jobId)
-      if (!this.active.has(jobId)) this.closeSession(jobId)
+      if (!this.active.has(jobId) && !this.agents.get(jobId)?.size) this.closeSession(jobId)
     }, this.idleCloseMs)
     this.idleTimers.set(jobId, handle)
   }

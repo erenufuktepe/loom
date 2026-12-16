@@ -129,4 +129,43 @@ describe('MessageNormalizer', () => {
       { type: 'turn-end', totalCostUsd: 0, isError: true },
     ])
   })
+
+  it("keeps a subagent's tool calls as steps under its Agent call, and nothing else it says", () => {
+    const message = sdk({
+      type: 'assistant',
+      parent_tool_use_id: 'agent-1',
+      message: {
+        content: [
+          { type: 'text', text: 'Looking around' },
+          { type: 'tool_use', id: 'x', name: 'Read', input: { file_path: 'src/cart.ts' } },
+        ],
+      },
+    })
+    expect(normalizer.normalize(message)).toEqual([
+      { type: 'item', item: { kind: 'agent-step', parentId: 'agent-1', name: 'Read', summary: 'src/cart.ts' } },
+    ])
+  })
+
+  it('reports a started subagent, and whether it runs in the background', () => {
+    const started = { type: 'system', subtype: 'task_started', task_id: 'k', tool_use_id: 'agent-1', description: 'd' }
+    expect(normalizer.normalize(sdk({ ...started, task_type: 'local_agent', is_backgrounded: true }))).toEqual([
+      { type: 'agent-start', toolUseId: 'agent-1', background: true },
+    ])
+    expect(normalizer.normalize(sdk({ ...started, subagent_type: 'Explore' }))).toEqual([
+      { type: 'agent-start', toolUseId: 'agent-1', background: false },
+    ])
+    expect(normalizer.normalize(sdk({ ...started, task_type: 'local_bash' }))).toEqual([])
+    expect(normalizer.normalize(sdk({ ...started, task_type: 'local_agent', ambient: true }))).toEqual([])
+  })
+
+  it("turns a task notice into the subagent's end, with its usage", () => {
+    const notice = { type: 'system', subtype: 'task_notification', task_id: 'k', tool_use_id: 'agent-1', status: 'failed' }
+    expect(normalizer.normalize(sdk({ ...notice, usage: { total_tokens: 1, tool_uses: 7, duration_ms: 4200 } }))).toEqual([
+      { type: 'item', item: { kind: 'agent-end', parentId: 'agent-1', status: 'failed', toolUses: 7, durationMs: 4200 } },
+    ])
+    expect(normalizer.normalize(sdk(notice))).toEqual([
+      { type: 'item', item: { kind: 'agent-end', parentId: 'agent-1', status: 'failed', toolUses: null, durationMs: null } },
+    ])
+    expect(normalizer.normalize(sdk({ type: 'system', subtype: 'task_notification', task_id: 'k', status: 'completed' }))).toEqual([])
+  })
 })

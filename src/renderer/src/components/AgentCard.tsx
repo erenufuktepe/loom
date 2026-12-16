@@ -1,0 +1,88 @@
+import { useState } from 'react'
+import { cardTitle, crewFigures, type AgentRun } from '../state/agents'
+import { formatDuration } from '../state/jobLabel'
+import { useNow } from '../state/useNow'
+import { Markdown } from './Markdown'
+import { AgentCrew } from './theme/AgentCrew'
+
+/** Steps shown under a running subagent; the full list is in its details once it ends. */
+const LIVE_STEPS = 3
+const REPORT_LIMIT = 8000
+/** Width of the crew per figure, at the card's height. */
+const FIGURE_WIDTH = 64
+
+const MARKS: Record<AgentRun['state'], string> = { running: '◌', done: '✓', failed: '✕', stopped: '■', unknown: '·' }
+
+/** The subagents Claude started in one turn: a figure per running one, then a row each. */
+export function AgentCard({ runs }: { runs: AgentRun[] }) {
+  const running = runs.filter((run) => run.state === 'running').length
+  const { figures, more } = crewFigures(running)
+  const done = runs.filter((run) => run.state === 'done').length
+  const toolUses = runs.reduce((sum, run) => sum + run.toolUses, 0)
+  const meta = [
+    running > 0 && done > 0 ? `${done} done` : null,
+    `${toolUses} tool ${toolUses === 1 ? 'use' : 'uses'}`,
+  ].filter(Boolean)
+  return (
+    <section className={`agent-card${running > 0 ? ' live' : ''}`}>
+      <header className="agent-card-head">
+        {figures > 0 && <AgentCrew count={figures} width={figures * FIGURE_WIDTH} height={56} />}
+        {more > 0 && <span className="agent-more">+{more}</span>}
+        <span className="agent-card-titles">
+          <span className="agent-card-title">{cardTitle(runs)}</span>
+          <span className="muted">{meta.join(' · ')}</span>
+        </span>
+      </header>
+      {runs.map((run) => (
+        <AgentRow key={run.id} run={run} />
+      ))}
+    </section>
+  )
+}
+
+function AgentRow({ run }: { run: AgentRun }) {
+  const running = run.state === 'running'
+  // Rows mount as the subagent starts, so the mount time is when it started running.
+  const [startedAt] = useState(() => Date.now())
+  const now = useNow(running)
+  const time = run.durationMs !== null ? formatDuration(run.durationMs) : running ? formatDuration(now - startedAt) : null
+  const meta = [
+    `${run.toolUses} tool ${run.toolUses === 1 ? 'use' : 'uses'}`,
+    time,
+    run.state === 'failed' ? 'failed' : run.state === 'stopped' ? 'stopped' : null,
+  ].filter(Boolean)
+  const steps = running ? run.steps.slice(-LIVE_STEPS) : run.steps
+  const report = run.report && run.report.length > REPORT_LIMIT ? `${run.report.slice(0, REPORT_LIMIT)}\n…` : run.report
+  const hasBody = steps.length > 0 || Boolean(report)
+  return (
+    <details className={`agent-row ${run.state}`} open={running && steps.length > 0}>
+      <summary>
+        <span className="agent-mark" aria-hidden>
+          {MARKS[run.state]}
+        </span>
+        <span className="agent-type">{run.type}</span>
+        <span className="agent-desc">{run.description || 'Subagent'}</span>
+        <span className="agent-meta">{meta.join(' · ')}</span>
+      </summary>
+      {hasBody && (
+        <div className="agent-body">
+          {steps.length > 0 && (
+            <ol className="agent-steps">
+              {running && run.steps.length > steps.length && <li className="muted">… {run.steps.length - steps.length} earlier</li>}
+              {steps.map((step, index) => (
+                <li key={index} className={running && index === steps.length - 1 ? 'latest' : undefined}>
+                  {step.name} <span className="muted">{step.summary}</span>
+                </li>
+              ))}
+            </ol>
+          )}
+          {report && !running && (
+            <div className="agent-report markdown">
+              <Markdown text={report} />
+            </div>
+          )}
+        </div>
+      )}
+    </details>
+  )
+}

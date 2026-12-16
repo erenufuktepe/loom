@@ -142,6 +142,8 @@ export interface LoomState {
   streaming: Record<string, string>
   /** What each running job is doing now; absent between turns. */
   activities: Record<string, JobActivity>
+  /** Each job's subagents still running, by the id of the Agent call that started each; absent when none. */
+  agents: Record<string, string[]>
   /** Claude's suggested next message per job, from the last turn. */
   suggestions: Record<string, string>
   permissions: Record<string, PermissionRequest>
@@ -376,6 +378,7 @@ export const useLoom = create<LoomState>()((set, get) => ({
   transcripts: {},
   streaming: {},
   activities: {},
+  agents: {},
   suggestions: {},
   permissions: {},
   skills: {},
@@ -1049,6 +1052,7 @@ export const useLoom = create<LoomState>()((set, get) => ({
           const { [event.jobId]: _transcript, ...transcripts } = state.transcripts
           const { [scopeKey]: _changes, ...changes } = state.changes
           const { [event.jobId]: _activity, ...activities } = state.activities
+          const { [event.jobId]: _agents, ...agents } = state.agents
           const { [event.jobId]: _suggestion, ...suggestions } = state.suggestions
           const { [scopeKey]: _files, ...files } = state.files
           const closed = closeTabs(state.tabs, state.activeTab, (tab) => sameScope(tabScope(tab), scope))
@@ -1057,7 +1061,20 @@ export const useLoom = create<LoomState>()((set, get) => ({
           const openFiles = Object.fromEntries(Object.entries(state.openFiles).filter(kept))
           const compares = Object.fromEntries(Object.entries(state.compares).filter(kept))
           const activeJobId = state.activeJobId === event.jobId ? null : state.activeJobId
-          return { jobs, transcripts, changes, activities, suggestions, files, openFiles, compares, tabs: closed.tabs, activeTab: closed.active, activeJobId }
+          return {
+            jobs,
+            transcripts,
+            changes,
+            activities,
+            agents,
+            suggestions,
+            files,
+            openFiles,
+            compares,
+            tabs: closed.tabs,
+            activeTab: closed.active,
+            activeJobId,
+          }
         })
         return
       case 'item':
@@ -1079,6 +1096,12 @@ export const useLoom = create<LoomState>()((set, get) => ({
         set((state) => {
           const { [event.jobId]: _previous, ...rest } = state.activities
           return { activities: event.activity ? { ...rest, [event.jobId]: event.activity } : rest }
+        })
+        return
+      case 'agents':
+        set((state) => {
+          const { [event.jobId]: _previous, ...rest } = state.agents
+          return { agents: event.running.length > 0 ? { ...rest, [event.jobId]: event.running } : rest }
         })
         return
       case 'suggestion':

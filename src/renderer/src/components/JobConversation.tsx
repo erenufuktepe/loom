@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { TranscriptEntry, TranscriptItem } from '@shared/models'
 import { toolSummary } from '@shared/toolSummary'
+import { agentCards } from '../state/agents'
 import { shownChoices } from '../state/chatChoices'
 import { formatDuration, jobLabel } from '../state/jobLabel'
 import { pendingToolIds } from '../state/pendingToolIds'
 import { followsBottom } from '../state/scroll'
 import { projectById, useLoom } from '../state/store'
 import { useNow } from '../state/useNow'
+import { AgentCard } from './AgentCard'
 import { Composer } from './Composer'
 import { Markdown } from './Markdown'
 import { PermissionCard } from './PermissionCard'
@@ -15,6 +17,8 @@ import { StoppedBanner } from './StoppedBanner'
 import { TitleInput } from './TitleInput'
 
 type ToolResult = Extract<TranscriptItem, { kind: 'tool-result' }>
+
+const NONE: string[] = []
 
 /** A job's title; a double click renames it. */
 export function JobTitle({ jobId, title, tag }: { jobId: string; title: string; tag: 'h1' | 'h2' }) {
@@ -63,6 +67,7 @@ export function JobConversation({ jobId }: { jobId: string }) {
     [allPermissions, jobId],
   )
   const activity = useLoom((s) => s.activities[jobId])
+  const agents = useLoom((s) => s.agents[jobId] ?? NONE)
   const suggestion = useLoom((s) => s.suggestions[jobId])
   const send = useLoom((s) => s.send)
   const models = useLoom((s) => (job ? s.models[job.projectId] : undefined))
@@ -88,7 +93,7 @@ export function JobConversation({ jobId }: { jobId: string }) {
       {/* The next message reconnects by itself once the workspace runs. */}
       <StoppedBanner hostId={project?.hostId ?? null} />
       <div className="transcript" ref={scroller}>
-        {entries ? <Transcript entries={entries} live={jobLabel(job, activity).live} /> : <p className="muted">Loading…</p>}
+        {entries ? <Transcript entries={entries} live={jobLabel(job, activity).live} agents={agents} /> : <p className="muted">Loading…</p>}
         {streaming && (
           <div className="msg assistant markdown streaming">
             <Markdown text={streaming} />
@@ -111,20 +116,27 @@ export function JobConversation({ jobId }: { jobId: string }) {
   )
 }
 
-/** `live`: the job's turn is underway, so its tool calls without a result are still running. */
-function Transcript({ entries, live }: { entries: TranscriptEntry[]; live: boolean }) {
+/**
+ * `live`: the job's turn is underway, so its tool calls without a result are still running.
+ * `agents`: its subagents still running; each turn's subagents show as one card.
+ */
+function Transcript({ entries, live, agents }: { entries: TranscriptEntry[]; live: boolean; agents: string[] }) {
   const results = useMemo(() => {
     const byToolUse = new Map<string, ToolResult>()
     for (const { item } of entries) if (item.kind === 'tool-result') byToolUse.set(item.toolUseId, item)
     return byToolUse
   }, [entries])
   const running = useMemo(() => (live ? pendingToolIds(entries) : new Set<string>()), [entries, live])
+  const { cards, hidden } = useMemo(() => agentCards(entries, new Set(agents)), [entries, agents])
 
   return (
     <>
-      {entries.map(({ seq, item }) => (
-        <Item key={seq} item={item} results={results} running={running} />
-      ))}
+      {entries.map(({ seq, item }) => {
+        const card = cards.get(seq)
+        if (card) return <AgentCard key={seq} runs={card} />
+        if (hidden.has(seq)) return null
+        return <Item key={seq} item={item} results={results} running={running} />
+      })}
     </>
   )
 }
@@ -151,6 +163,9 @@ function Item({ item, results, running }: { item: TranscriptItem; results: Map<s
       )
     case 'error':
       return <pre className="msg error-text">{item.message}</pre>
+    case 'agent-step':
+    case 'agent-end':
+      return null
   }
 }
 

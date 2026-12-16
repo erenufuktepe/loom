@@ -218,6 +218,12 @@ export type TranscriptItem =
   | { kind: 'tool-result'; toolUseId: string; text: string; isError: boolean }
   | { kind: 'result'; costUsd: number; durationMs: number; isError: boolean }
   | { kind: 'error'; message: string }
+  /** A tool call made by a subagent; `parentId` is the Agent call that started it. */
+  | { kind: 'agent-step'; parentId: string; name: string; summary: string }
+  /** A subagent settled, from Claude Code's task notice. */
+  | { kind: 'agent-end'; parentId: string; status: AgentEndStatus; toolUses: number | null; durationMs: number | null }
+
+export type AgentEndStatus = 'completed' | 'failed' | 'stopped'
 
 /** A Claude Code session in a repo that Loom didn't start (terminal, IDE), offered to bring into Loom. */
 export interface ExternalSession {
@@ -341,6 +347,8 @@ export type LoomEvent =
   | { type: 'activity'; jobId: string; activity: JobActivity | null }
   /** Claude's suggested next message for the job; null clears it. Transient, never stored. */
   | { type: 'suggestion'; jobId: string; text: string | null }
+  /** The job's subagents still running, by the id of the Agent call that started each. Transient, never stored. */
+  | { type: 'agents'; jobId: string; running: string[] }
   | { type: 'permission'; request: PermissionRequest }
   | { type: 'permission-resolved'; requestId: string }
   | { type: 'jira'; status: JiraStatus }

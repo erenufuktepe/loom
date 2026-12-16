@@ -1009,3 +1009,16 @@ describe('store repo chats', () => {
     expect(state.homeOpen).toBe(false)
   })
 })
+
+describe('store subagents', () => {
+  beforeEach(() => {
+    useLoom.setState({ agents: {}, jobs: { j: job('j') } })
+  })
+
+  it("keeps each job's running subagents and drops the job's entry when none are left", () => {
+    useLoom.getState().apply({ type: 'agents', jobId: 'j', running: ['t1', 't2'] })
+    expect(useLoom.getState().agents).toEqual({ j: ['t1', 't2'] })
+    useLoom.getState().apply({ type: 'agents', jobId: 'j', running: [] })
+    expect(useLoom.getState().agents).toEqual({})
+  })
+})
