@@ -2,6 +2,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { Markdown } from '../../src/renderer/src/components/Markdown'
+import { loadedLanguage, requestLanguage, subscribeLanguages } from '../../src/renderer/src/state/codeHighlight'
 
 const html = (text: string) => renderToStaticMarkup(createElement(Markdown, { text }))
 
@@ -12,7 +13,7 @@ describe('Markdown', () => {
     expect(out).toContain('<strong>Bold</strong>')
     expect(out).toContain('<code>code</code>')
     expect(out).toContain('<li>one</li>')
-    expect(out).toContain('<pre><code class="language-ts">const a = 1\n</code></pre>')
+    expect(out).toContain('<pre><code class="language-ts">const a = 1</code></pre>')
   })
 
   it('renders GitHub tables', () => {
@@ -28,5 +29,20 @@ describe('Markdown', () => {
   it('keeps raw HTML as text', () => {
     const out = html('<img src=x onerror="alert(1)">')
     expect(out).not.toContain('<img')
+  })
+
+  it("colours a fenced block once its language has loaded, and leaves unknown ones plain", async () => {
+    const ready = new Promise<void>((resolve) => {
+      const stop = subscribeLanguages(() => {
+        if (loadedLanguage('python') !== undefined) {
+          stop()
+          resolve()
+        }
+      })
+    })
+    requestLanguage('python')
+    await ready
+    expect(html('```python\ndef go():\n    return 1\n```')).toMatch(/<span class="[^"]+">def<\/span>/)
+    expect(html('```nonsense\nplain text\n```')).toContain('<code class="language-nonsense">plain text</code>')
   })
 })

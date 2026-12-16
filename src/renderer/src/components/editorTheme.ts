@@ -52,7 +52,8 @@ const chrome = EditorView.theme(
   { dark: true },
 )
 
-const syntax = HighlightStyle.define([
+/** Dark+ syntax colours, shared by the editors and the code blocks in Claude's replies. */
+export const syntax = HighlightStyle.define([
   { tag: [t.keyword, t.modifier, t.operatorKeyword, t.definitionKeyword], color: '#569cd6' },
   { tag: [t.controlKeyword, t.moduleKeyword], color: '#c586c0' },
   { tag: [t.bool, t.null, t.atom, t.self], color: '#569cd6' },
