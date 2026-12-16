@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+<defs>
+<linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#302e33"/><stop offset="1" stop-color="#17161a"/></linearGradient>
+<linearGradient id="v" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#bfb19a"/><stop offset=".3" stop-color="#f6efe3"/><stop offset=".6" stop-color="#e9dfcd"/><stop offset="1" stop-color="#b3a58e"/></linearGradient>
+<linearGradient id="h" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f0a07f"/><stop offset=".35" stop-color="#dd7a58"/><stop offset=".7" stop-color="#c9663f"/><stop offset="1" stop-color="#9c4b30"/></linearGradient>
+<linearGradient id="sl" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".45"/></linearGradient>
+<linearGradient id="sr" x1="1" y1="0" x2="0" y2="0"><stop offset="0" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".45"/></linearGradient>
+<linearGradient id="su" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".45"/></linearGradient>
+<linearGradient id="sd" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".45"/></linearGradient>
+<clipPath id="sw"><rect x="156" y="156" width="712" height="712" rx="114"/></clipPath>
+</defs>
+<rect x="100" y="100" width="824" height="824" rx="185" fill="url(#bg)"/>
+<rect x="103" y="103" width="818" height="818" rx="182" fill="none" stroke="#fff" stroke-opacity=".08" stroke-width="6"/>
+<g clip-path="url(#sw)">
+<rect x="156" y="156" width="712" height="712" fill="#121114"/>
+<rect x="173.8" y="156" width="142.4" height="712" fill="url(#v)"/>
+<rect x="351.8" y="156" width="142.4" height="712" fill="url(#v)"/>
+<rect x="529.8" y="156" width="142.4" height="712" fill="url(#v)"/>
+<rect x="707.8" y="156" width="142.4" height="712" fill="url(#v)"/>
+<rect x="156" y="173.8" width="712" height="142.4" fill="url(#h)"/>
+<rect x="156" y="351.8" width="712" height="142.4" fill="url(#h)"/>
+<rect x="156" y="529.8" width="712" height="142.4" fill="url(#h)"/>
+<rect x="156" y="707.8" width="712" height="142.4" fill="url(#h)"/>
+<rect x="173.8" y="134.6" width="142.4" height="39.2" fill="url(#su)"/>
+<rect x="173.8" y="316.2" width="142.4" height="39.2" fill="url(#sd)"/>
+<rect x="351.8" y="172.8" width="142.4" height="144.4" fill="url(#v)"/>
+<rect x="312.6" y="173.8" width="39.2" height="142.4" fill="url(#sl)"/>
+<rect x="494.2" y="173.8" width="39.2" height="142.4" fill="url(#sr)"/>
+<rect x="529.8" y="134.6" width="142.4" height="39.2" fill="url(#su)"/>
+<rect x="529.8" y="316.2" width="142.4" height="39.2" fill="url(#sd)"/>
+<rect x="707.8" y="172.8" width="142.4" height="144.4" fill="url(#v)"/>
+<rect x="668.6" y="173.8" width="39.2" height="142.4" fill="url(#sl)"/>
+<rect x="850.2" y="173.8" width="39.2" height="142.4" fill="url(#sr)"/>
+<rect x="173.8" y="350.8" width="142.4" height="144.4" fill="url(#v)"/>
+<rect x="134.6" y="351.8" width="39.2" height="142.4" fill="url(#sl)"/>
+<rect x="316.2" y="351.8" width="39.2" height="142.4" fill="url(#sr)"/>
+<rect x="351.8" y="312.6" width="142.4" height="39.2" fill="url(#su)"/>
+<rect x="351.8" y="494.2" width="142.4" height="39.2" fill="url(#sd)"/>
+<rect x="529.8" y="350.8" width="142.4" height="144.4" fill="url(#v)"/>
+<rect x="490.6" y="351.8" width="39.2" height="142.4" fill="url(#sl)"/>
+<rect x="672.2" y="351.8" width="39.2" height="142.4" fill="url(#sr)"/>
+<rect x="707.8" y="312.6" width="142.4" height="39.2" fill="url(#su)"/>
+<rect x="707.8" y="494.2" width="142.4" height="39.2" fill="url(#sd)"/>
+<rect x="173.8" y="490.6" width="142.4" height="39.2" fill="url(#su)"/>
+<rect x="173.8" y="672.2" width="142.4" height="39.2" fill="url(#sd)"/>
+<rect x="351.8" y="528.8" width="142.4" height="144.4" fill="url(#v)"/>
+<rect x="312.6" y="529.8" width="39.2" height="142.4" fill="url(#sl)"/>
+<rect x="494.2" y="529.8" width="39.2" height="142.4" fill="url(#sr)"/>
+<rect x="529.8" y="490.6" width="142.4" height="39.2" fill="url(#su)"/>
+<rect x="529.8" y="672.2" width="142.4" height="39.2" fill="url(#sd)"/>
+<rect x="707.8" y="528.8" width="142.4" height="144.4" fill="url(#v)"/>
+<rect x="668.6" y="529.8" width="39.2" height="142.4" fill="url(#sl)"/>
+<rect x="850.2" y="529.8" width="39.2" height="142.4" fill="url(#sr)"/>
+<rect x="173.8" y="706.8" width="142.4" height="144.4" fill="url(#v)"/>
+<rect x="134.6" y="707.8" width="39.2" height="142.4" fill="url(#sl)"/>
+<rect x="316.2" y="707.8" width="39.2" height="142.4" fill="url(#sr)"/>
+<rect x="351.8" y="668.6" width="142.4" height="39.2" fill="url(#su)"/>
+<rect x="351.8" y="850.2" width="142.4" height="39.2" fill="url(#sd)"/>
+<rect x="529.8" y="706.8" width="142.4" height="144.4" fill="url(#v)"/>
+<rect x="490.6" y="707.8" width="39.2" height="142.4" fill="url(#sl)"/>
+<rect x="672.2" y="707.8" width="39.2" height="142.4" fill="url(#sr)"/>
+<rect x="707.8" y="668.6" width="142.4" height="39.2" fill="url(#su)"/>
+<rect x="707.8" y="850.2" width="142.4" height="39.2" fill="url(#sd)"/>
+</g>
+<rect x="156" y="156" width="712" height="712" rx="114" fill="none" stroke="#000" stroke-opacity=".35" stroke-width="4"/>
+</svg>

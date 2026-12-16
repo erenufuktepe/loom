@@ -16,9 +16,12 @@ import { AtlassianOAuthProvider } from './jira/AtlassianOAuthProvider'
 import { OAuthCallbackServer } from './jira/OAuthCallbackServer'
 import { SecretStore } from './settings/SecretStore'
 import { claudeExecutable } from './platform/claudeExecutable'
+import icon from '../../resources/icon.png?asset'
 
 // Fixed, because the OAuth client is registered with this exact redirect URL.
 const OAUTH_CALLBACK_PORT = 47615
+// Same as appId in electron-builder.yml, so Windows groups the window and its notifications under Loom.
+const APP_ID = 'dev.loom.desktop'
 // The only external links main opens on its own: a workspace folder in VS Code's Coder extension.
 const CODER_VSCODE_PREFIX = 'vscode://coder.coder-remote/'
 
@@ -31,6 +34,7 @@ class LoomApp {
   start(): void {
     // A separate data folder for development or tests, so they don't touch your real jobs.
     if (process.env.LOOM_USER_DATA) app.setPath('userData', process.env.LOOM_USER_DATA)
+    if (process.platform === 'win32') app.setAppUserModelId(APP_ID)
     if (!app.requestSingleInstanceLock()) {
       app.quit()
       return
@@ -48,6 +52,8 @@ class LoomApp {
       this.database?.close()
     })
     void app.whenReady().then(async () => {
+      // A packaged Mac app takes its Dock icon from the bundle; in development Electron's own would show.
+      if (process.platform === 'darwin' && !app.isPackaged) app.dock?.setIcon(icon)
       await this.createServices()
       this.createWindow()
     })
@@ -102,6 +108,7 @@ class LoomApp {
       minHeight: 560,
       show: false,
       title: 'Loom',
+      icon,
       backgroundColor: '#14161a',
       titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
       // Centred in the renderer's 32px title bar strip (.titlebar), as in VS Code.

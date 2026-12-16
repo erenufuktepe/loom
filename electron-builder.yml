@@ -5,11 +5,14 @@ directories:
   buildResources: build
 files:
   - out/**
+  - resources/**
   - package.json
   - '!**/*.map'
 # The Claude Code CLI is a native binary: it has to sit outside app.asar to run.
 asarUnpack:
   - node_modules/@anthropic-ai/claude-agent-sdk-*/**
+  # The window and Dock icon, read by path at runtime (imported with ?asset).
+  - resources/**
 mac:
   target:
     - target: dmg
