@@ -262,6 +262,23 @@ describe('store start working', () => {
       'APP-1': "Started, but couldn't open the conversation: transcript unreadable",
     })
   })
+  it('moves a To do card when its job is started from the form', async () => {
+    const input = { projectId: 'p1', kind: 'chat' as const, prompt: 'Go', jiraKey: 'APP-1' }
+    await useLoom.getState().createJob(input, true)
+    await vi.waitFor(() => expect(moves).toEqual(['APP-1']))
+    expect(useLoom.getState().jobs.new).toBeDefined()
+  })
+
+  it('leaves the card alone unless asked, and shows a failed move on it', async () => {
+    const input = { projectId: 'p1', kind: 'chat' as const, prompt: 'Go', jiraKey: 'APP-1' }
+    await useLoom.getState().createJob(input)
+    expect(moves).toEqual([])
+    moveReply = () => Promise.reject(new Error('no step'))
+    await useLoom.getState().createJob(input, true)
+    await vi.waitFor(() =>
+      expect(useLoom.getState().cardErrors).toEqual({ 'APP-1': "Started, but couldn't move it to In Progress: no step" }),
+    )
+  })
 })
 
 

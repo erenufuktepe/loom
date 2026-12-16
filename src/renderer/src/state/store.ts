@@ -306,7 +306,11 @@ export interface LoomState {
   /** Drops a card on a board column: Start working, or the workflow step into that status (see `dropAction`). */
   moveCard(card: JiraCard, column: BoardColumn): Promise<void>
   showNewJob(projectId: string | null, draft?: JobDraft): void
-  createJob(input: Parameters<typeof window.loom.jobs.create>[0]): Promise<void>
+  /**
+   * Creates a job and opens it. `moveCard`: its Jira card (`input.jiraKey`) is in To do, so it moves to In progress
+   * once the job exists; a failed move shows on the card.
+   */
+  createJob(input: Parameters<typeof window.loom.jobs.create>[0], moveCard?: boolean): Promise<void>
   send(jobId: string, text: string): Promise<void>
   stop(jobId: string): Promise<void>
   removeJob(jobId: string): Promise<void>
@@ -1021,9 +1025,11 @@ export const useLoom = create<LoomState>()((set, get) => ({
     }
   },
 
-  async createJob(input) {
+  async createJob(input, moveCard = false) {
     const job = await api().jobs.create(input)
     putCreatedJob(set, job)
+    const key = input.jiraKey
+    if (moveCard && key) void moveToInProgress(set, get, key)
     await get().openJob(job.id)
   },
 
@@ -1349,14 +1355,8 @@ export const useLoom = create<LoomState>()((set, get) => ({
       } catch (error) {
         problems.push(`Started, but couldn't open the conversation: ${errorText(error)}`)
       }
-      try {
-        await api().jira.moveToInProgress(card.key)
-        // Shown in its new list now; a refresh already running would otherwise skip ours.
-        set((state) => ({ jiraCards: movedToInProgress(state.jiraCards, card.key) }))
-        await get().loadJiraCards(true)
-      } catch (error) {
-        problems.push(`Started, but couldn't move it to In Progress: ${errorText(error)}`)
-      }
+      const moveProblem = await moveToInProgress(set, get, card.key, false)
+      if (moveProblem) problems.push(moveProblem)
       if (problems.length) showError(problems.join('\n'))
     } finally {
       set((state) => ({ startingCards: withoutKey(state.startingCards, card.key) }))
@@ -1655,5 +1655,23 @@ function readWatched(): string[] {
     return Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string') : []
   } catch {
     return []
+  }
+}
+
+/**
+ * Moves a card a job was just started for to In progress. Returns what went wrong, also shown on the card unless
+ * `show` is false (the caller shows it with its own problems).
+ */
+async function moveToInProgress(set: Setter, get: () => LoomState, key: string, show = true): Promise<string | null> {
+  try {
+    await api().jira.moveToInProgress(key)
+    // Shown in its new list now; a refresh already running would otherwise skip ours.
+    set((state) => ({ jiraCards: movedToInProgress(state.jiraCards, key) }))
+    await get().loadJiraCards(true)
+    return null
+  } catch (error) {
+    const problem = `Started, but couldn't move it to In Progress: ${errorText(error)}`
+    if (show) set((state) => ({ cardErrors: { ...state.cardErrors, [key]: problem } }))
+    return problem
   }
 }
