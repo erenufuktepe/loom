@@ -145,6 +145,7 @@ function RepoRow(props: { project: Project; readable: boolean; on: boolean; onSe
   const repo = useLoom((s) => s.repos[project.id])
   const jobs = useLoom((s) => Object.values(s.jobs).filter((job) => job.projectId === project.id).length)
   const openProjectChat = useLoom((s) => s.openProjectChat)
+  const newChat = useLoom((s) => s.newChat)
   const showNewJob = useLoom((s) => s.showNewJob)
   const removeProject = useLoom((s) => s.removeProject)
   const working = useLoom((s) =>
@@ -165,8 +166,11 @@ function RepoRow(props: { project: Project; readable: boolean; on: boolean; onSe
       {info && info.changed > 0 && <span className="repos-dirty">{info.changed} changed</span>}
       <span className="spacer" />
       {jobs > 0 && <span className="muted">{jobs === 1 ? '1 job' : `${jobs} jobs`}</span>}
-      <button className="small" onClick={() => openProjectChat(project.id)}>
+      <button className="small" onClick={() => openProjectChat(project.id)} title="Open the latest conversation">
         Chat
+      </button>
+      <button className="small" onClick={() => newChat(project.id)} title="Start an empty chat in this repo">
+        New chat
       </button>
       <button className="small" onClick={() => showNewJob(project.id)}>
         New job

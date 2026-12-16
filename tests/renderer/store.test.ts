@@ -983,3 +983,29 @@ describe('store kube', () => {
     expect(useLoom.getState().kube.h1!.map((entry) => entry.path)).toEqual(['/k', '/saved'])
   })
 })
+
+describe('store repo chats', () => {
+  beforeEach(() => {
+    ;(globalThis as { window?: unknown }).window = { loom: { jobs: { transcript: () => Promise.resolve([]) } } as unknown as LoomApi }
+    useLoom.setState({
+      jobs: { old: job('old', { projectId: 'p1', updatedAt: 5 }) },
+      tabs: [],
+      activeTab: null,
+      homeOpen: true,
+      transcripts: {},
+    })
+  })
+
+  it("Chat reopens the repo's latest job", () => {
+    useLoom.getState().openProjectChat('p1')
+    expect(useLoom.getState().tabs).toEqual([{ kind: 'job', jobId: 'old' }])
+  })
+
+  it('New chat opens an empty chat even when the repo has jobs', () => {
+    useLoom.getState().newChat('p1')
+    const state = useLoom.getState()
+    expect(state.tabs).toEqual([{ kind: 'chat', projectId: 'p1' }])
+    expect(state.activeTab).toBe('chat:p1')
+    expect(state.homeOpen).toBe(false)
+  })
+})

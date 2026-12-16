@@ -107,6 +107,7 @@ function JobRow({ job, delay }: { job: Job; delay?: string }) {
 function RepoList() {
   const projects = useLoom((s) => s.projects)
   const openProjectChat = useLoom((s) => s.openProjectChat)
+  const newChat = useLoom((s) => s.newChat)
   const showLocationPicker = useLoom((s) => s.showLocationPicker)
   return (
     <section className="app-group">
@@ -122,16 +123,24 @@ function RepoList() {
       </h2>
       {projects.length === 0 && <p className="app-note">Add a project or link a folder of repos to start.</p>}
       {projects.map((project) => (
-        <button
-          key={project.id}
-          className="app-repo"
-          onClick={() => openProjectChat(project.id)}
-          title={`Open the latest conversation in ${project.name}`}
-          style={{ '--repo-colour': projectColour(project.id) } as CSSProperties}
-        >
-          <span className="app-repo-swatch" aria-hidden />
-          {project.name}
-        </button>
+        <div key={project.id} className="app-repo-row" style={{ '--repo-colour': projectColour(project.id) } as CSSProperties}>
+          <button
+            className="app-repo"
+            onClick={() => openProjectChat(project.id)}
+            title={`Open the latest conversation in ${project.name}`}
+          >
+            <span className="app-repo-swatch" aria-hidden />
+            {project.name}
+          </button>
+          <button
+            className="icon-button app-repo-new"
+            onClick={() => newChat(project.id)}
+            title={`New chat in ${project.name}`}
+            aria-label={`New chat in ${project.name}`}
+          >
+            <PlusIcon size={12} />
+          </button>
+        </div>
       ))}
     </section>
   )

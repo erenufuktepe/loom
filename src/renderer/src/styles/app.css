@@ -1471,6 +1471,23 @@ button.app-nav:hover:not(:disabled) {
   font-size: 11.5px;
   color: var(--muted);
 }
+.app-repo-row {
+  position: relative;
+}
+.app-repo-row button.app-repo {
+  padding-right: 28px;
+}
+.app-repo-new {
+  position: absolute;
+  top: 50%;
+  right: 4px;
+  transform: translateY(-50%);
+  opacity: 0;
+}
+.app-repo-row:hover .app-repo-new,
+.app-repo-new:focus-visible {
+  opacity: 1;
+}
 .app-repo-swatch {
   width: 8px;
   height: 8px;
