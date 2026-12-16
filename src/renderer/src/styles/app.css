@@ -26,6 +26,49 @@
   --git-added: #73c991;
   --git-deleted: #c74e39;
   --git-renamed: #73c991;
+  --link: #4daafc;
+  --button: #313131;
+  --button-hover: #3c3c3c;
+  --hover-overlay: rgba(90, 93, 94, 0.31);
+  --new-job-hover: #ffffff;
+  --card: #252526;
+  --raised: #2b2b2b;
+  --line-soft: #1d1e21;
+  --line-strong: #3a3e46;
+  --ok-text: #73c991;
+  --warn: #f2b84b;
+  --warn-text: #f2cf86;
+  --warn-strong: #f6ead2;
+  --warn-ink: #1b1407;
+  --warn-bg: #1d1a10;
+  --warn-line: #4d3d18;
+  --danger-text: #ffb4b4;
+  --danger-bg: #1d1414;
+  --danger-line: #4a2427;
+  --info-text: #b8d0ff;
+  --info-bg: #1b2c4a;
+  --info-bg-hover: #22375c;
+  --info-line: #2a4370;
+  --editor-selection: #264f78;
+  /* Syntax colours (VS Code Dark+), for the editors and code blocks. */
+  --syn-keyword: #569cd6;
+  --syn-control: #c586c0;
+  --syn-string: #ce9178;
+  --syn-regexp: #d16969;
+  --syn-number: #b5cea8;
+  --syn-comment: #6a9955;
+  --syn-function: #dcdcaa;
+  --syn-type: #4ec9b0;
+  --syn-variable: #9cdcfe;
+  --syn-constant: #4fc1ff;
+  --syn-punctuation: #cccccc;
+  --syn-operator: #d4d4d4;
+  /* Headings: a theme can give them its own typeface. */
+  --display: inherit;
+  /* Theme marks: the sidebar emblem and the working duel's two blades. */
+  --emblem: var(--text-strong);
+  --blade-a: #4aa8ff;
+  --blade-b: #ff3b3b;
   --sidebar-w: 260px;
   --rightbar-w: 300px;
   --radius: 4px;
@@ -60,14 +103,14 @@ textarea {
 }
 
 button {
-  background: #313131;
+  background: var(--button);
   border: 1px solid var(--input-line);
   border-radius: var(--radius);
   padding: 4px 12px;
   cursor: pointer;
 }
 button:hover:not(:disabled) {
-  background: #3c3c3c;
+  background: var(--button-hover);
 }
 button:disabled {
   opacity: 0.45;
@@ -98,7 +141,7 @@ button.ghost {
   border-color: transparent;
 }
 button.ghost:hover:not(:disabled) {
-  background: rgba(90, 93, 94, 0.31);
+  background: var(--hover-overlay);
 }
 button.small {
   padding: 0 6px;
@@ -108,7 +151,7 @@ button.link {
   background: none;
   border: none;
   padding: 0;
-  color: #4daafc;
+  color: var(--link);
 }
 button.link:hover:not(:disabled) {
   background: none;
@@ -129,7 +172,7 @@ button.link:hover:not(:disabled) {
   line-height: 1;
 }
 .icon-button:hover:not(:disabled) {
-  background: rgba(90, 93, 94, 0.31);
+  background: var(--hover-overlay);
 }
 .icon-button.danger {
   color: var(--failed);
@@ -273,7 +316,7 @@ kbd {
   height: 8px;
   border-radius: 50%;
   flex: none;
-  background: #4a515c;
+  background: var(--faint);
 }
 .dot-running {
   background: var(--running);
@@ -376,7 +419,7 @@ kbd {
   -webkit-app-region: no-drag;
 }
 .tab:hover {
-  background: #1f1f1f;
+  background: var(--bg);
 }
 .tab.active {
   background: var(--bg);
@@ -440,7 +483,7 @@ kbd {
   visibility: hidden;
 }
 .tab-close:hover:not(:disabled) {
-  background: rgba(90, 93, 94, 0.31);
+  background: var(--hover-overlay);
 }
 .tab.active .tab-close,
 .tab:hover .tab-close {
@@ -480,7 +523,7 @@ kbd {
   display: flex;
   align-items: center;
   padding: 0 8px 0 12px;
-  color: #a9a9a9;
+  color: var(--muted);
   font-size: 12px;
 }
 .breadcrumbs ol {
@@ -534,8 +577,8 @@ kbd {
   align-items: center;
   gap: 10px;
   padding: 6px 12px;
-  background: #352a05;
-  border-bottom: 1px solid #5a4a12;
+  background: var(--warn-bg);
+  border-bottom: 1px solid var(--warn-line);
   color: var(--text-strong);
 }
 .code-editor {
@@ -668,8 +711,8 @@ kbd {
 .msg.user {
   align-self: flex-end;
   max-width: 80%;
-  background: #2b2b2b;
-  border: 1px solid #3c3c3c;
+  background: var(--raised);
+  border: 1px solid var(--input-line);
   border-radius: 6px;
   padding: 8px 12px;
 }
@@ -708,7 +751,7 @@ kbd {
   background: var(--panel);
 }
 .tool.error {
-  border-color: #5a2f33;
+  border-color: var(--danger-line);
 }
 .tool summary {
   cursor: pointer;
@@ -724,7 +767,7 @@ kbd {
 }
 .tool-name {
   font-weight: 600;
-  color: #4daafc;
+  color: var(--link);
 }
 .tool-summary {
   font-family: var(--mono);
@@ -750,7 +793,7 @@ kbd {
 .permission {
   border: 1px solid var(--approval);
   border-radius: 6px;
-  background: #2b2508;
+  background: var(--warn-bg);
   padding: 10px 12px;
   display: flex;
   flex-direction: column;
@@ -842,7 +885,7 @@ kbd {
 }
 .chat-controls select:hover {
   color: var(--text);
-  background: rgba(90, 93, 94, 0.31);
+  background: var(--hover-overlay);
 }
 .chat-controls select:focus {
   border-color: transparent;
@@ -952,7 +995,7 @@ kbd {
 .status-brand {
   padding: 0 10px;
   background: var(--accent);
-  color: #fff;
+  color: var(--accent-ink);
 }
 .status-item {
   gap: 4px;
@@ -1029,7 +1072,7 @@ button.status-item:hover:not(:disabled) {
 .card-key {
   font-family: var(--mono);
   font-size: 11.5px;
-  color: #4daafc;
+  color: var(--link);
   white-space: nowrap;
   text-decoration: none;
 }
@@ -1343,7 +1386,7 @@ button.app-new-job {
   font-weight: 600;
 }
 button.app-new-job:hover:not(:disabled) {
-  background: #ffffff;
+  background: var(--new-job-hover);
 }
 button.app-nav {
   display: flex;
@@ -1365,8 +1408,8 @@ button.app-job.on {
   font-weight: 600;
   padding: 0 7px;
   border-radius: 999px;
-  background: #3a2f0e;
-  color: #f2cf86;
+  background: var(--warn-bg);
+  color: var(--warn-text);
 }
 .app-sidebar-scroll {
   flex: 1;
@@ -1456,6 +1499,8 @@ button.app-nav:hover:not(:disabled) {
   min-height: 22px;
 }
 .app-account {
+  display: flex;
+  align-items: center;
   font-size: 11.5px;
 }
 
@@ -1511,7 +1556,7 @@ button.app-nav:hover:not(:disabled) {
   color: var(--text);
 }
 .home-section.attention h2 {
-  color: #f2cf86;
+  color: var(--warn-text);
 }
 .home-count {
   font-weight: 400;
@@ -1553,15 +1598,15 @@ button.home-row:hover:not(:disabled) {
   border-color: var(--input-line);
 }
 .home-row.is-ask {
-  background: #1d1a10;
-  border-color: #4d3d18;
+  background: var(--warn-bg);
+  border-color: var(--warn-line);
   animation:
     home-enter 0.35s cubic-bezier(0.2, 0.8, 0.2, 1) both,
     home-attention 2.4s ease-in-out infinite;
 }
 .home-row.is-failed {
-  background: #1d1414;
-  border-color: #4a2427;
+  background: var(--danger-bg);
+  border-color: var(--danger-line);
 }
 .home-row-text {
   display: flex;
@@ -1592,23 +1637,23 @@ button.home-row:hover:not(:disabled) {
   font-weight: 600;
 }
 .home-row.is-ask .home-row-meta strong {
-  color: #f2cf86;
+  color: var(--warn-text);
 }
 .home-row.is-failed .home-row-meta strong {
-  color: #fca5a5;
+  color: var(--danger-text);
 }
 .home-command {
   font-family: var(--mono);
   font-size: 12px;
-  color: #f6ead2;
+  color: var(--warn-strong);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .home-row.is-ask button.primary {
-  background: #f2b84b;
-  color: #1b1407;
-  border-color: #f2b84b;
+  background: var(--warn);
+  color: var(--warn-ink);
+  border-color: var(--warn);
 }
 .home-pulse,
 .home-failed-dot {
@@ -1688,12 +1733,12 @@ button.home-row:hover:not(:disabled) {
   color: var(--running);
 }
 button.accent {
-  background: #1b2c4a;
-  border-color: #2a4370;
-  color: #cfe0ff;
+  background: var(--info-bg);
+  border-color: var(--info-line);
+  color: var(--info-text);
 }
 button.accent:hover:not(:disabled) {
-  background: #22375c;
+  background: var(--info-bg-hover);
 }
 .home-list {
   overflow: hidden;
@@ -1733,8 +1778,8 @@ button.accent:hover:not(:disabled) {
 @keyframes home-attention {
   50% {
     box-shadow:
-      0 0 0 1px rgba(242, 184, 75, 0.45),
-      0 8px 30px -14px rgba(242, 184, 75, 0.45);
+      0 0 0 1px color-mix(in srgb, var(--warn) 45%, transparent),
+      0 8px 30px -14px color-mix(in srgb, var(--warn) 45%, transparent);
   }
 }
 @keyframes home-shine {
@@ -1869,16 +1914,16 @@ button.accent:hover:not(:disabled) {
 }
 
 .board-column.stage-in-progress {
-  border-top-color: #4daafc;
+  border-top-color: var(--link);
 }
 
 .board-column.stage-done {
-  border-top-color: #73c991;
+  border-top-color: var(--ok-text);
 }
 
 .board-column.over {
-  background: rgba(77, 170, 252, 0.08);
-  border-color: #4daafc;
+  background: color-mix(in srgb, var(--link) 8%, transparent);
+  border-color: var(--link);
 }
 
 .board-column h4 {
@@ -1913,7 +1958,7 @@ button.accent:hover:not(:disabled) {
   padding: 10px 12px;
   border: 1px solid var(--line);
   border-radius: 8px;
-  background: #252526;
+  background: var(--card);
   cursor: grab;
   transition:
     transform 0.12s ease,
@@ -2054,19 +2099,19 @@ button.accent:hover:not(:disabled) {
 
 .workspace-status.status-running,
 .workspace-status.status-queued {
-  background: rgba(55, 148, 255, 0.15);
-  color: #b8d0ff;
+  background: color-mix(in srgb, var(--running) 15%, transparent);
+  color: var(--info-text);
 }
 
 .workspace-status.status-needs-approval {
-  background: rgba(204, 167, 0, 0.18);
-  color: #f2cf86;
+  background: color-mix(in srgb, var(--approval) 18%, transparent);
+  color: var(--warn-text);
   animation: home-attention 2.4s ease-in-out infinite;
 }
 
 .workspace-status.status-failed {
-  background: rgba(248, 81, 73, 0.15);
-  color: #ffb4b4;
+  background: color-mix(in srgb, var(--failed) 15%, transparent);
+  color: var(--danger-text);
 }
 
 a.button-link {
@@ -2300,7 +2345,7 @@ a.button-link.primary {
 }
 
 .watch-chip.on {
-  border-color: #3a3e46;
+  border-color: var(--line-strong);
   background: var(--selected);
   color: var(--text-strong);
 }
@@ -2355,7 +2400,7 @@ a.button-link.primary {
 }
 
 .watch-tile.status-needs-approval {
-  border-color: #4d3d18;
+  border-color: var(--warn-line);
   animation:
     watch-grow 0.35s cubic-bezier(0.2, 0.8, 0.2, 1) both,
     watch-attention 2.2s ease-in-out infinite;
@@ -2405,18 +2450,18 @@ a.button-link.primary {
 
 .watch-state.status-running,
 .watch-state.status-queued {
-  background: rgba(55, 148, 255, 0.15);
-  color: #b8d0ff;
+  background: color-mix(in srgb, var(--running) 15%, transparent);
+  color: var(--info-text);
 }
 
 .watch-state.status-needs-approval {
-  background: rgba(204, 167, 0, 0.18);
-  color: #f2cf86;
+  background: color-mix(in srgb, var(--approval) 18%, transparent);
+  color: var(--warn-text);
 }
 
 .watch-state.status-failed {
-  background: rgba(248, 81, 73, 0.15);
-  color: #ffb4b4;
+  background: color-mix(in srgb, var(--failed) 15%, transparent);
+  color: var(--danger-text);
 }
 
 .watch-lines {
@@ -2476,12 +2521,12 @@ a.button-link.primary {
   margin: 0 12px 8px;
   padding: 8px 10px;
   border-radius: 8px;
-  border: 1px solid #4d3d18;
-  background: #1b1810;
+  border: 1px solid var(--warn-line);
+  background: var(--warn-bg);
 }
 
 .watch-ask-tool {
-  color: #f2cf86;
+  color: var(--warn-text);
   font-weight: 600;
 }
 
@@ -2490,7 +2535,7 @@ a.button-link.primary {
   min-width: 0;
   font-family: var(--mono);
   font-size: 12px;
-  color: #f6ead2;
+  color: var(--warn-strong);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2515,8 +2560,8 @@ a.button-link.primary {
 
 @keyframes watch-attention {
   50% {
-    border-color: #a9832f;
-    box-shadow: 0 0 30px -10px rgba(242, 184, 75, 0.45);
+    border-color: color-mix(in srgb, var(--warn) 60%, var(--bg));
+    box-shadow: 0 0 30px -10px color-mix(in srgb, var(--warn) 45%, transparent);
   }
 }
 
@@ -2550,17 +2595,17 @@ a.button-link.primary {
   max-width: 100%;
   margin: 0 0 6px;
   padding: 5px 10px;
-  border: 1px dashed #3a4a66;
+  border: 1px dashed var(--info-line);
   border-radius: 999px;
-  background: rgba(55, 148, 255, 0.06);
-  color: #b8d0ff;
+  background: color-mix(in srgb, var(--running) 6%, transparent);
+  color: var(--info-text);
   font-size: 12.5px;
   text-align: left;
   animation: watch-line 0.3s ease-out both;
 }
 
 .suggestion-chip:hover {
-  background: rgba(55, 148, 255, 0.14);
+  background: color-mix(in srgb, var(--running) 14%, transparent);
   border-style: solid;
 }
 
@@ -2672,7 +2717,7 @@ a.button-link.primary {
   align-items: center;
   gap: 12px;
   padding: 7px 14px;
-  border-bottom: 1px solid #1d1e21;
+  border-bottom: 1px solid var(--line-soft);
   transition: background 0.15s ease;
 }
 
@@ -2806,13 +2851,13 @@ a.button-link.primary {
 
 .new-job-source:hover,
 .new-job-card:hover {
-  border-color: #3a3e46;
+  border-color: var(--line-strong);
 }
 
 .new-job-source.on,
 .new-job-card.on {
   border-color: var(--accent);
-  background: #16203a;
+  background: var(--info-bg);
 }
 
 .new-job-source-label {
@@ -2940,7 +2985,7 @@ a.button-link.primary {
   align-items: center;
   gap: 10px;
   padding: 5px 14px;
-  border-bottom: 1px solid #1d1e21;
+  border-bottom: 1px solid var(--line-soft);
 }
 
 .repos-root .repos-mono {
@@ -3011,7 +3056,7 @@ a.button-link.primary {
 .markdown code {
   padding: 1px 5px;
   border-radius: 4px;
-  background: #2b2b2b;
+  background: var(--raised);
   font-family: var(--mono);
   font-size: 12.5px;
 }
@@ -3020,7 +3065,7 @@ a.button-link.primary {
   padding: 10px 12px;
   border: 1px solid var(--line);
   border-radius: 6px;
-  background: #181818;
+  background: var(--panel);
   overflow-x: auto;
   white-space: pre;
 }
@@ -3052,7 +3097,7 @@ a.button-link.primary {
 }
 
 .markdown th {
-  background: #252526;
+  background: var(--card);
   color: var(--text-strong);
 }
 
@@ -3077,7 +3122,7 @@ a.button-link.primary {
   align-items: center;
   gap: 10px;
   padding: 7px 14px;
-  border-bottom: 1px solid #1d1e21;
+  border-bottom: 1px solid var(--line-soft);
 }
 
 .repos-kerberos-label {
@@ -3096,7 +3141,7 @@ a.button-link.primary {
   padding: 0 8px;
   border: 1px solid var(--line);
   border-radius: 6px;
-  background: #181818;
+  background: var(--panel);
   color: var(--text-strong);
   font: inherit;
 }
@@ -3110,7 +3155,7 @@ a.button-link.primary {
 /* Kerberos ticket state: on the Repos row and as a key beside each machine in the sidebar. */
 .kerberos-state.tone-ok,
 .app-kerberos.tone-ok {
-  color: #73c991;
+  color: var(--ok-text);
 }
 
 .kerberos-state.tone-warn,
@@ -3146,7 +3191,7 @@ a.button-link.primary {
 /* Kubeconfigs per machine on Repos. */
 .repos-kube {
   padding: 7px 14px;
-  border-bottom: 1px solid #1d1e21;
+  border-bottom: 1px solid var(--line-soft);
 }
 
 .repos-kube-head,
@@ -3214,7 +3259,7 @@ a.button-link.primary {
   padding: 4px 8px;
   border: 1px solid var(--line);
   border-radius: 6px;
-  background: #181818;
+  background: var(--panel);
   color: inherit;
   font: inherit;
 }

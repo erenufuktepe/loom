@@ -1,0 +1,89 @@
+/* Ancient Realm: deep green, gold and carved serif headings. */
+@font-face {
+  font-family: 'Cinzel';
+  src: url('../../assets/fonts/Cinzel.ttf') format('truetype');
+  font-weight: 400 900;
+  font-display: swap;
+}
+
+[data-theme='realm'] {
+  --bg: #0f1a12;
+  --panel: #0b140e;
+  --panel-2: #1a2c1f;
+  --card: #132117;
+  --raised: #1a2c1f;
+  --hover: #1a2c1f;
+  --selected: #24382a;
+  --focus-row: #2a3d1f;
+  --line: #23382a;
+  --line-strong: #4d5c34;
+  --text: #e1e3cf;
+  --text-strong: #f4f1dc;
+  --muted: #9ba68d;
+  --faint: #6c7861;
+  --accent: #d8b04a;
+  --accent-hover: #e8c463;
+  --accent-ink: #1c1606;
+  --accent-glow: rgba(216, 176, 74, 0.45);
+  --focus: #d8b04a;
+  --link: #b7d36c;
+  --input: #0c160f;
+  --input-line: #2e4634;
+  --button: #1a2c1f;
+  --button-hover: #23382a;
+  --button-primary: #e0b64a;
+  --button-shadow: 0 0 0 1px rgba(240, 205, 110, 0.4), 0 6px 18px -8px rgba(216, 176, 74, 0.75);
+  --badge: #2e4634;
+  --running: #9fd36b;
+  --approval: #e6c24a;
+  --warn: #e6c24a;
+  --failed: #e06a4f;
+  --ok: #7fd17a;
+  --git-modified: #e6c24a;
+  --git-added: #9fd36b;
+  --git-deleted: #e06a4f;
+  --git-renamed: #9fd36b;
+  --emblem: #d8b04a;
+  --column: #112016;
+  --track: #203326;
+  --footer: #09110b;
+  --avatar: #24382a;
+  --bar: #9fd36b;
+  --bar-core: #f4ffd8;
+  --ring-gold: #f2c445;
+  --ring-fire: #ff8a2a;
+  --auth-bg: radial-gradient(ellipse at 50% 40%, #1f3a24 0%, #0f1a12 65%);
+  --display: 'Cinzel', Georgia, serif;
+  color-scheme: dark;
+}
+
+/* :where keeps these at the base rules' specificity, so button.primary and friends still win. */
+:where([data-theme='realm']) button {
+  background: var(--button);
+}
+:where([data-theme='realm']) button:hover:not(:disabled) {
+  background: var(--button-hover);
+}
+:where([data-theme='realm']) button.primary {
+  background: var(--button-primary);
+  color: var(--accent-ink);
+  box-shadow: var(--button-shadow);
+}
+:where([data-theme='realm']) button.primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+:where([data-theme='realm']) :is(h1, h2, h3) {
+  font-family: var(--display);
+  letter-spacing: 0.02em;
+}
+
+[data-theme='realm'] button.app-new-job {
+  background: var(--button-primary);
+  color: var(--accent-ink);
+  font-weight: 700;
+  box-shadow: var(--button-shadow);
+}
+
+[data-theme='realm'] button.app-new-job:hover:not(:disabled) {
+  background: var(--accent-hover);
+}

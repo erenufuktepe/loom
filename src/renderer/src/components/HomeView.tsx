@@ -9,6 +9,9 @@ import { projectById, useLoom } from '../state/store'
 import { ConfirmButton } from './ConfirmButton'
 import { StandupPanel } from './StandupPanel'
 import { useNow } from './useNow'
+import { WorkingIndicator } from './theme/WorkingIndicator'
+import { WorkingBar } from './theme/WorkingBar'
+import { rowDelay } from '../state/theme'
 
 const REFRESH_MS = 3 * 60_000
 
@@ -57,8 +60,8 @@ export function HomeView() {
         <div className="home-column">
           <HomeSection title="Working" count={sections.working.length}>
             {sections.working.length === 0 && <p className="home-empty">No job is working right now.</p>}
-            {sections.working.map((job) => (
-              <WorkingRow key={job.id} job={job} now={now} />
+            {sections.working.map((job, index) => (
+              <WorkingRow key={job.id} job={job} now={now} index={index} />
             ))}
           </HomeSection>
           {sections.ready.length > 0 && (
@@ -179,19 +182,21 @@ function FailedRow({ job }: { job: Job }) {
   )
 }
 
-function WorkingRow({ job, now }: { job: Job; now: number }) {
+function WorkingRow({ job, now, index }: { job: Job; now: number; index: number }) {
   const activity = useLoom((s) => s.activities[job.id])
   const openJob = useLoom((s) => s.openJob)
   const repo = useRepo(job)
   const label = jobLabel(job, activity)
+  const badge = <span className="home-repo-badge">{repo.name.slice(0, 2).toUpperCase()}</span>
   return (
     <button className="home-row is-job" onClick={() => void openJob(job.id)} style={repo.style}>
-      <span className="home-repo-badge">{repo.name.slice(0, 2).toUpperCase()}</span>
+      {job.status === 'running' ? <WorkingIndicator width={72} height={38} fallback={badge} /> : badge}
       <span className="home-row-text">
         <span className="home-row-title">{job.title}</span>
         <span className={`home-activity${job.status === 'running' ? ' live' : ''}`}>{label.line}</span>
       </span>
       <span className="home-row-side">{repo.host}</span>
+      {job.status === 'running' && <WorkingBar delay={rowDelay(index)} />}
       <span className="home-timer">{job.turnStartedAt ? formatDuration(now - job.turnStartedAt) : ''}</span>
     </button>
   )

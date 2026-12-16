@@ -9,6 +9,11 @@ import { KeyIcon, LinkFolderIcon, PlusIcon } from './Icons'
 import { HostDot, StatusDot } from './StatusDot'
 import { useNow } from './useNow'
 import { showsKerberos, ticketLabel } from '../state/kerberos'
+import { rowDelay, useTheme } from '../state/theme'
+import { ThemeEmblem } from './theme/ThemeEmblem'
+import { ThemePicker } from './theme/ThemePicker'
+import { WorkingIcon } from './theme/WorkingIcon'
+import { VineOrnament } from './theme/realm/VineOrnament'
 
 /** The home layout's sidebar: New job, Home, every job by what it needs, your repos and machines. */
 export function AppSidebar() {
@@ -31,13 +36,12 @@ export function AppSidebar() {
   )
   const waiting = groups.needsYou.filter((job) => job.status === 'needs-approval').length
   const working = groups.working.length
+  const realm = useTheme((s) => s.theme === 'realm')
 
   return (
     <nav className="app-sidebar" aria-label="Loom">
       <div className="app-brand">
-        <span className="app-mark" aria-hidden>
-          L
-        </span>
+        <ThemeEmblem />
         Loom
       </div>
       <button className="app-new-job" onClick={newGeneralChat}>
@@ -59,28 +63,31 @@ export function AppSidebar() {
       </button>
       <div className="app-sidebar-scroll">
         <JobGroup title="Needs you" jobs={groups.needsYou} />
-        <JobGroup title="Working" jobs={groups.working} />
+        <JobGroup title="Working" jobs={groups.working} working />
         <JobGroup title="Recent" jobs={groups.recent} />
         <RepoList />
       </div>
+      {realm && <VineOrnament />}
       <Machines />
     </nav>
   )
 }
 
-function JobGroup({ title, jobs }: { title: string; jobs: Job[] }) {
+/** `working`: the Working group, whose running jobs show the theme's working icon. */
+function JobGroup({ title, jobs, working = false }: { title: string; jobs: Job[]; working?: boolean }) {
   if (jobs.length === 0) return null
   return (
     <section className="app-group">
       <h2 className="app-group-title">{title}</h2>
-      {jobs.map((job) => (
-        <JobRow key={job.id} job={job} />
+      {jobs.map((job, index) => (
+        <JobRow key={job.id} job={job} delay={working && job.status === 'running' ? rowDelay(index) : undefined} />
       ))}
     </section>
   )
 }
 
-function JobRow({ job }: { job: Job }) {
+/** `delay` set: a running job in the Working group, marked with the theme's working icon. */
+function JobRow({ job, delay }: { job: Job; delay?: string }) {
   const activity = useLoom((s) => s.activities[job.id])
   const on = useLoom((s) => !s.homeOpen && s.activeJobId === job.id)
   const repo = useLoom((s) => projectById(s, job.projectId)?.name)
@@ -88,7 +95,7 @@ function JobRow({ job }: { job: Job }) {
   const label = jobLabel(job, activity)
   return (
     <button className={`app-job${on ? ' on' : ''}`} onClick={() => void openJob(job.id)} title={job.title}>
-      <StatusDot status={job.status} title={label.line} />
+      {delay ? <WorkingIcon title={label.line} delay={delay} /> : <StatusDot status={job.status} title={label.line} />}
       <span className="app-job-text">
         <span className="app-job-title">{job.title}</span>
         <span className="app-job-sub">{[repo, label.short].filter(Boolean).join(' · ')}</span>
@@ -170,7 +177,11 @@ function Machines() {
           </span>
         )
       })}
-      <span className="app-account muted">{auth.status === 'ok' ? auth.label : 'Not logged in'}</span>
+      <span className="app-account muted">
+        {auth.status === 'ok' ? auth.label : 'Not logged in'}
+        <span className="spacer" />
+        <ThemePicker />
+      </span>
     </footer>
   )
 }

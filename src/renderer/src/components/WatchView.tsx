@@ -9,6 +9,7 @@ import { projectById, useLoom, visibleIds } from '../state/store'
 import { tileLines, watchCandidates, watchedJobs } from '../state/watch'
 import { StatusDot } from './StatusDot'
 import { SuggestionChip } from './SuggestionChip'
+import { WorkingIndicator } from './theme/WorkingIndicator'
 
 /** Several jobs side by side, live: pick up to four, answer their approvals and reply without leaving. */
 export function WatchView() {
@@ -120,7 +121,12 @@ function WatchTile({ job }: { job: Job }) {
           </div>
         ))}
         {streaming && <div className="watch-line say">{streaming}</div>}
-        {label.live && <div className="watch-caret" aria-hidden />}
+        {label.live &&
+          (job.status === 'running' ? (
+            <WorkingIndicator width={84} height={44} fallback={<div className="watch-caret" aria-hidden />} />
+          ) : (
+            <div className="watch-caret" aria-hidden />
+          ))}
       </div>
       {asks.map((request) => (
         <TileAsk key={request.id} request={request} />

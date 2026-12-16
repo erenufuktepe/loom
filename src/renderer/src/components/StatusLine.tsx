@@ -1,6 +1,7 @@
 import { formatDuration, jobLabel } from '../state/jobLabel'
 import { useLoom } from '../state/store'
 import { useNow } from '../state/useNow'
+import { WorkingIndicator } from './theme/WorkingIndicator'
 
 /** Sits above the composer: what the job is doing and for how long while it works, then how the turn ended. */
 export function StatusLine({ jobId }: { jobId: string }) {
@@ -13,11 +14,14 @@ export function StatusLine({ jobId }: { jobId: string }) {
 
   const started = job.turnStartedAt
   if (label.live) {
+    const mark = (
+      <span className="status-mark" aria-hidden>
+        ✻
+      </span>
+    )
     return (
       <div className="status-line live" role="status">
-        <span className="status-mark" aria-hidden>
-          ✻
-        </span>
+        {job.status === 'running' ? <WorkingIndicator width={110} height={56} fallback={mark} /> : mark}
         <span>{label.line}</span>
         {started !== null && <span className="muted">{formatDuration(now - started)}</span>}
         <button className="ghost small" onClick={() => void stop(jobId)} title="Interrupt this job">

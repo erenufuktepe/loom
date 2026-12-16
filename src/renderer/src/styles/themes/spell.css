@@ -1,0 +1,293 @@
+/*
+ * Spellbook: candlelit parchment on dark wood. The base palette is the Ember house; `data-house` swaps in the others.
+ * Primary buttons take the house colour (--accent) with --accent-ink text; trim, focus and the emblem use the house's
+ * gold or second colour (--accent-line). --duel-* colour the wizard duel, --potion the working flask.
+ */
+
+@font-face {
+  font-family: 'IM Fell English';
+  src: url('../../assets/fonts/IMFellEnglish.ttf') format('truetype');
+  font-display: swap;
+}
+
+[data-theme='spell'] {
+  --bg: #1a120d;
+  --panel: #140d09;
+  --panel-2: #21160f;
+  --hover: #2c1d12;
+  --selected: #33241a;
+  --focus-row: #4a2a1a;
+  --line: #3a2818;
+  --line-soft: #241810;
+  --line-strong: #6a4a26;
+  --text: #e8dac0;
+  --text-strong: #f7ead0;
+  --muted: #a89377;
+  --faint: #6f5f4c;
+  --accent: #7c1d1b;
+  --accent-hover: #962826;
+  --accent-ink: #f6d58e;
+  --accent-line: #d9a441;
+  --accent-glow: 0 0 0 1px rgba(217, 164, 65, 0.75), 0 6px 18px -8px rgba(170, 30, 30, 0.9);
+  --focus: #d9a441;
+  --input: #150e0a;
+  --input-line: #3a2818;
+  --button: #2c1d12;
+  --button-hover: #33241a;
+  --hover-overlay: rgba(217, 164, 65, 0.12);
+  --new-job-hover: #f7ead0;
+  --card: #21160f;
+  --raised: #2c1d12;
+  --badge: #3b2a1c;
+  --link: #e0b45a;
+  --running: #e0b45a;
+  --potion: #e0b45a;
+  --approval: #e9b44c;
+  --ok: #7cc96e;
+  --ok-text: #a6dc9b;
+  --warn: #e9b44c;
+  --failed: #e2654f;
+  --editor-selection: #4a3020;
+  --syn-keyword: #e07a5f;
+  --syn-control: #d48cc8;
+  --syn-string: #e9c46a;
+  --syn-number: #81b29a;
+  --syn-comment: #8d7b68;
+  --syn-function: #f2cc8f;
+  --syn-type: #b99aff;
+  --syn-variable: #eadfca;
+  --syn-constant: #f4a261;
+  --syn-punctuation: #b8a58c;
+  --syn-operator: #e8dac0;
+  --duel-a: #ffcf5a;
+  --duel-b: #b56bff;
+  --duel-hat: #7c1d1b;
+  --display: 'IM Fell English', Georgia, serif;
+}
+
+[data-theme='spell'][data-house='grove'] {
+  --bg: #0e1612;
+  --panel: #0a110d;
+  --panel-2: #132019;
+  --hover: #1a2a21;
+  --selected: #1f3027;
+  --focus-row: #1f4a33;
+  --line: #24382c;
+  --line-soft: #15211a;
+  --line-strong: #4f6a5a;
+  --text: #dde5df;
+  --text-strong: #f1f5f2;
+  --muted: #94a69a;
+  --faint: #5f7066;
+  --accent: #1f5a3a;
+  --accent-hover: #276d47;
+  --accent-ink: #e8efe9;
+  --accent-line: #b9c3c9;
+  --accent-glow: 0 0 0 1px rgba(185, 195, 201, 0.6), 0 6px 18px -8px rgba(31, 90, 58, 0.9);
+  --focus: #b9c3c9;
+  --input: #0b130e;
+  --input-line: #24382c;
+  --button: #1a2a21;
+  --button-hover: #1f3027;
+  --hover-overlay: rgba(185, 195, 201, 0.1);
+  --new-job-hover: #f1f5f2;
+  --card: #132019;
+  --raised: #1a2a21;
+  --badge: #243a2e;
+  --link: #a9d1b4;
+  --running: #6fbf8a;
+  --potion: #6fbf8a;
+  --editor-selection: #234a35;
+  --syn-operator: #dde5df;
+  --syn-variable: #dde5df;
+  --duel-a: #7be0a0;
+  --duel-b: #c9d3da;
+  --duel-hat: #1f5a3a;
+}
+
+[data-theme='spell'][data-house='tide'] {
+  --bg: #0e1220;
+  --panel: #0a0e19;
+  --panel-2: #141a2c;
+  --hover: #1b2339;
+  --selected: #222c45;
+  --focus-row: #1f3460;
+  --line: #26304a;
+  --line-soft: #171e30;
+  --line-strong: #5a4a33;
+  --text: #dfe3ee;
+  --text-strong: #f3f5fb;
+  --muted: #98a0b8;
+  --faint: #5e6680;
+  --accent: #1f3c78;
+  --accent-hover: #284b92;
+  --accent-ink: #f2dcb8;
+  --accent-line: #c48a4a;
+  --accent-glow: 0 0 0 1px rgba(196, 138, 74, 0.7), 0 6px 18px -8px rgba(31, 60, 120, 0.9);
+  --focus: #c48a4a;
+  --input: #0b0f1a;
+  --input-line: #26304a;
+  --button: #1b2339;
+  --button-hover: #222c45;
+  --hover-overlay: rgba(196, 138, 74, 0.12);
+  --new-job-hover: #f3f5fb;
+  --card: #141a2c;
+  --raised: #1b2339;
+  --badge: #28324d;
+  --link: #9db8ee;
+  --running: #6f9be0;
+  --potion: #6f9be0;
+  --editor-selection: #243a68;
+  --syn-operator: #dfe3ee;
+  --syn-variable: #dfe3ee;
+  --duel-a: #7fb2ff;
+  --duel-b: #e0a060;
+  --duel-hat: #1f3c78;
+}
+
+[data-theme='spell'][data-house='gale'] {
+  --bg: #16130b;
+  --panel: #110e08;
+  --panel-2: #1f1b10;
+  --hover: #2a2414;
+  --selected: #332c18;
+  --focus-row: #4a3e16;
+  --line: #3a321c;
+  --line-soft: #221d10;
+  --line-strong: #6b5a26;
+  --text: #ece4cc;
+  --text-strong: #faf3dc;
+  --muted: #aa9f7e;
+  --faint: #6e664e;
+  --accent: #e0b93a;
+  --accent-hover: #ecc94e;
+  --accent-ink: #1a1406;
+  --accent-line: #e8c547;
+  --accent-glow: 0 0 0 1px rgba(232, 197, 71, 0.5), 0 6px 18px -8px rgba(224, 185, 58, 0.8);
+  --focus: #e8c547;
+  --input: #120f08;
+  --input-line: #3a321c;
+  --button: #2a2414;
+  --button-hover: #332c18;
+  --hover-overlay: rgba(232, 197, 71, 0.1);
+  --new-job-hover: #faf3dc;
+  --card: #1f1b10;
+  --raised: #2a2414;
+  --badge: #3a3220;
+  --link: #e8c547;
+  --running: #e8c547;
+  --potion: #e8c547;
+  --editor-selection: #4a3f1a;
+  --syn-operator: #ece4cc;
+  --syn-variable: #ece4cc;
+  --duel-a: #ffd84a;
+  --duel-b: #f08a4b;
+  --duel-hat: #e0b93a;
+}
+
+[data-theme='spell'] button.primary {
+  box-shadow: var(--accent-glow);
+}
+
+/* ---------- Choose your house ---------- */
+.house-picker {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+}
+
+@media (max-width: 760px) {
+  .house-picker {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.house-picker-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 22px 18px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--card);
+  text-align: center;
+  cursor: pointer;
+  transition:
+    border-color 0.15s,
+    box-shadow 0.15s;
+}
+
+.house-picker-card:hover {
+  border-color: var(--line-strong);
+}
+
+.house-picker-card:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.house-picker-crest {
+  display: grid;
+  place-items: center;
+  width: 92px;
+  height: 92px;
+  border-radius: 50%;
+}
+
+.house-picker-crest svg {
+  fill: none;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.house-picker-name {
+  margin: 4px 0 0;
+  font-family: var(--display, Georgia, serif);
+  font-size: 26px;
+  font-weight: 400;
+  color: var(--text-strong);
+}
+
+.house-picker-traits {
+  min-height: 40px;
+  color: var(--muted);
+}
+
+.house-picker-swatches {
+  display: flex;
+  gap: 6px;
+}
+
+.house-picker-swatches span {
+  width: 28px;
+  height: 14px;
+  border-radius: 3px;
+}
+
+.house-picker-action {
+  box-sizing: border-box;
+  width: 100%;
+  margin-top: 8px;
+  padding: 8px 14px;
+  border-radius: 5px;
+  font-weight: 700;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .house-picker-card {
+    transition: none;
+  }
+}
+
+[data-theme='spell'] button.app-new-job {
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 700;
+  box-shadow: var(--accent-glow);
+}
+
+[data-theme='spell'] button.app-new-job:hover:not(:disabled) {
+  background: var(--accent-hover);
+}

@@ -1,0 +1,151 @@
+/*
+ * Themes (state/theme.ts): <html data-theme="…"> swaps the variables of app.css, plus a heading typeface (`--display`)
+ * and a few touches per theme in styles/themes/<id>.css. Dark Modern is app.css itself. Every theme is dark and keeps
+ * the diff colours. Fonts are SIL OFL, vendored with their licences in assets/fonts.
+ */
+
+@font-face {
+  font-family: 'Exo 2';
+  src: url('../../assets/fonts/Exo2.ttf') format('truetype');
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Cinzel';
+  src: url('../../assets/fonts/Cinzel.ttf') format('truetype');
+  font-weight: 400 900;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'IM Fell English';
+  src: url('../../assets/fonts/IMFellEnglish.ttf') format('truetype');
+  font-display: swap;
+}
+
+h1,
+h2,
+.app-brand {
+  font-family: var(--display);
+}
+
+.app-brand svg {
+  flex: none;
+}
+
+/* ---------- The picker in the sidebar footer ---------- */
+.theme-picker {
+  position: relative;
+}
+
+.theme-menu,
+.theme-house {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  right: 0;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 190px;
+  padding: 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--panel);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+  font-size: 13px;
+}
+
+.theme-house {
+  position: fixed;
+  inset: 50% auto auto 50%;
+  transform: translate(-50%, -50%);
+  gap: 16px;
+  width: min(900px, calc(100vw - 48px));
+  padding: 24px;
+  border-radius: 12px;
+  box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.55), 0 20px 60px rgba(0, 0, 0, 0.6);
+}
+
+.theme-house h2 {
+  margin: 0;
+  font-size: 26px;
+  color: var(--text-strong);
+}
+
+.theme-house > button.primary {
+  align-self: flex-end;
+  min-width: 120px;
+}
+
+.theme-house:focus {
+  outline: none;
+}
+
+.theme-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  text-align: left;
+}
+
+.theme-option:hover:not(:disabled),
+.theme-option:focus-visible,
+.theme-option.on {
+  background: var(--hover);
+}
+
+.theme-check {
+  width: 12px;
+  color: var(--accent);
+}
+
+.theme-name {
+  color: var(--text-strong);
+}
+
+/* ---------- Working bar (Home's working rows, every theme but Dark Modern) ---------- */
+.working-bar {
+  position: relative;
+  flex: none;
+  width: 120px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--bar-track, var(--line));
+}
+
+.working-bar span {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 15%;
+  border-radius: 2px;
+  background: var(--bar, var(--accent));
+  box-shadow:
+    0 0 3px var(--bar, var(--accent)),
+    inset 0 1px 0 rgba(255, 255, 255, 0.5),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.5);
+  animation: working-bar 2.4s ease-in-out infinite;
+}
+
+@keyframes working-bar {
+  0%,
+  100% {
+    width: 15%;
+  }
+  50% {
+    width: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .working-bar span {
+    animation: none;
+    width: 60%;
+  }
+}

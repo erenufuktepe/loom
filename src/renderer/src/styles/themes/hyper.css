@@ -1,0 +1,116 @@
+/* Hyperspace: navy panels, gold buttons with a glow, blue links, light-blade duels while Claude works. */
+[data-theme='hyper'] {
+  --bg: #0b1220;
+  --panel: #0d1626;
+  --panel-2: #14223a;
+  --hover: #122036;
+  --selected: #14223a;
+  --focus-row: #1a3358;
+  --line: #1f2e47;
+  --line-soft: #15213a;
+  --line-strong: #2a3d5c;
+  --text: #d3dcea;
+  --text-strong: #f2f5fa;
+  --muted: #8796ad;
+  --faint: #5d6c85;
+  --accent: #f6c244;
+  --accent-hover: #ffd162;
+  --accent-ink: #1a1406;
+  --focus: #f6c244;
+  --input: #0c1524;
+  --input-line: #2a3d5c;
+  --button: #14223a;
+  --button-hover: #1b2c48;
+  --hover-overlay: rgba(92, 184, 255, 0.12);
+  --new-job-hover: #ffffff;
+  --card: #101b2d;
+  --raised: #14223a;
+  --badge: #26344d;
+  --link: #5cb8ff;
+  --running: #5cb8ff;
+  --failed: #ff6b5e;
+  --ok: #3fd07f;
+  --ok-text: #6fe0a0;
+  --warn: #ffcc4d;
+  --warn-text: #ffd97a;
+  --info-text: #b8dcff;
+  --info-bg: #13274a;
+  --info-bg-hover: #183058;
+  --info-line: #24406e;
+  --danger-text: #ffb0a8;
+  --editor-selection: #1d3a66;
+  --syn-keyword: #5cb8ff;
+  --syn-control: #ff8fb1;
+  --syn-string: #ffc777;
+  --syn-number: #b8e986;
+  --syn-comment: #5d6f8c;
+  --syn-function: #f6d67a;
+  --syn-type: #5fe0c8;
+  --syn-variable: #a9cdf5;
+  --syn-constant: #7fb0ff;
+  --syn-punctuation: #9fb0c8;
+  --syn-operator: #d3dcea;
+  --display: 'Exo 2', var(--mono);
+  --emblem: #e8603c;
+  --blade-a: #4aa8ff;
+  --blade-b: #ff3b3b;
+  --bar: #5cb8ff;
+  --bar-track: #1a2740;
+  --button-glow: 0 0 0 1px rgba(255, 215, 110, 0.35), 0 6px 18px -8px rgba(246, 194, 68, 0.7);
+}
+
+[data-theme='hyper'] h1,
+[data-theme='hyper'] h2,
+[data-theme='hyper'] .app-brand {
+  font-weight: 800;
+  letter-spacing: 0.01em;
+}
+
+[data-theme='hyper'] .app-brand {
+  font-size: 17px;
+  text-transform: uppercase;
+}
+
+/* The section labels keep the body font: they're small caps already. */
+[data-theme='hyper'] .app-group-title {
+  font-family: inherit;
+}
+
+[data-theme='hyper'] button.primary,
+[data-theme='hyper'] button.accent {
+  font-weight: 700;
+  box-shadow: var(--button-glow);
+}
+
+[data-theme='hyper'] button.app-new-job {
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 700;
+  box-shadow: var(--button-glow);
+}
+
+[data-theme='hyper'] button.app-new-job:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+
+[data-theme='hyper'] button.app-nav.on {
+  background: var(--raised);
+  color: var(--text-strong);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+[data-theme='hyper'] .tab.active::before,
+[data-theme='hyper'] .tab.coloured.active::before {
+  height: 2px;
+  background: var(--accent);
+  opacity: 1;
+}
+
+[data-theme='hyper'] .status-mark,
+[data-theme='hyper'] .watch-caret::after {
+  color: var(--accent);
+}
+
+[data-theme='hyper'] .home-row.is-job .light-duel {
+  flex: none;
+}

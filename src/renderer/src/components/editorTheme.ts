@@ -3,27 +3,30 @@ import type { Extension } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
 import { tags as t } from '@lezer/highlight'
 
-/** VS Code's Dark Modern editor colours, with Dark+ syntax colours and its diff colours. */
+/**
+ * VS Code's Dark Modern editor colours, with Dark+ syntax colours and its diff colours. Colours come from the app's CSS
+ * variables (`styles/app.css`), so a theme recolours the editors too; the diff tints stay the same in every theme.
+ */
 const chrome = EditorView.theme(
   {
-    '&': { color: '#cccccc', backgroundColor: '#1f1f1f', height: '100%' },
-    '.cm-content': { caretColor: '#aeafad', padding: '0' },
-    '.cm-cursor, .cm-dropCursor': { borderLeftColor: '#aeafad', borderLeftWidth: '2px' },
+    '&': { color: 'var(--text)', backgroundColor: 'var(--bg)', height: '100%' },
+    '.cm-content': { caretColor: 'var(--text-strong)', padding: '0' },
+    '.cm-cursor, .cm-dropCursor': { borderLeftColor: 'var(--text-strong)', borderLeftWidth: '2px' },
     '&.cm-focused': { outline: 'none' },
     '&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection':
-      { backgroundColor: '#264f78' },
-    '.cm-activeLine': { backgroundColor: 'transparent', boxShadow: 'inset 0 0 0 1px #282828' },
-    '.cm-activeLineGutter': { backgroundColor: 'transparent', color: '#cccccc' },
-    '.cm-gutters': { backgroundColor: '#1f1f1f', color: '#6e7681', border: 'none' },
+      { backgroundColor: 'var(--editor-selection)' },
+    '.cm-activeLine': { backgroundColor: 'transparent', boxShadow: 'inset 0 0 0 1px var(--line)' },
+    '.cm-activeLineGutter': { backgroundColor: 'transparent', color: 'var(--text)' },
+    '.cm-gutters': { backgroundColor: 'var(--bg)', color: 'var(--faint)', border: 'none' },
     '.cm-lineNumbers .cm-gutterElement': { padding: '0 12px 0 16px', minWidth: '48px' },
-    '.cm-foldGutter .cm-gutterElement': { color: '#c5c5c5', padding: '0 4px' },
+    '.cm-foldGutter .cm-gutterElement': { color: 'var(--muted)', padding: '0 4px' },
     '.cm-selectionMatch': { backgroundColor: '#3a3d41' },
     '&.cm-focused .cm-matchingBracket': { backgroundColor: 'transparent', outline: '1px solid #888888' },
     '.cm-searchMatch': { backgroundColor: '#623315', outline: '1px solid #9e6a03' },
     '.cm-searchMatch.cm-searchMatch-selected': { backgroundColor: '#9e6a03' },
-    '.cm-panels': { backgroundColor: '#252526', color: '#cccccc', borderColor: '#2b2b2b' },
-    '.cm-tooltip': { backgroundColor: '#202020', border: '1px solid #454545', color: '#cccccc' },
-    '.cm-tooltip-autocomplete > ul > li[aria-selected]': { backgroundColor: '#04395e', color: '#ffffff' },
+    '.cm-panels': { backgroundColor: 'var(--card)', color: 'var(--text)', borderColor: 'var(--line)' },
+    '.cm-tooltip': { backgroundColor: 'var(--panel)', border: '1px solid var(--input-line)', color: 'var(--text)' },
+    '.cm-tooltip-autocomplete > ul > li[aria-selected]': { backgroundColor: 'var(--focus-row)', color: 'var(--text-strong)' },
     '.cm-foldPlaceholder': { backgroundColor: 'transparent', border: 'none', color: '#808080' },
 
     // Diff: a tinted line, with the exact characters that changed a shade stronger.
@@ -36,46 +39,50 @@ const chrome = EditorView.theme(
     '&.cm-merge-a .cm-changedLineGutter, .cm-deletedLineGutter': { background: '#f85149' },
     '&.cm-merge-b .cm-changedLineGutter': { background: '#2ea043' },
     '.cm-collapsedLines': {
-      color: '#8b949e',
-      background: '#252526',
+      color: 'var(--muted)',
+      background: 'var(--card)',
       fontSize: '12px',
       padding: '3px 10px',
-      borderTop: '1px solid #2b2b2b',
-      borderBottom: '1px solid #2b2b2b',
+      borderTop: '1px solid var(--line)',
+      borderBottom: '1px solid var(--line)',
     },
     '.cm-collapsedLines:before, .cm-collapsedLines:after': { content: '""', margin: '0' },
-    '.cm-merge-revert': { backgroundColor: '#1f1f1f', borderLeft: '1px solid #2b2b2b', borderRight: '1px solid #2b2b2b' },
-    '.cm-merge-revert button': { color: '#cccccc', cursor: 'pointer' },
+    '.cm-merge-revert': {
+      backgroundColor: 'var(--bg)',
+      borderLeft: '1px solid var(--line)',
+      borderRight: '1px solid var(--line)',
+    },
+    '.cm-merge-revert button': { color: 'var(--text)', cursor: 'pointer' },
     '.cm-deletedChunk button[name=accept]': { background: '#2ea043' },
     '.cm-deletedChunk button[name=reject]': { background: '#da3633' },
   },
   { dark: true },
 )
 
-/** Dark+ syntax colours, shared by the editors and the code blocks in Claude's replies. */
+/** Syntax colours (Dark+ by default, `--syn-*` in `app.css`), shared by the editors and Claude's code blocks. */
 export const syntax = HighlightStyle.define([
-  { tag: [t.keyword, t.modifier, t.operatorKeyword, t.definitionKeyword], color: '#569cd6' },
-  { tag: [t.controlKeyword, t.moduleKeyword], color: '#c586c0' },
-  { tag: [t.bool, t.null, t.atom, t.self], color: '#569cd6' },
-  { tag: [t.string, t.special(t.string), t.character], color: '#ce9178' },
-  { tag: [t.regexp, t.escape], color: '#d16969' },
-  { tag: [t.number, t.unit], color: '#b5cea8' },
-  { tag: [t.comment, t.lineComment, t.blockComment, t.docComment], color: '#6a9955' },
-  { tag: [t.function(t.variableName), t.function(t.propertyName), t.macroName], color: '#dcdcaa' },
-  { tag: [t.typeName, t.className, t.namespace, t.standard(t.typeName)], color: '#4ec9b0' },
-  { tag: [t.variableName, t.propertyName, t.attributeName, t.labelName], color: '#9cdcfe' },
-  { tag: [t.definition(t.variableName), t.local(t.variableName)], color: '#9cdcfe' },
-  { tag: [t.constant(t.variableName), t.standard(t.variableName)], color: '#4fc1ff' },
-  { tag: [t.tagName], color: '#569cd6' },
-  { tag: [t.angleBracket], color: '#808080' },
-  { tag: [t.heading], color: '#569cd6', fontWeight: 'bold' },
+  { tag: [t.keyword, t.modifier, t.operatorKeyword, t.definitionKeyword], color: 'var(--syn-keyword)' },
+  { tag: [t.controlKeyword, t.moduleKeyword], color: 'var(--syn-control)' },
+  { tag: [t.bool, t.null, t.atom, t.self], color: 'var(--syn-keyword)' },
+  { tag: [t.string, t.special(t.string), t.character], color: 'var(--syn-string)' },
+  { tag: [t.regexp, t.escape], color: 'var(--syn-regexp)' },
+  { tag: [t.number, t.unit], color: 'var(--syn-number)' },
+  { tag: [t.comment, t.lineComment, t.blockComment, t.docComment], color: 'var(--syn-comment)' },
+  { tag: [t.function(t.variableName), t.function(t.propertyName), t.macroName], color: 'var(--syn-function)' },
+  { tag: [t.typeName, t.className, t.namespace, t.standard(t.typeName)], color: 'var(--syn-type)' },
+  { tag: [t.variableName, t.propertyName, t.attributeName, t.labelName], color: 'var(--syn-variable)' },
+  { tag: [t.definition(t.variableName), t.local(t.variableName)], color: 'var(--syn-variable)' },
+  { tag: [t.constant(t.variableName), t.standard(t.variableName)], color: 'var(--syn-constant)' },
+  { tag: [t.tagName], color: 'var(--syn-keyword)' },
+  { tag: [t.angleBracket], color: 'var(--faint)' },
+  { tag: [t.heading], color: 'var(--syn-keyword)', fontWeight: 'bold' },
   { tag: [t.emphasis], fontStyle: 'italic' },
   { tag: [t.strong], fontWeight: 'bold' },
-  { tag: [t.link, t.url], color: '#3794ff', textDecoration: 'underline' },
-  { tag: [t.monospace], color: '#ce9178' },
-  { tag: [t.punctuation, t.separator, t.bracket], color: '#cccccc' },
-  { tag: [t.operator], color: '#d4d4d4' },
-  { tag: [t.invalid], color: '#f44747' },
+  { tag: [t.link, t.url], color: 'var(--link)', textDecoration: 'underline' },
+  { tag: [t.monospace], color: 'var(--syn-string)' },
+  { tag: [t.punctuation, t.separator, t.bracket], color: 'var(--syn-punctuation)' },
+  { tag: [t.operator], color: 'var(--syn-operator)' },
+  { tag: [t.invalid], color: 'var(--failed)' },
 ])
 
 export const vscodeDark = [chrome, syntaxHighlighting(syntax)]
@@ -85,8 +92,8 @@ export function languageColours(language: Language): Extension {
   if (language.name !== 'yaml') return []
   const yaml = HighlightStyle.define(
     [
-      { tag: t.definition(t.propertyName), color: '#569cd6' },
-      { tag: t.content, color: '#ce9178' },
+      { tag: t.definition(t.propertyName), color: 'var(--syn-keyword)' },
+      { tag: t.content, color: 'var(--syn-string)' },
     ],
     { scope: language },
   )
