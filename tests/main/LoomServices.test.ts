@@ -373,20 +373,19 @@ describe('LoomServices with worktrees', () => {
   const start = (branch?: string) => handlers['jobs.create']({ projectId: projectId(), kind: 'chat', prompt: 'Fix it', branch })
 
   it('gives each new job the choices of the last one created or changed', async () => {
-    await expect(handlers['settings.chatChoices']()).resolves.toEqual({ model: null, effort: null, mode: 'auto' })
+    await expect(handlers['settings.chatChoices']()).resolves.toEqual({ model: 'opus', effort: 'medium', mode: 'auto' })
     const first = await start()
     expect(query.calls[0]?.options?.permissionMode).toBe('auto')
 
-    await handlers['jobs.create']({ projectId: projectId(), kind: 'chat', prompt: 'Go', model: 'opus', effort: 'high' })
-    await expect(handlers['settings.chatChoices']()).resolves.toEqual({ model: 'opus', effort: 'high', mode: 'auto' })
+    await handlers['jobs.create']({ projectId: projectId(), kind: 'chat', prompt: 'Go', model: 'sonnet', effort: 'high' })
+    await expect(handlers['settings.chatChoices']()).resolves.toEqual({ model: 'sonnet', effort: 'high', mode: 'auto' })
 
     const changed = await handlers['jobs.setChoices'](first.id, { mode: 'plan' })
-    expect(changed).toMatchObject({ model: null, effort: null, mode: 'plan' })
-    await expect(handlers['settings.chatChoices']()).resolves.toEqual({ model: null, effort: null, mode: 'plan' })
+    expect(changed).toMatchObject({ model: 'opus', effort: 'medium', mode: 'plan' })
+    await expect(handlers['settings.chatChoices']()).resolves.toEqual({ model: 'opus', effort: 'medium', mode: 'plan' })
 
     await start()
-    expect(query.calls.at(-1)?.options).toMatchObject({ permissionMode: 'plan' })
-    expect(query.calls.at(-1)?.options).not.toHaveProperty('model')
+    expect(query.calls.at(-1)?.options).toMatchObject({ permissionMode: 'plan', model: 'opus', effort: 'medium' })
   })
 
   it("keeps a job's mode when another job's mode changes", async () => {

@@ -270,6 +270,11 @@ export const EFFORT_LEVELS: readonly EffortLevel[] = ['low', 'medium', 'high', '
 
 export const isEffortLevel = (value: unknown): value is EffortLevel => EFFORT_LEVELS.includes(value as EffortLevel)
 
+/** What a job starts with before any choice is made: Opus at medium effort, in auto mode. */
+export const STARTING_MODEL = 'opus'
+export const STARTING_EFFORT: EffortLevel = 'medium'
+export const STARTING_CHOICES: ChatChoices = { model: STARTING_MODEL, effort: STARTING_EFFORT, mode: 'auto' }
+
 /** What a conversation runs with. Null model or effort: Claude Code's own default. */
 export interface ChatChoices {
   model: string | null

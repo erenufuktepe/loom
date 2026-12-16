@@ -10,8 +10,20 @@ describe('ChatChoicesSetting', () => {
     return { settings, choices: new ChatChoicesSetting(settings) }
   }
 
-  it("defaults to Claude Code's model and effort in auto mode", () => {
-    expect(setup().choices.get()).toEqual({ model: null, effort: null, mode: 'auto' })
+  it('starts on Opus at medium effort in auto mode', () => {
+    expect(setup().choices.get()).toEqual({ model: 'opus', effort: 'medium', mode: 'auto' })
+  })
+
+  it("moves choices stored on Claude Code's default to Opus at medium effort", () => {
+    const { settings, choices } = setup()
+    settings.set(ChatChoicesSetting.KEY, { model: null, effort: null, mode: 'plan' })
+    expect(choices.get()).toEqual({ model: 'opus', effort: 'medium', mode: 'plan' })
+  })
+
+  it('keeps no effort for a model picked without one', () => {
+    const { choices } = setup()
+    choices.set({ model: 'haiku', effort: null, mode: 'auto' })
+    expect(choices.get()).toEqual({ model: 'haiku', effort: null, mode: 'auto' })
   })
 
   it('stores the last choices', () => {
@@ -23,14 +35,14 @@ describe('ChatChoicesSetting', () => {
   it('falls back to the old approval mode setting when no choices are stored', () => {
     const { settings, choices } = setup()
     settings.set('jobs.approvalMode', 'acceptEdits')
-    expect(choices.get()).toEqual({ model: null, effort: null, mode: 'acceptEdits' })
+    expect(choices.get()).toEqual({ model: 'opus', effort: 'medium', mode: 'acceptEdits' })
   })
 
   it('reads unknown stored values as defaults', () => {
     const { settings, choices } = setup()
     settings.set('jobs.approvalMode', 'default')
     settings.set(ChatChoicesSetting.KEY, { model: 42, effort: 'huge', mode: 'bypassPermissions' })
-    expect(choices.get()).toEqual({ model: null, effort: null, mode: 'default' })
+    expect(choices.get()).toEqual({ model: 'opus', effort: 'medium', mode: 'default' })
   })
 
   it('refuses modes and efforts it does not offer', () => {

@@ -33,6 +33,7 @@ import type {
   SkillInfo,
   TranscriptEntry,
 } from '@shared/models'
+import { STARTING_CHOICES } from '@shared/models'
 import { costVisibleFor, errorText, type AuthView } from './hosts'
 import { compareKey, isDirty, toCompareFile, type ChangeRef, type CompareFile } from './compare'
 import { closeTabs, closesWithProject, latestJobId, newChatProjectId, openTab, sameScope, tabKey, tabScope, type EditorTab } from './editors'
@@ -351,7 +352,7 @@ const WORK_PANE_KEY = 'loom.workPane'
 const WATCH_KEY = 'loom.watch'
 const WORK_DIFF_LAYOUT_KEY = 'loom.workDiffLayout'
 
-const DEFAULT_CHOICES: ChatChoices = { model: null, effort: null, mode: 'auto' }
+const DEFAULT_CHOICES: ChatChoices = STARTING_CHOICES
 
 export function jobScope(job: Job): CompareScope {
   return job.worktree ? { kind: 'job', id: job.id } : { kind: 'project', id: job.projectId }

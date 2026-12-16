@@ -51,8 +51,9 @@ describe('withModel', () => {
     )
   })
 
-  it('leaves no effort as it is', () => {
-    expect(withModel(choices(), 'opus', models)).toEqual(choices({ model: 'opus' }))
+  it('fills in medium effort when the new model has it', () => {
+    expect(withModel(choices(), 'opus', models)).toEqual(choices({ model: 'opus', effort: 'medium' }))
+    expect(withModel(choices({ effort: 'max' }), 'default', models)).toEqual(choices({ model: 'default', effort: 'medium' }))
   })
 })
 

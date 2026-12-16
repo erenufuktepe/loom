@@ -1,4 +1,11 @@
-import { isApprovalMode, isEffortLevel, type ApprovalMode, type ChatChoices } from '@shared/models'
+import {
+  isApprovalMode,
+  isEffortLevel,
+  STARTING_EFFORT,
+  STARTING_MODEL,
+  type ApprovalMode,
+  type ChatChoices,
+} from '@shared/models'
 import type { SettingsStore } from './SettingsStore'
 
 /** The model, effort and mode a new job starts with: the last ones a job was created or changed with. */
@@ -12,9 +19,11 @@ export class ChatChoicesSetting {
   get(): ChatChoices {
     const stored = this.settings.get<unknown>(ChatChoicesSetting.KEY)
     const choices = (stored && typeof stored === 'object' ? stored : {}) as Record<string, unknown>
+    // No model stored, or Claude Code's default from before Loom picked one: Opus, with its starting effort.
+    const model = typeof choices.model === 'string' ? choices.model : STARTING_MODEL
     return {
-      model: typeof choices.model === 'string' ? choices.model : null,
-      effort: isEffortLevel(choices.effort) ? choices.effort : null,
+      model,
+      effort: isEffortLevel(choices.effort) ? choices.effort : model === STARTING_MODEL ? STARTING_EFFORT : null,
       mode: isApprovalMode(choices.mode) ? choices.mode : this.oldMode(),
     }
   }

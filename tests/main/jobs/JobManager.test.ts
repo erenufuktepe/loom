@@ -369,10 +369,14 @@ describe('JobManager', () => {
     const withChoices = (choices: ChatChoices) =>
       new JobManager({ jobs, projects, broker, createSession: sessions.factory, emit: () => {}, chatChoices: () => choices, timers })
 
-    it("opens sessions in auto mode with Claude Code's model and effort unless told otherwise", () => {
+    it('opens sessions on Opus at medium effort in auto mode unless told otherwise', () => {
       const job = chat('a')
-      expect(job).toMatchObject({ model: null, effort: null, mode: 'auto' })
-      expect(sessions.last().config).toMatchObject({ permissionMode: 'auto' })
+      expect(job).toMatchObject({ model: 'opus', effort: 'medium', mode: 'auto' })
+      expect(sessions.last().config).toMatchObject({ permissionMode: 'auto', model: 'opus', effort: 'medium' })
+    })
+
+    it("leaves Claude Code's own model and effort to a job created with none", () => {
+      manager.create({ projectId, kind: 'chat', prompt: 'a', model: null, effort: null })
       expect(sessions.last().config).not.toHaveProperty('model')
       expect(sessions.last().config).not.toHaveProperty('effort')
     })

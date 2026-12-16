@@ -1,5 +1,6 @@
 import {
   isApprovalMode,
+  STARTING_CHOICES,
   type ApprovalMode,
   type ChatChoices,
   type Job,
@@ -57,7 +58,6 @@ export interface JobManagerDeps {
   now?: () => number
 }
 
-const DEFAULT_CHOICES: ChatChoices = { model: null, effort: null, mode: 'auto' }
 
 const realTimers: Timers = {
   set: (callback, ms) => setTimeout(callback, ms),
@@ -302,7 +302,7 @@ export class JobManager {
   }
 
   private lastChoices(): ChatChoices {
-    return this.deps.chatChoices?.() ?? DEFAULT_CHOICES
+    return this.deps.chatChoices?.() ?? STARTING_CHOICES
   }
 
   private startTurn(jobId: string, text: string): void {

@@ -1,4 +1,4 @@
-import type { ApprovalMode, ChatChoices, EffortLevel, Job, ModelOption } from '@shared/models'
+import { STARTING_EFFORT, type ApprovalMode, type ChatChoices, type EffortLevel, type Job, type ModelOption } from '@shared/models'
 
 /** Claude Code lists its default model under this value; it's the same choice as no model. */
 const DEFAULT_MODEL = 'default'
@@ -8,9 +8,15 @@ export function effortsFor(models: ModelOption[], model: string | null): EffortL
   return models.find((option) => option.value === (model ?? DEFAULT_MODEL))?.efforts ?? []
 }
 
-/** Choices with another model, dropping an effort that model doesn't support. */
+/** Choices with another model: an effort it doesn't support becomes medium where it has that, else none. */
 export function withModel(choices: ChatChoices, model: string | null, models: ModelOption[]): ChatChoices {
-  const effort = choices.effort && effortsFor(models, model).includes(choices.effort) ? choices.effort : null
+  const supported = effortsFor(models, model)
+  const effort =
+    choices.effort && supported.includes(choices.effort)
+      ? choices.effort
+      : supported.includes(STARTING_EFFORT)
+        ? STARTING_EFFORT
+        : null
   return { ...choices, model, effort }
 }
 

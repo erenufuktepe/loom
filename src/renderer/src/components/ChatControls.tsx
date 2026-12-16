@@ -44,7 +44,8 @@ export function ChatControls({ choices, models, onChoices }: Props) {
           onChoices({ model: next.model, effort: next.effort })
         }}
       >
-        <option value={DEFAULT_VALUE}>Default</option>
+        {/* Only older jobs still run on Claude Code's own default; new ones start on Opus. */}
+        {choices.model === null && <option value={DEFAULT_VALUE}>Default</option>}
         {offered.map((option) => (
           <option key={option.value} value={option.value} title={option.description}>
             {option.displayName}
@@ -62,7 +63,7 @@ export function ChatControls({ choices, models, onChoices }: Props) {
             onChoices({ effort: isEffortLevel(value) ? value : null })
           }}
         >
-          <option value={DEFAULT_VALUE}>Default effort</option>
+          {choices.effort === null && <option value={DEFAULT_VALUE}>Default effort</option>}
           {effortOptions.map((level) => (
             <option key={level} value={level}>
               {EFFORT_LABELS[level]}
