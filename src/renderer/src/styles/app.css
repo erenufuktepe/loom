@@ -1471,6 +1471,13 @@ button.app-nav:hover:not(:disabled) {
   font-size: 11.5px;
   color: var(--muted);
 }
+button.app-job {
+  box-shadow: inset 2px 0 0 var(--repo-colour);
+}
+.app-job-repo {
+  font-weight: 600;
+  color: var(--repo-colour);
+}
 .app-repo-row {
   position: relative;
 }

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, type CSSProperties } from 'react'
 import type { Job } from '@shared/models'
 import { sidebarGroups } from '../state/home'
+import { projectDisplayName } from '../state/history'
 import { connectionText, needsStart } from '../state/hosts'
 import { agentsLabel } from '../state/agents'
 import { jobLabel } from '../state/jobLabel'
@@ -102,15 +103,24 @@ function JobRow({ job, delay }: { job: Job; delay?: string }) {
   const activity = useLoom((s) => s.activities[job.id])
   const agents = useLoom((s) => s.agents[job.id]?.length ?? 0)
   const on = useLoom((s) => !s.homeOpen && s.activeJobId === job.id)
-  const repo = useLoom((s) => projectById(s, job.projectId)?.name)
+  const repo = useLoom((s) => projectDisplayName(projectById(s, job.projectId)))
   const openJob = useLoom((s) => s.openJob)
   const label = jobLabel(job, activity)
   return (
-    <button className={`app-job${on ? ' on' : ''}`} onClick={() => void openJob(job.id)} title={job.title}>
+    <button
+      className={`app-job${on ? ' on' : ''}`}
+      style={{ '--repo-colour': projectColour(job.projectId) } as CSSProperties}
+      onClick={() => void openJob(job.id)}
+      title={job.title}
+    >
       {delay ? <WorkingIcon title={label.line} delay={delay} /> : <StatusDot status={job.status} title={label.line} />}
       <span className="app-job-text">
         <span className="app-job-title">{job.title}</span>
-        <span className="app-job-sub">{[repo, label.short].filter(Boolean).join(' · ')}</span>
+        <span className="app-job-sub">
+          {repo && <span className="app-job-repo">{repo}</span>}
+          {repo && label.short && ' · '}
+          {label.short}
+        </span>
       </span>
       {agents > 0 && (
         <span className="app-job-agents" title={agentsLabel(agents)}>
