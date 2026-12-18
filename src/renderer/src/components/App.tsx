@@ -37,7 +37,7 @@ function Workbench() {
   )
 }
 
-/** Ctrl/Cmd+B sidebar, Ctrl/Cmd+Shift+H Home, Ctrl/Cmd+W close tab. */
+/** Ctrl/Cmd+B sidebar, Ctrl/Cmd+Shift+H Home, Ctrl/Cmd+K Chats, Ctrl/Cmd+W close tab. */
 function useShortcuts() {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -50,6 +50,7 @@ function useShortcuts() {
       }
       if (key === 'b' && !event.shiftKey && !event.altKey) run(state.toggleSideBar)
       else if (key === 'h' && event.shiftKey) run(state.showHome)
+      else if (key === 'k' && !event.shiftKey && !event.altKey) run(() => state.showHistory())
       else if (key === 'w' && state.activeTab && !state.homeOpen) run(() => state.closeTab(state.activeTab!))
     }
     window.addEventListener('keydown', onKeyDown)

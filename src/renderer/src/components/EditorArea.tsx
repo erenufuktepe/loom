@@ -12,6 +12,7 @@ import { DraftChat } from './DraftChat'
 import { GeneralChat } from './GeneralChat'
 import { JobWorkspace } from './JobWorkspace'
 import { BoardView } from './BoardView'
+import { HistoryView } from './HistoryView'
 import { WatchView } from './WatchView'
 import { ReposView } from './ReposView'
 
@@ -104,9 +105,10 @@ function TabLabel({ tab, projectId }: { tab: EditorTab; projectId: string | null
     case 'board':
     case 'watch':
     case 'repos':
+    case 'history':
       return (
         <span className="tab-label">
-          <span className="tab-name">{{ board: 'Board', watch: 'Watch', repos: 'Repos' }[tab.kind]}</span>
+          <span className="tab-name">{{ board: 'Board', watch: 'Watch', repos: 'Repos', history: 'Chats' }[tab.kind]}</span>
         </span>
       )
     case 'location-picker':
@@ -134,6 +136,8 @@ function TabContent({ tab }: { tab: EditorTab }) {
       return <WatchView />
     case 'repos':
       return <ReposView />
+    case 'history':
+      return <HistoryView />
     case 'new-job':
       return newJobProjectId ? (
         <NewJob key={`${newJobProjectId}:${newJobDraft?.jiraKey ?? ''}`} projectId={newJobProjectId} draft={newJobDraft} />

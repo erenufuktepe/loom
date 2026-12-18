@@ -25,7 +25,9 @@ export function AppSidebar() {
   const showBoard = useLoom((s) => s.showBoard)
   const showWatch = useLoom((s) => s.showWatch)
   const showRepos = useLoom((s) => s.showRepos)
+  const showHistory = useLoom((s) => s.showHistory)
   const reposOn = useLoom((s) => !s.homeOpen && s.activeTab === 'repos')
+  const historyOn = useLoom((s) => !s.homeOpen && s.activeTab === 'history')
   const watchOn = useLoom((s) => !s.homeOpen && s.activeTab === 'watch')
   const boardOn = useLoom((s) => !s.homeOpen && s.activeTab === 'board')
   const newGeneralChat = useLoom((s) => s.newGeneralChat)
@@ -61,6 +63,14 @@ export function AppSidebar() {
       </button>
       <button className={`app-nav${reposOn ? ' on' : ''}`} onClick={showRepos} aria-current={reposOn ? 'page' : undefined}>
         Repos
+      </button>
+      <button
+        className={`app-nav${historyOn ? ' on' : ''}`}
+        onClick={() => showHistory()}
+        aria-current={historyOn ? 'page' : undefined}
+        title="Every chat, with search (Ctrl/Cmd+K)"
+      >
+        Chats
       </button>
       <div className="app-sidebar-scroll">
         <JobGroup title="Needs you" jobs={groups.needsYou} />
@@ -113,7 +123,7 @@ function JobRow({ job, delay }: { job: Job; delay?: string }) {
 
 function RepoList() {
   const projects = useLoom((s) => s.projects)
-  const openProjectChat = useLoom((s) => s.openProjectChat)
+  const showHistory = useLoom((s) => s.showHistory)
   const newChat = useLoom((s) => s.newChat)
   const showLocationPicker = useLoom((s) => s.showLocationPicker)
   return (
@@ -133,8 +143,8 @@ function RepoList() {
         <div key={project.id} className="app-repo-row" style={{ '--repo-colour': projectColour(project.id) } as CSSProperties}>
           <button
             className="app-repo"
-            onClick={() => openProjectChat(project.id)}
-            title={`Open the latest conversation in ${project.name}`}
+            onClick={() => showHistory(project.id)}
+            title={`All chats in ${project.name}`}
           >
             <span className="app-repo-swatch" aria-hidden />
             {project.name}
