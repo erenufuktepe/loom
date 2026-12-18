@@ -6,6 +6,7 @@ import { AuthScreen } from './AuthScreen'
 import { EditorArea } from './EditorArea'
 import { ErrorBoundary } from './ErrorBoundary'
 import { HomeView } from './HomeView'
+import { isChatsShortcut } from '../state/history'
 import { StatusBar } from './StatusBar'
 
 // macOS puts the window buttons inside the window, so it gets VS Code's title bar strip to hold them.
@@ -37,7 +38,9 @@ function Workbench() {
   )
 }
 
-/** Ctrl/Cmd+B sidebar, Ctrl/Cmd+Shift+H Home, Ctrl/Cmd+K Chats, Ctrl/Cmd+W close tab. */
+const MAC = navigator.userAgent.includes('Mac')
+
+/** Ctrl/Cmd+B sidebar, Ctrl/Cmd+Shift+H Home, Ctrl+K (Cmd+K on macOS) Chats, Ctrl/Cmd+W close tab. */
 function useShortcuts() {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -50,7 +53,7 @@ function useShortcuts() {
       }
       if (key === 'b' && !event.shiftKey && !event.altKey) run(state.toggleSideBar)
       else if (key === 'h' && event.shiftKey) run(state.showHome)
-      else if (key === 'k' && !event.shiftKey && !event.altKey) run(() => state.showHistory())
+      else if (isChatsShortcut(event, MAC)) run(() => state.showHistory())
       else if (key === 'w' && state.activeTab && !state.homeOpen) run(() => state.closeTab(state.activeTab!))
     }
     window.addEventListener('keydown', onKeyDown)

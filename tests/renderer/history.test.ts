@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import type { Project } from '@shared/models'
-import { historyGroups, historyRepos, projectDisplayName, type HistoryFilter } from '../../src/renderer/src/state/history'
+import {
+  historyChips,
+  historyGroups,
+  historyRepos,
+  isChatsShortcut,
+  projectDisplayName,
+  type HistoryFilter,
+} from '../../src/renderer/src/state/history'
 import { fakeJob } from '../fixtures'
 
 const project = (id: string, name = id): Project => ({ id, name, path: `/r/${id}`, createdAt: 1, rootId: null, hostId: null })
@@ -95,5 +102,49 @@ describe('historyRepos', () => {
     const p2 = project('p2')
     const jobs = [fakeJob('a', { projectId: 'p1', updatedAt: 5 }), fakeJob('b', { projectId: 'p2', updatedAt: 9 })]
     expect(historyRepos(jobs, [p1, p2, project('p3')])).toEqual([p2, p1])
+  })
+})
+
+describe('historyChips', () => {
+  const p1 = project('p1')
+  const p2 = project('p2')
+  const jobs = [fakeJob('a', { projectId: 'p1', updatedAt: 5 })]
+
+  it('shows none with one repo and no repo picked', () => {
+    expect(historyChips(jobs, [p1, p2], null)).toEqual([])
+  })
+
+  it('keeps a picked repo without jobs as a chip, so All stays reachable', () => {
+    expect(historyChips(jobs, [p1, p2], 'p2')).toEqual([p2, p1])
+  })
+
+  it('still offers All (an empty list, but shown) when the picked repo is gone', () => {
+    expect(historyChips(jobs, [p1, p2], 'gone')).toEqual([p1])
+  })
+
+  it('lists repos with jobs as historyRepos does when there are several', () => {
+    const more = [...jobs, fakeJob('b', { projectId: 'p2', updatedAt: 9 })]
+    expect(historyChips(more, [p1, p2], null)).toEqual([p2, p1])
+  })
+})
+
+describe('isChatsShortcut', () => {
+  const key = (patch: Partial<KeyboardEvent>) =>
+    ({ key: 'k', ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, ...patch }) as KeyboardEvent
+
+  it('is Cmd+K on macOS, never Ctrl+K (that deletes to the line end in text)', () => {
+    expect(isChatsShortcut(key({ metaKey: true }), true)).toBe(true)
+    expect(isChatsShortcut(key({ ctrlKey: true }), true)).toBe(false)
+  })
+
+  it('is Ctrl+K elsewhere', () => {
+    expect(isChatsShortcut(key({ ctrlKey: true }), false)).toBe(true)
+    expect(isChatsShortcut(key({ key: 'K', ctrlKey: true }), false)).toBe(true)
+  })
+
+  it('ignores Shift or Alt and other keys', () => {
+    expect(isChatsShortcut(key({ ctrlKey: true, shiftKey: true }), false)).toBe(false)
+    expect(isChatsShortcut(key({ metaKey: true, altKey: true }), true)).toBe(false)
+    expect(isChatsShortcut(key({ key: 'j', ctrlKey: true }), false)).toBe(false)
   })
 })

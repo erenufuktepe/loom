@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, type CSSProperties } from 'react'
 import type { Job, Project } from '@shared/models'
-import { historyGroups, historyRepos, projectDisplayName } from '../state/history'
+import { historyChips, historyGroups, projectDisplayName } from '../state/history'
 import { projectColour } from '../state/projectColour'
 import { useLoom } from '../state/store'
 import { timeAgo } from '../state/timeAgo'
@@ -15,6 +15,7 @@ export function HistoryView() {
   const filter = useLoom((s) => s.historyFilter)
   const focus = useLoom((s) => s.historyFocus)
   const setFilter = useLoom((s) => s.setHistoryFilter)
+  const newChat = useLoom((s) => s.newChat)
   const now = useNow(60_000)
   const input = useRef<HTMLInputElement>(null)
   useEffect(() => input.current?.focus(), [focus])
@@ -22,7 +23,7 @@ export function HistoryView() {
   const listed = useMemo(() => [...projects, ...generalProjects], [projects, generalProjects])
   const allJobs = useMemo(() => Object.values(jobs), [jobs])
   const byId = useMemo(() => new Map(listed.map((project) => [project.id, project])), [listed])
-  const repos = useMemo(() => historyRepos(allJobs, listed), [allJobs, listed])
+  const repos = useMemo(() => historyChips(allJobs, listed, filter.projectId), [allJobs, listed, filter.projectId])
   const groups = useMemo(() => historyGroups(allJobs, listed, filter, now), [allJobs, listed, filter, now])
   const any = allJobs.some((job) => byId.has(job.projectId))
   const chosen = filter.projectId ? byId.get(filter.projectId) : undefined
@@ -47,7 +48,7 @@ export function HistoryView() {
           }}
         />
       </header>
-      {repos.length > 1 && (
+      {repos.length > 0 && (
         <div className="history-chips" role="group" aria-label="Repo">
           <button className="history-chip" aria-pressed={filter.projectId === null} onClick={() => setFilter({ projectId: null })}>
             All
@@ -76,13 +77,16 @@ export function HistoryView() {
           </section>
         ))}
         {groups.length === 0 && (
-          <p className="muted history-empty">
+          <div className="muted history-empty">
             {!any
               ? 'No chats yet. Start one with New job.'
               : filter.query.trim()
                 ? `Nothing matches "${filter.query.trim()}".`
-                : `No chats in ${projectDisplayName(chosen) || 'this repo'}.`}
-          </p>
+                : `No chats in ${projectDisplayName(chosen) || 'this repo'} yet.`}
+            {chosen && !filter.query.trim() && projects.some((project) => project.id === chosen.id) && (
+              <button onClick={() => newChat(chosen.id)}>New chat in {projectDisplayName(chosen)}</button>
+            )}
+          </div>
         )}
       </div>
     </section>

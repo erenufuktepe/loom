@@ -68,3 +68,20 @@ export function historyRepos(jobs: Job[], projects: Project[]): Project[] {
     .filter((project) => latest.has(project.id))
     .sort((a, b) => latest.get(b.id)! - latest.get(a.id)!)
 }
+
+/**
+ * The repo chips to show (All comes first in the view): none with one repo and none picked, since they'd filter
+ * nothing; otherwise the repos with jobs, with a picked repo that has none in front, so All can always undo it.
+ */
+export function historyChips(jobs: Job[], projects: Project[], picked: string | null): Project[] {
+  const repos = historyRepos(jobs, projects)
+  const extra = projects.find((project) => project.id === picked && !repos.includes(project))
+  const chips = extra ? [extra, ...repos] : repos
+  return picked === null && chips.length < 2 ? [] : chips
+}
+
+/** Ctrl/Cmd+K: Cmd on macOS only, where Ctrl+K deletes to the end of the line in text fields and editors. */
+export function isChatsShortcut(event: KeyboardEvent, mac: boolean): boolean {
+  if (event.key.toLowerCase() !== 'k' || event.shiftKey || event.altKey) return false
+  return mac ? event.metaKey : event.ctrlKey
+}
