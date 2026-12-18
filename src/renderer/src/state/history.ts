@@ -1,0 +1,70 @@
+import type { Job, Project } from '@shared/models'
+
+/** The Chats page's filter: words to find, and one project or all. */
+export interface HistoryFilter {
+  query: string
+  projectId: string | null
+}
+
+export type HistoryGroupTitle = 'Today' | 'Yesterday' | 'This week' | 'Earlier'
+
+export interface HistoryGroup {
+  title: HistoryGroupTitle
+  jobs: Job[]
+}
+
+const GENERAL_PREFIX = 'General · '
+
+/** A project's name as rows show it: a general chat's project by its folder alone. */
+export function projectDisplayName(project: Project | undefined): string {
+  if (!project) return ''
+  return project.name.startsWith(GENERAL_PREFIX) ? project.name.slice(GENERAL_PREFIX.length) : project.name
+}
+
+/**
+ * Every job of `projects` (the visible and general lists, so hidden ones and the standup's never show) that
+ * matches `filter`, newest first, under Today / Yesterday / This week / Earlier. Each word of the query must
+ * appear in the title, project name, branch or Jira key.
+ */
+export function historyGroups(jobs: Job[], projects: Project[], filter: HistoryFilter, now: number): HistoryGroup[] {
+  const byId = new Map(projects.map((project) => [project.id, project]))
+  const words = filter.query.toLowerCase().split(/\s+/).filter(Boolean)
+  const matches = (job: Job) => {
+    const text = [job.title, projectDisplayName(byId.get(job.projectId)), job.worktree?.branch, job.jiraKey]
+      .filter(Boolean)
+      .join('\n')
+      .toLowerCase()
+    return words.every((word) => text.includes(word))
+  }
+  const shown = jobs
+    .filter((job) => byId.has(job.projectId) && (filter.projectId === null || job.projectId === filter.projectId))
+    .filter(matches)
+    .sort((a, b) => b.updatedAt - a.updatedAt)
+
+  const today = new Date(now)
+  today.setHours(0, 0, 0, 0)
+  const daysBack = (days: number) => new Date(today).setDate(today.getDate() - days)
+  const starts: [HistoryGroupTitle, number][] = [
+    ['Today', today.getTime()],
+    ['Yesterday', daysBack(1)],
+    ['This week', daysBack(6)],
+    ['Earlier', -Infinity],
+  ]
+  const groups: HistoryGroup[] = []
+  for (const job of shown) {
+    const title = starts.find(([, start]) => job.updatedAt >= start)![0]
+    const last = groups[groups.length - 1]
+    if (last?.title === title) last.jobs.push(job)
+    else groups.push({ title, jobs: [job] })
+  }
+  return groups
+}
+
+/** The projects that have jobs, the most recently used first: the Chats page's repo chips. */
+export function historyRepos(jobs: Job[], projects: Project[]): Project[] {
+  const latest = new Map<string, number>()
+  for (const job of jobs) latest.set(job.projectId, Math.max(latest.get(job.projectId) ?? -Infinity, job.updatedAt))
+  return projects
+    .filter((project) => latest.has(project.id))
+    .sort((a, b) => latest.get(b.id)! - latest.get(a.id)!)
+}
