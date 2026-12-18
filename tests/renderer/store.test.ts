@@ -1022,3 +1022,37 @@ describe('store subagents', () => {
     expect(useLoom.getState().agents).toEqual({})
   })
 })
+
+describe('store history', () => {
+  beforeEach(() => {
+    useLoom.setState({ tabs: [], activeTab: null, homeOpen: true, historyFilter: { query: '', projectId: null }, historyFocus: 0 })
+  })
+
+  it('opens the Chats tab and asks it to focus its search', () => {
+    useLoom.getState().showHistory()
+    const state = useLoom.getState()
+    expect(state.tabs).toEqual([{ kind: 'history' }])
+    expect(state.activeTab).toBe('history')
+    expect(state.homeOpen).toBe(false)
+    expect(state.historyFocus).toBe(1)
+  })
+
+  it('narrows to a repo and clears the search when given one', () => {
+    useLoom.getState().setHistoryFilter({ query: 'abc' })
+    useLoom.getState().showHistory('p1')
+    expect(useLoom.getState().historyFilter).toEqual({ query: '', projectId: 'p1' })
+  })
+
+  it('keeps the repo when the same one is picked again', () => {
+    useLoom.getState().showHistory('p1')
+    useLoom.getState().showHistory('p1')
+    expect(useLoom.getState().historyFilter).toEqual({ query: '', projectId: 'p1' })
+    expect(useLoom.getState().tabs).toEqual([{ kind: 'history' }])
+  })
+
+  it('keeps the filter when opened without a repo', () => {
+    useLoom.getState().setHistoryFilter({ projectId: 'p2', query: 'x' })
+    useLoom.getState().showHistory()
+    expect(useLoom.getState().historyFilter).toEqual({ query: 'x', projectId: 'p2' })
+  })
+})

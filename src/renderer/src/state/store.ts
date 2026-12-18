@@ -44,6 +44,7 @@ import { jobOfWorkKey, keyKept, NO_SELECTION, workKey, type WorkSelection } from
 import { toggleWatched, watchCandidates, watchedJobs } from './watch'
 import { readable } from './repos'
 import { jobForCard } from './home'
+import type { HistoryFilter } from './history'
 import { settlePending, withChoicesOf } from './chatChoices'
 
 export interface JobDraft {
@@ -136,6 +137,10 @@ export interface LoomState {
   roots: ProjectRoot[]
   /** Hidden projects general chats run in; their jobs show like any other. */
   generalProjects: Project[]
+  /** The Chats page's search and repo; kept while the app runs. */
+  historyFilter: HistoryFilter
+  /** Bumped each time Chats is asked for, so its search box takes focus again. */
+  historyFocus: number
   /** Where the next general chat runs: a linked folder's id, null for Loom's own folder, undefined to pick for you. */
   generalRootId: string | null | undefined
   jobs: Record<string, Job>
@@ -287,6 +292,9 @@ export interface LoomState {
   showWatch(): void
   /** Opens Repos: your repos by machine, and their chats started outside Loom. */
   showRepos(): void
+  /** Opens Chats with its search focused; a `projectId` (null = all) sets its repo and clears the search. */
+  showHistory(projectId?: string | null): void
+  setHistoryFilter(patch: Partial<HistoryFilter>): void
   /** Reads the branch and changed files of every repo Loom can read now (never connecting to a workspace). */
   refreshRepos(): void
   /** `loadKerberos` for this computer and every workspace. */
@@ -374,6 +382,8 @@ export const useLoom = create<LoomState>()((set, get) => ({
   projects: [],
   roots: [],
   generalProjects: [],
+  historyFilter: { query: '', projectId: null },
+  historyFocus: 0,
   generalRootId: undefined,
   jobs: {},
   transcripts: {},
@@ -869,6 +879,18 @@ export const useLoom = create<LoomState>()((set, get) => ({
   showRepos() {
     showTab(set, get, { kind: 'repos' })
     get().refreshRepos()
+  },
+
+  showHistory(projectId) {
+    showTab(set, get, { kind: 'history' })
+    set((state) => ({
+      historyFocus: state.historyFocus + 1,
+      ...(projectId === undefined ? {} : { historyFilter: { query: '', projectId } }),
+    }))
+  },
+
+  setHistoryFilter(patch) {
+    set((state) => ({ historyFilter: { ...state.historyFilter, ...patch } }))
   },
 
   refreshRepos() {

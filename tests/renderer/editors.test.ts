@@ -95,6 +95,11 @@ describe('windowTitle', () => {
     expect(windowTitle(job, jobTitle)).toBe('Fix the login — Loom')
     expect(windowTitle(board, jobTitle)).toBe('Board — Loom')
     expect(windowTitle({ kind: 'new-job' }, jobTitle)).toBe('New job — Loom')
+    expect(windowTitle({ kind: 'history' }, jobTitle)).toBe('Chats — Loom')
+  })
+
+  it('keys the Chats tab as history', () => {
+    expect(tabKey({ kind: 'history' })).toBe('history')
   })
 
   it('is just Loom with no tab or an unknown job', () => {

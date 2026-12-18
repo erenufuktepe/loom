@@ -14,6 +14,8 @@ export type EditorTab =
   | { kind: 'watch' }
   /** Your repos by machine. */
   | { kind: 'repos' }
+  /** Every job, newest first, with search and a repo filter (`state/history.ts`). */
+  | { kind: 'history' }
   /** Where to add a project (`project`) or link a folder of repos (`root`): this computer or a Coder workspace. */
   | { kind: 'location-picker'; mode: 'project' | 'root' }
 
@@ -33,6 +35,8 @@ export function tabKey(tab: EditorTab): string {
       return 'watch'
     case 'repos':
       return 'repos'
+    case 'history':
+      return 'history'
     case 'location-picker':
       return `location-picker:${tab.mode}`
   }
@@ -109,6 +113,8 @@ function tabName(tab: EditorTab, jobTitle: (jobId: string) => string | undefined
       return 'Watch'
     case 'repos':
       return 'Repos'
+    case 'history':
+      return 'Chats'
     case 'location-picker':
       return pickerTitle(tab.mode)
   }
