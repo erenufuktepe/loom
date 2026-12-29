@@ -12,8 +12,12 @@ describe('LoomServices with linked project folders', () => {
     repos: string[] | null = []
     failure: Error | null = null
     calls = 0
-    override listRepos(): Promise<string[] | null> {
+    /** Answers for one folder instead of the shared ones. */
+    readonly byRoot = new Map<string, () => Promise<string[] | null>>()
+    override listRepos(root: string): Promise<string[] | null> {
       this.calls++
+      const own = this.byRoot.get(root)
+      if (own) return own()
       if (this.failure) return Promise.reject(this.failure)
       return Promise.resolve(this.repos)
     }
@@ -117,6 +121,23 @@ describe('LoomServices with linked project folders', () => {
   it('a manual rescan fails when a local folder cannot be scanned', async () => {
     scanner.failure = new Error('EACCES: permission denied')
     await expect(handlers['projects.rescan']()).rejects.toThrow('EACCES')
+  })
+
+  it('scans folders side by side: a slow or failing one leaves the others alone', async () => {
+    const roots = services.projects
+    roots.addRoot('/bad')
+    roots.addRoot('/slow')
+    let finish: (repos: string[]) => void = () => {}
+    scanner.byRoot.set('/bad', () => Promise.reject(new Error('EIO')))
+    scanner.byRoot.set('/slow', () => new Promise((resolve) => (finish = resolve)))
+    scanner.repos = [...scanner.repos!, '/repos/new']
+    const scan = services.rescan(true)
+    await flush()
+    expect(roots.list().map((project) => project.path)).toContain('/repos/new')
+    finish(['/slow/late'])
+    await expect(scan).rejects.toThrow('EIO')
+    expect(roots.list().map((project) => project.path)).toContain('/slow/late')
+    expect(projectEvents()).toBe(2)
   })
 
   it('skips a root that is missing', async () => {

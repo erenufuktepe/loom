@@ -48,11 +48,14 @@ import { KubeConfigService } from './kube/KubeConfigService'
 import type { Machine, ProcessMachine } from './machines/Machine'
 import type { MachineRegistry, MachineTools } from './machines/MachineRegistry'
 import { checkRemoteClaude, killStale, remoteSpawner, type RemoteClaude } from './machines/remoteClaude'
+import { mapLimit } from './platform/mapLimit'
 import { ProjectStore } from './projects/ProjectStore'
 import { ChatChoicesSetting } from './settings/ChatChoicesSetting'
 import { SettingsStore } from './settings/SettingsStore'
 
 const RESCAN_INTERVAL_MS = 2000
+/** Linked folders scanned at once; each scan checks several repos at once itself. */
+const MAX_SCANS = 4
 /** Window focus retries a workspace it couldn't connect to at most this often. */
 const RECONNECT_INTERVAL_MS = 60_000
 
@@ -677,15 +680,26 @@ export class LoomServices {
   }
 
   private async scanRoots(): Promise<void> {
+    // Focus rescans never connect to a workspace, let alone start one: only already open connections are used.
+    const roots = this.projects.roots().filter((root) => this.machines.connected(root.hostId))
+    // A workspace connection lost meanwhile keeps the root's projects, like a missing folder; local errors surface.
+    const failure = await this.syncRoots(roots)
+    if (failure) throw failure.error
+  }
+
+  /** Scans the folders side by side, so a slow or failing one doesn't hold up the rest. Returns a local one's error. */
+  private async syncRoots(roots: ProjectRoot[]): Promise<{ error: unknown } | null> {
     let changed = false
-    for (const root of this.projects.roots()) {
-      // Focus rescans never connect to a workspace, let alone start one: only already open connections are used.
-      if (!this.machines.connected(root.hostId)) continue
-      // A workspace connection lost meanwhile keeps the root's projects, like a missing folder; local errors surface.
-      const synced = this.syncRoot(root)
-      if (await (root.hostId === null ? synced : synced.catch(() => false))) changed = true
-    }
+    let failure: { error: unknown } | null = null
+    await mapLimit(roots, MAX_SCANS, async (root) => {
+      try {
+        if (await this.syncRoot(root)) changed = true
+      } catch (error) {
+        if (root.hostId === null) failure ??= { error }
+      }
+    })
     if (changed) this.emitProjects()
+    return failure
   }
 
   /**
@@ -717,11 +731,7 @@ export class LoomServices {
     } catch {
       return
     }
-    let changed = false
-    for (const root of this.projects.roots().filter((item) => item.hostId === hostId)) {
-      if (await this.syncRoot(root).catch(() => false)) changed = true
-    }
-    if (changed) this.emitProjects()
+    await this.syncRoots(this.projects.roots().filter((root) => root.hostId === hostId))
   }
 
   private async syncRoot(root: ProjectRoot): Promise<boolean> {
