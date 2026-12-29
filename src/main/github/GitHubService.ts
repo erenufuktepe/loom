@@ -1,8 +1,36 @@
+import { execFile } from 'node:child_process'
 import type { GitHubPullRequests, PullRequest, ReviewPullRequest } from '@shared/models'
-import { CommandError, runCommand } from '../platform/runCommand'
+import { CommandError } from '../platform/runCommand'
 
 /** Runs `gh` with the given arguments and resolves with stdout. */
 export type GhRunner = (args: string[]) => Promise<string>
+
+/** gh has no timeout of its own, and one stuck on a dead network would keep every later refresh waiting. */
+const GH_TIMEOUT_MS = 30_000
+
+/**
+ * Runs `binary` (gh). gh fails when any part of an answer has an error (an organization that wants single sign-on, checks
+ * the login can't read) but prints the rest, so an answer with data counts.
+ */
+export function runGh(args: string[], binary = 'gh', timeout = GH_TIMEOUT_MS): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const options = { timeout, maxBuffer: 16 * 1024 * 1024, windowsHide: true, encoding: 'utf8' as const }
+    execFile(binary, args, options, (error, stdout, stderr) => {
+      if (!error || hasData(stdout)) return resolve(stdout)
+      if (error.code === 'ENOENT') return reject(new CommandError(`${binary} is not installed or not on PATH`, null, true))
+      if (error.killed) return reject(new CommandError(`GitHub didn't answer in ${timeout / 1000} s.`, null))
+      reject(new CommandError(stderr.trim() || error.message, typeof error.code === 'number' ? error.code : null))
+    })
+  })
+}
+
+function hasData(stdout: string): boolean {
+  try {
+    return Boolean((JSON.parse(stdout) as SearchResult | null)?.data?.viewer)
+  } catch {
+    return false
+  }
+}
 
 const OPEN = 'is:pr is:open archived:false sort:updated-desc'
 const SEARCHES = {
@@ -43,16 +71,17 @@ interface PrNode {
   repository: { nameWithOwner: string }
   author: { login: string } | null
   reviewDecision: string | null
-  latestReviews: { nodes: Review[] }
-  commits: { nodes: { commit: { statusCheckRollup: { state: string } | null } }[] }
+  /** Null when the login can't read them. */
+  latestReviews: { nodes: Review[] } | null
+  commits: { nodes: { commit: { statusCheckRollup: { state: string } | null } }[] } | null
 }
 
 interface SearchResult {
   data?: {
     viewer: { login: string }
-    mine: { nodes: PrNode[] }
-    requested: { nodes: PrNode[] }
-    reviewed: { nodes: PrNode[] }
+    mine: { nodes: PrNode[] } | null
+    requested: { nodes: PrNode[] } | null
+    reviewed: { nodes: PrNode[] } | null
   }
   errors?: { message: string }[]
 }
@@ -62,7 +91,7 @@ interface SearchResult {
  * so Loom needs no GitHub sign-in of its own. Covers every repository the login sees.
  */
 export class GitHubService {
-  constructor(private readonly gh: GhRunner = (args) => runCommand('gh', args)) {}
+  constructor(private readonly gh: GhRunner = (args) => runGh(args)) {}
 
   async pullRequests(): Promise<GitHubPullRequests> {
     try {
@@ -72,8 +101,8 @@ export class GitHubService {
       const { viewer, mine, requested, reviewed } = result.data
       return {
         state: 'ok',
-        mine: prs(mine.nodes).map(toPullRequest),
-        reviewing: mergeReviews(prs(requested.nodes), prs(reviewed.nodes), viewer.login),
+        mine: prs(mine).map(toPullRequest),
+        reviewing: mergeReviews(prs(requested), prs(reviewed), viewer.login),
       }
     } catch (error) {
       return unavailable(error)
@@ -81,9 +110,9 @@ export class GitHubService {
   }
 }
 
-/** Search results can hold nodes of other types as empty objects; keep the pull requests. */
-function prs(nodes: PrNode[]): PrNode[] {
-  return nodes.filter((node) => typeof node?.number === 'number')
+/** Search results can hold nodes of other types as empty objects, and nulls for ones the login can't read. */
+function prs(list: { nodes: PrNode[] } | null): PrNode[] {
+  return (list?.nodes ?? []).filter((node) => typeof node?.number === 'number')
 }
 
 /** Requested reviews first; a PR in both lists counts as requested (you were asked again). */
@@ -96,7 +125,7 @@ function mergeReviews(requested: PrNode[], reviewed: PrNode[], viewer: string): 
 }
 
 function myReview(pr: PrNode, viewer: string): ReviewPullRequest['review'] {
-  const state = pr.latestReviews.nodes.find((review) => review.author?.login === viewer)?.state
+  const state = pr.latestReviews?.nodes.find((review) => review.author?.login === viewer)?.state
   if (state === 'APPROVED') return 'approved'
   if (state === 'CHANGES_REQUESTED') return 'changes-requested'
   return 'commented'
@@ -104,7 +133,7 @@ function myReview(pr: PrNode, viewer: string): ReviewPullRequest['review'] {
 
 function toPullRequest(node: PrNode): PullRequest {
   const by = (state: string) =>
-    node.latestReviews.nodes.flatMap((review) => (review.state === state && review.author ? [review.author.login] : []))
+    (node.latestReviews?.nodes ?? []).flatMap((review) => (review.state === state && review.author ? [review.author.login] : []))
   const approvedBy = by('APPROVED')
   const changesRequestedBy = by('CHANGES_REQUESTED')
   return {
@@ -119,7 +148,7 @@ function toPullRequest(node: PrNode): PullRequest {
     reviewState: reviewState(node.reviewDecision, approvedBy, changesRequestedBy),
     approvedBy,
     changesRequestedBy,
-    checks: checks(node.commits.nodes[0]?.commit.statusCheckRollup?.state),
+    checks: checks(node.commits?.nodes[0]?.commit.statusCheckRollup?.state),
   }
 }
 

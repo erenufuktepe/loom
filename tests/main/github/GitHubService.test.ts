@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { GitHubService } from '../../../src/main/github/GitHubService'
+import { GitHubService, runGh } from '../../../src/main/github/GitHubService'
 import { CommandError } from '../../../src/main/platform/runCommand'
 
 const review = (login: string | null, state: string) => ({ state, author: login ? { login } : null })
@@ -133,6 +133,14 @@ describe('GitHubService', () => {
     expect(pr.approvedBy).toEqual([])
   })
 
+  it('lists the rest when GitHub leaves out what the login cannot read', async () => {
+    const mine = [null, node(1, { latestReviews: null, commits: null })]
+    const data = { viewer: { login: 'me' }, mine: { nodes: mine }, requested: null, reviewed: { nodes: [] } }
+    const result = await ok(() => Promise.resolve(JSON.stringify({ data, errors: [{ message: 'SAML' }] })))
+    expect(result.mine).toMatchObject([{ number: 1, reviewState: 'waiting', checks: null }])
+    expect(result.reviewing).toEqual([])
+  })
+
   it('passes GraphQL errors through', async () => {
     const service = new GitHubService(() => Promise.resolve(JSON.stringify({ errors: [{ message: 'Something went wrong' }] })))
     await expect(service.pullRequests()).resolves.toEqual({ state: 'unavailable', reason: 'error', message: 'Something went wrong' })
@@ -151,5 +159,25 @@ describe('GitHubService', () => {
   it('passes other gh errors through', async () => {
     const service = new GitHubService(() => Promise.reject(new CommandError('HTTP 502', 1)))
     await expect(service.pullRequests()).resolves.toEqual({ state: 'unavailable', reason: 'error', message: 'HTTP 502' })
+  })
+})
+
+describe('runGh', () => {
+  // Node stands in for gh: a real process with an exit code and output.
+  const run = (script: string, timeout?: number) => runGh(['-e', script], process.execPath, timeout)
+
+  it('takes an answer with data even when gh fails because part of it has an error', async () => {
+    const answer = JSON.stringify({ data: { viewer: { login: 'me' } }, errors: [{ message: 'SAML' }] })
+    await expect(run(`console.log(${JSON.stringify(answer)}); process.exitCode = 1`)).resolves.toContain('viewer')
+  })
+
+  it("fails with gh's own message and exit code when there is no data", async () => {
+    const failed = run(`console.log('{"data":null}'); console.error('bad credentials'); process.exitCode = 4`)
+    await expect(failed).rejects.toMatchObject({ message: 'bad credentials', exitCode: 4 })
+  })
+
+  it('gives up on a gh that never answers, and says when there is none', async () => {
+    await expect(run('setInterval(() => {}, 1000)', 200)).rejects.toThrow("GitHub didn't answer")
+    await expect(runGh([], 'loom-no-such-gh')).rejects.toMatchObject({ missing: true })
   })
 })
