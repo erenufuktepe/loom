@@ -1,17 +1,17 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { TranscriptEntry, TranscriptItem } from '@shared/models'
 import { toolSummary } from '@shared/toolSummary'
 import { agentCards } from '../state/agents'
 import { shownChoices } from '../state/chatChoices'
 import { formatDuration, jobLabel } from '../state/jobLabel'
 import { pendingToolIds } from '../state/pendingToolIds'
-import { followsBottom } from '../state/scroll'
+import { nearBottom } from '../state/scroll'
 import { projectById, useLoom } from '../state/store'
 import { useNow } from '../state/useNow'
 import { AgentCard } from './AgentCard'
 import { SentAttachments } from './Attachments'
 import { Composer } from './Composer'
-import { Markdown } from './Markdown'
+import { Markdown, StreamingMarkdown } from './Markdown'
 import { PermissionCard } from './PermissionCard'
 import { StatusLine } from './StatusLine'
 import { StoppedBanner } from './StoppedBanner'
@@ -20,6 +20,13 @@ import { TitleInput } from './TitleInput'
 type ToolResult = Extract<TranscriptItem, { kind: 'tool-result' }>
 
 const NONE: string[] = []
+
+/** Entries an opened conversation shows at once; the earlier ones render in the background right after. */
+const FIRST_ENTRIES = 60
+/** Entries per block: a new one only touches the last block. */
+const BLOCK_ENTRIES = 50
+/** Rows at the end always laid out, more than fill a screen: scrolling to the end needs their real height. */
+const LAID_OUT_ROWS = 60
 
 /** A job's title; a double click renames it. */
 export function JobTitle({ jobId, title, tag }: { jobId: string; title: string; tag: 'h1' | 'h2' }) {
@@ -61,7 +68,6 @@ export function JobConversation({ jobId }: { jobId: string }) {
   const job = useLoom((s) => s.jobs[jobId])
   const project = useLoom((s) => projectById(s, job?.projectId))
   const entries = useLoom((s) => s.transcripts[jobId])
-  const streaming = useLoom((s) => s.streaming[jobId] ?? '')
   const allPermissions = useLoom((s) => s.permissions)
   const permissions = useMemo(
     () => Object.values(allPermissions).filter((request) => request.jobId === jobId),
@@ -78,14 +84,29 @@ export function JobConversation({ jobId }: { jobId: string }) {
   const scroller = useRef<HTMLDivElement>(null)
 
   const count = entries?.length ?? 0
-  // Set once the conversation has been shown at its latest message.
-  const filled = useRef(false)
+  // False for the first render with entries, true in a background one that follows.
+  const whole = useDeferredValue(count > 0, false)
+  // An opened chat starts at the end; reading older messages isn't interrupted by new ones.
+  const following = useRef(true)
+  const follow = useCallback(() => {
+    const el = scroller.current
+    if (el && following.current) el.scrollTop = el.scrollHeight
+  }, [])
   useEffect(() => {
     const el = scroller.current
-    if (!el || count === 0) return
-    if (followsBottom(el, { firstFill: !filled.current })) el.scrollTop = el.scrollHeight
-    filled.current = true
-  }, [count, streaming, permissions.length])
+    if (!el) return
+    const note = () => {
+      following.current = nearBottom(el)
+    }
+    // Opening a tool call's output moves the end away without scrolling (`toggle` doesn't bubble, so capture it).
+    el.addEventListener('scroll', note, { passive: true })
+    el.addEventListener('toggle', note, true)
+    return () => {
+      el.removeEventListener('scroll', note)
+      el.removeEventListener('toggle', note, true)
+    }
+  }, [])
+  useLayoutEffect(follow, [follow, count, whole, permissions.length])
 
   if (!job) return null
 
@@ -94,12 +115,12 @@ export function JobConversation({ jobId }: { jobId: string }) {
       {/* The next message reconnects by itself once the workspace runs. */}
       <StoppedBanner hostId={project?.hostId ?? null} />
       <div className="transcript" ref={scroller}>
-        {entries ? <Transcript jobId={jobId} entries={entries} live={jobLabel(job, activity).live} agents={agents} /> : <p className="muted">Loading…</p>}
-        {streaming && (
-          <div className="msg assistant markdown streaming">
-            <Markdown text={streaming} />
-          </div>
+        {entries ? (
+          <Transcript jobId={jobId} entries={entries} whole={whole} live={jobLabel(job, activity).live} agents={agents} />
+        ) : (
+          <p className="muted">Loading…</p>
         )}
+        <StreamingReply jobId={jobId} onGrow={follow} />
         {permissions.map((request) => (
           <PermissionCard key={request.id} request={request} />
         ))}
@@ -117,18 +138,33 @@ export function JobConversation({ jobId }: { jobId: string }) {
   )
 }
 
+/** The reply being written. On its own, so a new word renders this and nothing else. */
+function StreamingReply({ jobId, onGrow }: { jobId: string; onGrow: () => void }) {
+  const text = useLoom((s) => s.streaming[jobId] ?? '')
+  useLayoutEffect(onGrow, [onGrow, text])
+  if (!text) return null
+  return (
+    <div className="msg assistant markdown streaming">
+      <StreamingMarkdown text={text} />
+    </div>
+  )
+}
+
 /**
+ * `whole`: false shows only the latest entries.
  * `live`: the job's turn is underway, so its tool calls without a result are still running.
  * `agents`: its subagents still running; each turn's subagents show as one card.
  */
-function Transcript({
+const Transcript = memo(function Transcript({
   jobId,
   entries,
+  whole,
   live,
   agents,
 }: {
   jobId: string
   entries: TranscriptEntry[]
+  whole: boolean
   live: boolean
   agents: string[]
 }) {
@@ -140,28 +176,43 @@ function Transcript({
   const running = useMemo(() => (live ? pendingToolIds(entries) : new Set<string>()), [entries, live])
   const { cards, hidden } = useMemo(() => agentCards(entries, new Set(agents)), [entries, agents])
 
-  return (
-    <>
-      {entries.map(({ seq, item }) => {
-        const card = cards.get(seq)
-        if (card) return <AgentCard key={seq} runs={card} />
-        if (hidden.has(seq)) return null
-        return <Item key={seq} jobId={jobId} item={item} results={results} running={running} />
-      })}
-    </>
-  )
-}
+  const blocks: { start: number; rows: ReactNode[] }[] = []
+  const first = whole ? 0 : Math.max(0, entries.length - FIRST_ENTRIES)
+  // Cut at fixed places, so a block keeps its rows as entries are added.
+  for (let start = first - (first % BLOCK_ENTRIES); start < entries.length; start += BLOCK_ENTRIES) {
+    const rows = entries.slice(start, start + BLOCK_ENTRIES).map(({ seq, item }) => {
+      const card = cards.get(seq)
+      if (card) return <AgentCard key={seq} runs={card} />
+      if (hidden.has(seq) || item.kind === 'tool-result') return null
+      if (item.kind !== 'tool-use') return <Item key={seq} jobId={jobId} item={item} />
+      return <Item key={seq} jobId={jobId} item={item} result={results.get(item.id)} running={running.has(item.id)} />
+    })
+    blocks.push({ start, rows })
+  }
+  let below = 0
+  const older = new Set<number>()
+  for (const { start, rows } of blocks.toReversed()) {
+    if (below >= LAID_OUT_ROWS) older.add(start)
+    below += rows.filter(Boolean).length
+  }
+  return blocks.map(({ start, rows }) => (
+    <div key={start} className={older.has(start) ? 'transcript-block older' : 'transcript-block'}>
+      {rows}
+    </div>
+  ))
+})
 
-function Item({
+const Item = memo(function Item({
   jobId,
   item,
-  results,
-  running,
+  result,
+  running = false,
 }: {
   jobId: string
   item: TranscriptItem
-  results: Map<string, ToolResult>
-  running: Set<string>
+  /** Of a tool call. */
+  result?: ToolResult
+  running?: boolean
 }) {
   switch (item.kind) {
     case 'user':
@@ -178,7 +229,7 @@ function Item({
         </div>
       )
     case 'tool-use':
-      return <ToolCall name={item.name} input={item.input} result={results.get(item.id)} running={running.has(item.id)} />
+      return <ToolCall name={item.name} input={item.input} result={result} running={running} />
     case 'tool-result':
       return null
     case 'result':
@@ -193,16 +244,18 @@ function Item({
     case 'agent-end':
       return null
   }
-}
+})
 
 function ToolCall({ name, input, result, running }: { name: string; input: unknown; result?: ToolResult; running: boolean }) {
   const summary = toolSummary(input)
   // Rows mount as the call starts, so the mount time is when it started running.
   const [startedAt] = useState(() => Date.now())
   const now = useNow(running)
+  // Input and output are only rendered once you open the row: most never are, and outputs are long.
+  const [opened, setOpened] = useState(false)
   return (
     <details className={result?.isError ? 'tool error' : 'tool'}>
-      <summary>
+      <summary onClick={() => setOpened(true)}>
         <span className="tool-mark" aria-hidden>
           ⏺
         </span>
@@ -210,8 +263,8 @@ function ToolCall({ name, input, result, running }: { name: string; input: unkno
         <span className="tool-summary">{summary}</span>
         {running && <span className="tool-running">⎿ running… {formatDuration(now - startedAt)}</span>}
       </summary>
-      <pre className="tool-io">{JSON.stringify(input, null, 2)}</pre>
-      {result && (
+      {opened && <pre className="tool-io">{JSON.stringify(input, null, 2)}</pre>}
+      {opened && result && (
         <pre className="tool-io">{result.text.length > 8000 ? `${result.text.slice(0, 8000)}\n…` : result.text}</pre>
       )}
     </details>

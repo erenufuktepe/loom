@@ -1,14 +1,16 @@
-import { useEffect, useMemo, useSyncExternalStore, type ComponentProps } from 'react'
+import { memo, useEffect, useMemo, useSyncExternalStore, type ComponentProps } from 'react'
 import ReactMarkdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { StyleModule } from 'style-mod'
 import { highlightSpans, loadedLanguage, requestLanguage, subscribeLanguages } from '../state/codeHighlight'
+import { markdownPieces } from '../state/markdownPieces'
 import { syntax } from './editorTheme'
 
 // The Dark+ classes are defined in a style module an editor mounts; a reply may show before any editor does.
 if (typeof document !== 'undefined' && syntax.module) StyleModule.mount(document, syntax.module)
 
 // Links open in the browser (main's window-open handler takes https only); raw HTML in the text stays text.
+const plugins = [remarkGfm]
 const components: Components = {
   a: ({ node: _node, ...props }: ComponentProps<'a'> & { node?: unknown }) => (
     <a {...props} target="_blank" rel="noreferrer" />
@@ -21,12 +23,17 @@ const components: Components = {
 }
 
 /** Claude's reply as Markdown: headings, lists, tables, code blocks and links, as Claude Code's terminal shows them. */
-export function Markdown({ text }: { text: string }) {
+export const Markdown = memo(function Markdown({ text }: { text: string }) {
   return (
-    <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
+    <ReactMarkdown remarkPlugins={plugins} components={components}>
       {text}
     </ReactMarkdown>
   )
+})
+
+/** A reply still being written: finished blocks keep their rendering, so only the last one is parsed again. */
+export function StreamingMarkdown({ text }: { text: string }) {
+  return markdownPieces(text).map((piece, index) => <Markdown key={index} text={piece} />)
 }
 
 /** A fenced block in its language's colours once that language has loaded; plain until then, or for unknown tags. */

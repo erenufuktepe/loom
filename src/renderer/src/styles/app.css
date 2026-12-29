@@ -719,6 +719,21 @@ kbd {
   flex-direction: column;
   gap: 10px;
 }
+/* Rows in blocks. Layout and paint skip the older ones while off screen, so a long conversation costs no more than a
+   short one. The height is a guess for a block not shown yet; `auto` then remembers the real one. */
+.transcript-block {
+  flex: none;
+  contain-intrinsic-size: auto 2000px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.transcript-block.older {
+  content-visibility: auto;
+}
+.transcript-block:empty {
+  display: none;
+}
 .msg {
   white-space: pre-wrap;
   overflow-wrap: anywhere;

@@ -1,15 +1,15 @@
 import { describe, expect, it } from 'vitest'
-import { followsBottom } from '../../src/renderer/src/state/scroll'
+import { nearBottom } from '../../src/renderer/src/state/scroll'
 
-describe('followsBottom', () => {
+describe('nearBottom', () => {
   const at = (scrollTop: number) => ({ scrollHeight: 2000, clientHeight: 500, scrollTop })
 
-  it('jumps to the latest message the first time a conversation fills in, wherever the view is', () => {
-    expect(followsBottom(at(0), { firstFill: true })).toBe(true)
+  it('is true at the end and a little above it', () => {
+    expect(nearBottom(at(1500))).toBe(true)
+    expect(nearBottom(at(1400))).toBe(true)
   })
 
-  it('after that, follows new messages only when the reader is near the bottom', () => {
-    expect(followsBottom(at(1400), { firstFill: false })).toBe(true)
-    expect(followsBottom(at(200), { firstFill: false })).toBe(false)
+  it('is false while reading older messages', () => {
+    expect(nearBottom(at(200))).toBe(false)
   })
 })

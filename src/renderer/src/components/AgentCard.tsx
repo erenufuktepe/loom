@@ -54,9 +54,12 @@ function AgentRow({ run }: { run: AgentRun }) {
   const steps = running ? run.steps.slice(-LIVE_STEPS) : run.steps
   const report = run.report && run.report.length > REPORT_LIMIT ? `${run.report.slice(0, REPORT_LIMIT)}\n…` : run.report
   const hasBody = steps.length > 0 || Boolean(report)
+  const open = running && steps.length > 0
+  // A closed row's report is only rendered once you open it.
+  const [opened, setOpened] = useState(false)
   return (
-    <details className={`agent-row ${run.state}`} open={running && steps.length > 0}>
-      <summary>
+    <details className={`agent-row ${run.state}`} open={open}>
+      <summary onClick={() => setOpened(true)}>
         <span className="agent-mark" aria-hidden>
           {MARKS[run.state]}
         </span>
@@ -64,7 +67,7 @@ function AgentRow({ run }: { run: AgentRun }) {
         <span className="agent-desc">{run.description || 'Subagent'}</span>
         <span className="agent-meta">{meta.join(' · ')}</span>
       </summary>
-      {hasBody && (
+      {hasBody && (open || opened) && (
         <div className="agent-body">
           {steps.length > 0 && (
             <ol className="agent-steps">
