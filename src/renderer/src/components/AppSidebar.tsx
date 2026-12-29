@@ -6,10 +6,12 @@ import { connectionText, needsStart } from '../state/hosts'
 import { agentsLabel } from '../state/agents'
 import { jobLabel } from '../state/jobLabel'
 import { projectColour } from '../state/projectColour'
+import { useOverlay } from '../state/overlay'
+import { IS_MAC, keysText } from '../state/shortcuts'
 import { projectById, useLoom } from '../state/store'
-import { KeyIcon, LinkFolderIcon, PlusIcon } from './Icons'
+import { useNow } from '../state/useNow'
+import { KeyIcon, LinkFolderIcon, PlusIcon, SearchIcon } from './Icons'
 import { HostDot, StatusDot } from './StatusDot'
-import { useNow } from './useNow'
 import { showsKerberos, ticketLabel } from '../state/kerberos'
 import { rowDelay, useTheme } from '../state/theme'
 import { ThemeEmblem } from './theme/ThemeEmblem'
@@ -33,7 +35,7 @@ export function AppSidebar() {
   const boardOn = useLoom((s) => !s.homeOpen && s.activeTab === 'board')
   const newGeneralChat = useLoom((s) => s.newGeneralChat)
   const generalProjects = useLoom((s) => s.generalProjects)
-  const now = useNow(60_000)
+  const now = useNow(true, 60_000)
   const groups = useMemo(
     () => sidebarGroups(Object.values(jobs), new Set([...projects, ...generalProjects].map((project) => project.id)), now),
     [jobs, projects, generalProjects, now],
@@ -48,6 +50,11 @@ export function AppSidebar() {
         <ThemeEmblem />
         Loom
       </div>
+      <button className="app-search" onClick={() => useOverlay.getState().show('palette')} title="Find a job, repo, page or action">
+        <SearchIcon size={14} />
+        Search…
+        <kbd>{keysText('Mod+P', IS_MAC)}</kbd>
+      </button>
       <button className="app-new-job" onClick={newGeneralChat}>
         New job
       </button>
@@ -69,7 +76,7 @@ export function AppSidebar() {
         className={`app-nav${historyOn ? ' on' : ''}`}
         onClick={() => showHistory()}
         aria-current={historyOn ? 'page' : undefined}
-        title="Every chat, with search (Ctrl/Cmd+K)"
+        title={`Every chat, with search (${keysText('Mod+K', IS_MAC)})`}
       >
         Chats
       </button>
@@ -108,7 +115,7 @@ function JobRow({ job, delay }: { job: Job; delay?: string }) {
   const label = jobLabel(job, activity)
   return (
     <button
-      className={`app-job${on ? ' on' : ''}`}
+      className={`app-job${on ? ' on' : ''}${job.unread ? ' unread' : ''}`}
       style={{ '--repo-colour': projectColour(job.projectId) } as CSSProperties}
       onClick={() => void openJob(job.id)}
       title={job.title}
@@ -127,6 +134,7 @@ function JobRow({ job, delay }: { job: Job; delay?: string }) {
           {agents}
         </span>
       )}
+      {job.unread && <span className="app-job-unread" role="img" title="Not opened yet" aria-label="Not opened yet" />}
     </button>
   )
 }
@@ -226,7 +234,7 @@ function Machines() {
 function KerberosKey({ hostId }: { hostId: string | null }) {
   const status = useLoom((s) => s.kerberos[hostId ?? 'local'])
   const showRepos = useLoom((s) => s.showRepos)
-  const now = useNow(30_000)
+  const now = useNow(true, 30_000)
   if (!showsKerberos(status) || !status?.ticket) return null
   const label = ticketLabel(status.ticket, now)
   const who = status.principal ?? status.ticket.principal

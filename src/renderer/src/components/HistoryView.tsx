@@ -5,8 +5,8 @@ import { foundChats, historyChips, historyGroups, projectDisplayName } from '../
 import { projectColour } from '../state/projectColour'
 import { useLoom } from '../state/store'
 import { timeAgo } from '../state/timeAgo'
+import { useNow } from '../state/useNow'
 import { StatusDot } from './StatusDot'
-import { useNow } from './useNow'
 
 /** Chats: every job, newest first, found by title, repo, branch, Jira key or what was said, or narrowed to one repo. */
 export function HistoryView() {
@@ -21,9 +21,14 @@ export function HistoryView() {
   const matches = useChatSearch((s) => s.matches)
   const searching = useChatSearch((s) => s.searching)
   const searchError = useChatSearch((s) => s.error)
-  const now = useNow(60_000)
+  const now = useNow(true, 60_000)
   const input = useRef<HTMLInputElement>(null)
   useEffect(() => input.current?.focus(), [focus])
+  const chips = useRef<HTMLDivElement>(null)
+  // A repo picked in the sidebar can be further down than the rows that show.
+  useEffect(() => {
+    chips.current?.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest' })
+  }, [filter.projectId])
 
   const listed = useMemo(() => [...projects, ...generalProjects], [projects, generalProjects])
   const allJobs = useMemo(() => Object.values(jobs), [jobs])
@@ -82,7 +87,7 @@ export function HistoryView() {
         />
       </header>
       {repos.length > 0 && (
-        <div className="history-chips" role="group" aria-label="Repo">
+        <div ref={chips} className="history-chips" role="group" aria-label="Repo">
           <button className="history-chip" aria-pressed={filter.projectId === null} onClick={() => setFilter({ projectId: null })}>
             All
           </button>
@@ -93,9 +98,10 @@ export function HistoryView() {
               aria-pressed={filter.projectId === project.id}
               style={{ '--repo-colour': projectColour(project.id) } as CSSProperties}
               onClick={() => setFilter({ projectId: project.id })}
+              title={projectDisplayName(project)}
             >
               <span className="app-repo-swatch" aria-hidden />
-              {projectDisplayName(project)}
+              <span className="history-chip-name">{projectDisplayName(project)}</span>
             </button>
           ))}
         </div>

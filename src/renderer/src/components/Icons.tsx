@@ -184,3 +184,10 @@ export const KeyIcon = (p: Props) => (
     <path d="M14.5 8.5l2.5 2.5" />
   </Icon>
 )
+
+export const SearchIcon = (p: Props) => (
+  <Icon {...p}>
+    <circle cx="11" cy="11" r="6.5" />
+    <path d="M16 16l4.5 4.5" />
+  </Icon>
+)

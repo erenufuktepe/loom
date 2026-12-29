@@ -3,8 +3,8 @@ import { errorText } from '../state/hosts'
 import { ticketLabel } from '../state/kerberos'
 import { useLoom } from '../state/store'
 import { timeAgo } from '../state/timeAgo'
+import { useNow } from '../state/useNow'
 import { ConfirmButton } from './ConfirmButton'
-import { useNow } from './useNow'
 
 /**
  * Kerberos on one machine: set up once (principal and password, stored encrypted by the OS), then Renew runs kinit.
@@ -20,7 +20,7 @@ export function KerberosRow({ hostId }: { hostId: string | null }) {
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const now = useNow(30_000)
+  const now = useNow(true, 30_000)
 
   const run = async (action: () => Promise<void>) => {
     setBusy(true)

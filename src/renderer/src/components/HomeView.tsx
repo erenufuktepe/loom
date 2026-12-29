@@ -3,13 +3,14 @@ import type { JiraCard, Job, PermissionRequest } from '@shared/models'
 import { homeHeadline, homeJiraCards, homeSections, jobForCard, permissionSummary } from '../state/home'
 import { hostLabel } from '../state/hosts'
 import { withAgents } from '../state/agents'
-import { formatDuration, jobLabel } from '../state/jobLabel'
+import { jobLabel } from '../state/jobLabel'
 import { homePullRequests } from '../state/prBadges'
 import { projectColour } from '../state/projectColour'
 import { projectById, useLoom } from '../state/store'
+import { useNow } from '../state/useNow'
 import { ConfirmButton } from './ConfirmButton'
+import { Elapsed } from './Elapsed'
 import { StandupPanel } from './StandupPanel'
-import { useNow } from './useNow'
 import { WorkingIndicator } from './theme/WorkingIndicator'
 import { WorkingBar } from './theme/WorkingBar'
 import { rowDelay } from '../state/theme'
@@ -23,7 +24,8 @@ export function HomeView() {
   const showNewJob = useLoom((s) => s.showNewJob)
   const newGeneralChat = useLoom((s) => s.newGeneralChat)
   const generalProjects = useLoom((s) => s.generalProjects)
-  const now = useNow(1000)
+  // For the date and the last day's jobs; the timers tick by themselves.
+  const now = useNow(true, 60_000)
   const sections = useMemo(
     () => homeSections(Object.values(jobs), new Set([...projects, ...generalProjects].map((project) => project.id)), now),
     [jobs, projects, generalProjects, now],
@@ -49,7 +51,7 @@ export function HomeView() {
       {attention > 0 && (
         <HomeSection title="Needs you" count={attention} tone="attention">
           {sections.needsYou.map((job) => (
-            <AskRows key={job.id} job={job} now={now} />
+            <AskRows key={job.id} job={job} />
           ))}
           {sections.failed.map((job) => (
             <FailedRow key={job.id} job={job} />
@@ -62,7 +64,7 @@ export function HomeView() {
           <HomeSection title="Working" count={sections.working.length}>
             {sections.working.length === 0 && <p className="home-empty">No job is working right now.</p>}
             {sections.working.map((job, index) => (
-              <WorkingRow key={job.id} job={job} now={now} index={index} />
+              <WorkingRow key={job.id} job={job} index={index} />
             ))}
           </HomeSection>
           {sections.ready.length > 0 && (
@@ -116,31 +118,29 @@ function useRepo(job: Job): { name: string; host: string; style: CSSProperties }
 }
 
 /** One row per pending approval of the job, answered in place. */
-function AskRows({ job, now }: { job: Job; now: number }) {
+function AskRows({ job }: { job: Job }) {
   const permissions = useLoom((s) => s.permissions)
   const requests = useMemo(() => Object.values(permissions).filter((request) => request.jobId === job.id), [permissions, job.id])
-  if (requests.length === 0) return <AskRow job={job} request={null} now={now} />
+  if (requests.length === 0) return <AskRow job={job} request={null} />
   return (
     <>
       {requests.map((request) => (
-        <AskRow key={request.id} job={job} request={request} now={now} />
+        <AskRow key={request.id} job={job} request={request} />
       ))}
     </>
   )
 }
 
-function AskRow({ job, request, now }: { job: Job; request: PermissionRequest | null; now: number }) {
+function AskRow({ job, request }: { job: Job; request: PermissionRequest | null }) {
   const respond = useLoom((s) => s.respond)
   const openJob = useLoom((s) => s.openJob)
   const repo = useRepo(job)
-  const since = ` · waiting ${formatDuration(now - job.updatedAt)}`
   return (
     <div className="home-row is-ask" role="alertdialog" aria-label={`${job.title}: allow ${request?.toolName ?? 'tool'}?`}>
       <span className="home-pulse" aria-hidden />
       <div className="home-row-text">
         <span className="home-row-meta">
-          <strong>{job.title}</strong> · {repo.name} on {repo.host}
-          {since}
+          <strong>{job.title}</strong> · {repo.name} on {repo.host} · waiting <Elapsed since={job.updatedAt} />
         </span>
         {request && (
           <code className="home-command">
@@ -148,20 +148,22 @@ function AskRow({ job, request, now }: { job: Job; request: PermissionRequest | 
           </code>
         )}
       </div>
-      {request && (
-        <>
-          <button className="primary" onClick={() => void respond(request.id, 'allow')}>
-            Allow
-          </button>
-          <button onClick={() => void respond(request.id, 'allow-session')} title={`Allow ${request.toolName} for the rest of this job`}>
-            For this job
-          </button>
-          <button onClick={() => void respond(request.id, 'deny')}>Deny</button>
-        </>
-      )}
-      <button className="ghost" onClick={() => void openJob(job.id)}>
-        Open ›
-      </button>
+      <span className="home-ask-actions">
+        {request && (
+          <>
+            <button className="primary" onClick={() => void respond(request.id, 'allow')}>
+              Allow
+            </button>
+            <button onClick={() => void respond(request.id, 'allow-session')} title={`Allow ${request.toolName} for the rest of this job`}>
+              For this job
+            </button>
+            <button onClick={() => void respond(request.id, 'deny')}>Deny</button>
+          </>
+        )}
+        <button className="ghost" onClick={() => void openJob(job.id)}>
+          Open ›
+        </button>
+      </span>
     </div>
   )
 }
@@ -183,7 +185,7 @@ function FailedRow({ job }: { job: Job }) {
   )
 }
 
-function WorkingRow({ job, now, index }: { job: Job; now: number; index: number }) {
+function WorkingRow({ job, index }: { job: Job; index: number }) {
   const activity = useLoom((s) => s.activities[job.id])
   const agents = useLoom((s) => s.agents[job.id]?.length ?? 0)
   const openJob = useLoom((s) => s.openJob)
@@ -201,7 +203,7 @@ function WorkingRow({ job, now, index }: { job: Job; now: number; index: number 
       </span>
       <span className="home-row-side">{repo.host}</span>
       {job.status === 'running' && <WorkingBar delay={rowDelay(index)} />}
-      <span className="home-timer">{job.turnStartedAt ? formatDuration(now - job.turnStartedAt) : ''}</span>
+      <span className="home-timer">{job.turnStartedAt && <Elapsed since={job.turnStartedAt} />}</span>
     </button>
   )
 }
