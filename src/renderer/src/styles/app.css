@@ -581,6 +581,23 @@ kbd {
   border-bottom: 1px solid var(--warn-line);
   color: var(--text-strong);
 }
+/* A failed action's reason, above the status bar */
+.problem-notice {
+  position: fixed;
+  right: 14px;
+  bottom: 34px;
+  z-index: 50;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  max-width: 460px;
+  padding: 8px 10px 8px 12px;
+  background: var(--warn-bg);
+  border: 1px solid var(--warn-line);
+  border-radius: var(--radius);
+  color: var(--text-strong);
+  overflow-wrap: anywhere;
+}
 .code-editor {
   flex: 1;
   min-height: 0;

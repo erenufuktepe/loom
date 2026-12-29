@@ -49,7 +49,7 @@ export function BoardView() {
       <header className="board-head">
         <h2>Board</h2>
         <span className="muted">Your cards: open ones, and the ones done in the last two weeks</span>
-        <button className="ghost" onClick={() => void loadJiraCards(true)} disabled={busy} title="Refresh the cards">
+        <button className="ghost" onClick={() => void loadJiraCards(true)} disabled={busy} title="Refresh the cards" aria-label="Refresh the cards">
           <span className={busy ? 'spin' : undefined}>↻</span>
         </button>
       </header>

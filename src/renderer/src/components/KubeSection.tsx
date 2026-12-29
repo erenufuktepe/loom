@@ -169,7 +169,7 @@ export function KubeSection({ hostId }: { hostId: string | null }) {
             rows={8}
           />
           {draft.updating && (
-            <div className="repos-kube-modes" role="radiogroup">
+            <div className="repos-kube-modes" role="radiogroup" aria-label="How to update the file">
               {(['merge', 'replace'] as const).map((mode) => (
                 <label key={mode}>
                   <input

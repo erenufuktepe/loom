@@ -34,7 +34,12 @@ export function ReposView() {
         <h2>Repos</h2>
         <span className="muted">Found in your linked folders. New repos show up on their own.</span>
         <span className="spacer" />
-        <button className="ghost" onClick={refreshRepos} title="Read branches and changes again">
+        <button
+          className="ghost"
+          onClick={refreshRepos}
+          title="Read branches and changes again"
+          aria-label="Read branches and changes again"
+        >
           ↻
         </button>
         <button onClick={() => showLocationPicker('root')}>Link a folder of repos</button>

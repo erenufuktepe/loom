@@ -10,12 +10,13 @@ export function StatusBar() {
   const jobs = useLoom((s) => s.jobs)
   const auths = useLoom((s) => s.auths)
   const projects = useLoom((s) => s.projects)
+  const generalProjects = useLoom((s) => s.generalProjects)
   const all = Object.values(jobs)
   const running = all.filter((job) => job.status === 'running' || job.status === 'needs-approval').length
   const queued = all.filter((job) => job.status === 'queued').length
   const agents = useLoom((s) => Object.values(s.agents).reduce((sum, running) => sum + running.length, 0))
   // Only jobs on machines whose login shows dollars count: plan usage isn't a charge.
-  const hostOf = new Map(projects.map((project) => [project.id, project.hostId]))
+  const hostOf = new Map([...projects, ...generalProjects].map((project) => [project.id, project.hostId]))
   const countedJobs = all.filter((job) => costVisibleFor(auths[hostOf.get(job.projectId) ?? 'local']))
   const cost = countedJobs.reduce((sum, job) => sum + job.costUsd, 0)
   const costVisible = countedJobs.length > 0 || costVisibleFor(auths.local)
