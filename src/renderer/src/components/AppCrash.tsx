@@ -1,4 +1,5 @@
 import { Component, type ReactNode } from 'react'
+import { Splash } from './Splash'
 
 interface State {
   error: Error | null
@@ -15,16 +16,11 @@ export class AppCrash extends Component<{ children: ReactNode }, State> {
   render() {
     if (!this.state.error) return this.props.children
     return (
-      <div className="splash" role="alert">
-        <h1>Loom</h1>
-        <p>Something broke. Your jobs keep running; reloading shows them again.</p>
-        <pre className="error-text">{this.state.error.message}</pre>
-        <div className="row">
-          <button className="primary" onClick={() => window.location.reload()}>
-            Reload
-          </button>
-        </div>
-      </div>
+      <Splash title="Something broke" note="Your jobs keep running. Reload to see them again." detail={this.state.error.message} alert>
+        <button className="primary" onClick={() => window.location.reload()}>
+          Reload
+        </button>
+      </Splash>
     )
   }
 }

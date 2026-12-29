@@ -29,8 +29,29 @@ export function jobLabel(job: Job, activity: JobActivity | undefined): JobLabel 
   }
 }
 
+const TOOL_VERBS: Record<string, string> = {
+  Bash: 'Running',
+  PowerShell: 'Running',
+  Read: 'Reading',
+  Write: 'Writing',
+  Edit: 'Editing',
+  MultiEdit: 'Editing',
+  NotebookEdit: 'Editing',
+  Grep: 'Searching for',
+  Glob: 'Looking for',
+  WebFetch: 'Reading',
+  WebSearch: 'Searching the web for',
+  Agent: 'Running a subagent:',
+  Task: 'Running a subagent:',
+}
+
 function runningLine(activity: JobActivity | undefined): string {
-  if (activity?.phase === 'tool' && activity.tool) return `Running \`${activity.tool.summary || activity.tool.name}\`…`
+  if (activity?.phase === 'tool' && activity.tool) {
+    const { name, summary } = activity.tool
+    const verb = Object.hasOwn(TOOL_VERBS, name) ? TOOL_VERBS[name] : undefined
+    // A connected server's tool is called `mcp__<server>__<tool>`.
+    return verb && summary ? `${verb} ${summary}…` : `Using ${name.split('__').pop()}…`
+  }
   if (activity?.phase === 'writing') return 'Writing…'
   return 'Thinking…'
 }

@@ -25,9 +25,10 @@ class Boundary extends Component<Props, State> {
   render() {
     if (!this.state.error) return this.props.children
     return (
-      <div className="empty" role="alert">
-        <p>Something broke in this view.</p>
-        <pre className="error-text">{this.state.error.message}</pre>
+      <div className="view-problem" role="alert">
+        <h2>Something broke in this view</h2>
+        <p>Your jobs keep running, and the other pages still open.</p>
+        <pre className="splash-detail">{this.state.error.message}</pre>
         <button onClick={() => this.setState({ error: null })}>Try again</button>
       </div>
     )

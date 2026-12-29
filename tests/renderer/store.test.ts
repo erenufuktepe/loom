@@ -457,11 +457,11 @@ describe('store standup', () => {
     expect(creates[0]!.mode).toBe('default')
   })
 
-  it('says to install the scrum plugin when the skill is missing', async () => {
+  it('notes, without an error, that the scrum plugin is missing', async () => {
     skills = [{ name: 'jira:status' }]
     await useLoom.getState().writeStandup()
     expect(creates).toEqual([])
-    expect(useLoom.getState().standupError).toMatch(/scrum plugin/)
+    expect(useLoom.getState()).toMatchObject({ standupMissing: true, standupError: null })
   })
 
   it("shows the draft from the job's last reply when its turn ends", async () => {

@@ -23,7 +23,10 @@ const typeAndSave = async (editor: string, text: string) => {
 describe('Loom', () => {
   it('opens on an empty database, logged out', async () => {
     await loom.page.getByRole('button', { name: 'Continue anyway' }).click()
-    await loom.page.locator('.home').waitFor()
+    await heading('Set up Loom').waitFor()
+    await loom.page.locator('.home-step').getByRole('button', { name: 'Link a folder of repos' }).waitFor()
+    // No scrum plugin here: Home says nothing about a standup.
+    expect(await loom.page.locator('.standup').count()).toBe(0)
     await loom.stop()
   })
 
@@ -36,6 +39,12 @@ describe('Loom', () => {
     await loom.start()
     await loom.page.locator('.home').waitFor()
     await expect.poll(() => sidebar().locator('.app-job').count()).toBe(3)
+    await heading('1 failed').waitFor()
+    expect(await loom.page.locator('.home-start').count()).toBe(0)
+    // GitHub isn't set up here: one offer, until you say not now.
+    const offer = loom.page.locator('.home-offer', { hasText: 'pull requests' })
+    await offer.getByRole('button', { name: 'Not now: GitHub' }).click()
+    await expect.poll(() => offer.count()).toBe(0)
   })
 
   it('opens a job, a failed job and a 2000-item job', async () => {

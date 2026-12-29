@@ -1,62 +1,4 @@
-/* Standup panel sections, and Jira site choice */
-.section-toggle {
-  font-size: 11px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.02em;
-}
-.section-head {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  height: 22px;
-  padding: 0 8px 0 2px;
-}
-.section-toggle {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  background: none;
-  border: none;
-  border-radius: 0;
-  padding: 0 2px;
-  text-align: left;
-}
-.section-toggle:hover:not(:disabled) {
-  background: none;
-}
-.panel {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  padding-bottom: 6px;
-}
-.panel + .panel {
-  border-top: 1px solid var(--line);
-}
-.panel-note {
-  margin: 0;
-  padding: 4px 20px 6px;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 8px;
-}
-.panel-note p {
-  margin: 0;
-}
-.site {
-  width: 100%;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  text-align: left;
-}
-.site .muted {
-  font-size: 12px;
-}
-
+/* A Jira key as a link, in a conversation */
 .card-key {
   font-family: var(--mono);
   font-size: 11.5px;
@@ -65,371 +7,481 @@
   text-decoration: none;
 }
 
-/* Standup: the post the scrum skill wrote, and its buttons. */
-.standup-draft {
-  align-items: stretch;
-}
-.standup-actions {
-  display: flex;
-  gap: 6px;
-}
-.standup-post {
-  max-height: 360px;
-  overflow: auto;
-  font-size: 12.5px;
-  line-height: 1.45;
-}
-
-.standup-section h4 {
-  margin: 6px 0 2px;
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.standup-section:first-child h4 {
-  margin-top: 0;
-}
-
-.standup-section ul {
-  margin: 0;
-  padding-left: 16px;
-}
-
-.standup-section li {
-  margin: 1px 0;
-}
-
-.standup-posted {
-  margin: 0;
-  color: var(--muted);
-}
-.standup-draft p {
-  margin: 0;
-}
-
-.pr-badges {
-  grid-column: 2;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  margin-top: 2px;
-}
-
-.pr-badge {
-  padding: 0 6px;
-  border: 1px solid currentColor;
-  border-radius: 9px;
-  font-size: 10.5px;
-  line-height: 16px;
-  white-space: nowrap;
-}
-
-.pr-badge.ok {
-  color: var(--ok);
-}
-
-.pr-badge.bad {
-  color: var(--failed);
-}
-
-.pr-badge.wait {
-  color: var(--approval);
-}
-
-.pr-badge.muted {
-  color: var(--muted);
-}
-
+/* Home: only what waits on you is a box; the rest are plain lists. */
 .home {
+  container-type: inline-size;
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 26px 32px 32px;
+  padding: 20px 32px 16px;
   display: flex;
   flex-direction: column;
-  gap: 22px;
+  gap: 20px;
 }
-.home-head {
-  display: flex;
-  align-items: flex-end;
-  gap: 12px;
-}
-.home-date {
-  font-size: 12.5px;
-  color: var(--muted);
-}
-.home-head h1 {
-  margin: 4px 0 0;
-  font-size: 24px;
-  font-weight: 600;
-  letter-spacing: -0.02em;
-  color: var(--text-strong);
+.home > * {
+  flex: none;
+  width: 100%;
+  max-width: 1760px;
 }
 .home-columns {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(380px, 100%), 1fr));
-  gap: 22px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 22px 44px;
   align-items: start;
 }
-.home-column {
-  display: flex;
-  flex-direction: column;
-  gap: 22px;
+/* Nothing beside it: a line as wide as the window is hard to follow. */
+.home-columns.sides-0 {
+  max-width: 860px;
+}
+.home-column,
+.home-side {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 22px 44px;
+  align-items: start;
   min-width: 0;
+}
+@container (min-width: 800px) {
+  .home-columns:not(.sides-0) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@container (min-width: 1360px) {
+  .home-columns.sides-2 {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  }
+  .home-columns.sides-2 .home-side {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 .home-section {
   display: flex;
   flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.home-section-head {
+  display: flex;
+  align-items: center;
   gap: 8px;
+  min-height: 24px;
 }
 .home-section h2 {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
   margin: 0;
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
-  color: var(--text);
+  color: var(--text-strong);
+}
+.home-section.attention {
+  gap: 8px;
 }
 .home-section.attention h2 {
   color: var(--warn-text);
 }
-.home-count {
-  font-weight: 400;
-  color: var(--muted);
-}
-.home-empty {
-  margin: 0;
-  color: var(--muted);
-}
-.home-card,
-.home-row,
-.home-list {
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--panel);
-}
-.home-card {
-  padding: 12px 14px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  align-items: flex-start;
-}
-.home-row {
+.home-section-action {
   display: flex;
   align-items: center;
-  gap: 12px;
-  width: 100%;
-  padding: 10px 14px;
-  text-align: left;
-  min-width: 0;
-  animation: home-enter 0.35s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  gap: 4px;
+  margin-left: auto;
+  /* Its text ends where the rows' text does. */
+  margin-right: -7px;
 }
-.home-row > button {
-  flex: none;
-  white-space: nowrap;
+.home-section-action .ghost {
+  color: var(--muted);
 }
-.home-row.is-ask {
+.home-section-action .ghost:hover,
+.home-section-action .ghost:focus-visible {
+  color: var(--text-strong);
+}
+.home-section-action .ghost.danger {
+  color: var(--failed);
+}
+.home-section:hover .home-section-action .reveal {
+  opacity: 1;
+}
+.home-section-link {
+  padding: 0 6px;
+  color: var(--muted);
+  text-decoration: none;
+}
+.home-section-link:hover {
+  color: var(--text-strong);
+  text-decoration: underline;
+}
+.home-note {
+  margin: 0;
+  color: var(--muted);
+  max-width: 70ch;
+  overflow-wrap: anywhere;
+}
+.home a:focus-visible,
+.home pre:focus-visible {
+  outline: 1px solid var(--focus);
+  outline-offset: -1px;
+  border-radius: var(--radius);
+}
+
+/* A job waiting for an answer */
+.home-ask {
+  display: flex;
   flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px 24px;
+  padding: 12px 14px;
+  border: 1px solid var(--warn-line);
+  border-radius: 12px;
+  background: var(--warn-bg);
+  animation: home-enter 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
-.home-row.is-ask .home-row-text {
-  flex-basis: 260px;
+.home-ask-text {
+  flex: 1 1 420px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.home-ask-job {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+}
+.home-ask-job strong {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-strong);
+}
+.home-command {
+  margin: 0;
+  max-height: 30vh;
+  overflow: auto;
+  padding: 7px 10px;
+  border-radius: var(--radius);
+  background: var(--bg);
+  color: var(--text-strong);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .home-ask-actions {
   display: flex;
-  gap: 12px;
-  margin-left: auto;
-  white-space: nowrap;
+  flex-wrap: wrap;
+  gap: 8px;
 }
-button.home-row {
-  cursor: pointer;
+.home-ask-actions button {
+  min-height: 30px;
 }
-button.home-row:hover:not(:disabled) {
-  background: var(--hover);
-  border-color: var(--input-line);
-}
-.home-row.is-ask {
-  background: var(--warn-bg);
-  border-color: var(--warn-line);
-  animation:
-    home-enter 0.35s cubic-bezier(0.2, 0.8, 0.2, 1) both,
-    home-attention 2.4s ease-in-out infinite;
-}
-.home-row.is-failed {
-  background: var(--danger-bg);
-  border-color: var(--danger-line);
-}
-.home-row-text {
+
+/* A row: one line of what it is, and quiet facts on the right. Rows line up with the section's title. */
+.home-list {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 1px;
+  margin: 0 -10px;
+}
+.home-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
   min-width: 0;
+  min-height: 32px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  color: var(--text);
+  text-align: left;
+  text-decoration: none;
+}
+button.home-row {
+  width: 100%;
+  border: 0;
+  background: transparent;
+}
+.home-row:hover,
+button.home-row:hover:not(:disabled),
+.home-row.is-card:focus-within {
+  background: var(--hover);
+}
+.home-row-text {
   flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.home-row-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.home-row-title.strong {
+  font-weight: 600;
+  color: var(--text-strong);
+}
+.home-meta {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--muted);
+}
+.home-row > .home-meta {
+  flex: none;
+  max-width: 50%;
+  margin-left: auto;
+}
+.home-ask .home-meta {
+  white-space: normal;
+}
+.home-row.is-job {
+  padding-block: 7px;
+}
+.home-mark {
+  flex: none;
+  width: 14px;
+  display: grid;
+  place-items: center;
+}
+.home-done {
+  color: var(--ok-text);
+}
+/* The other themes show their working animation there. */
+html:not([data-theme='modern']) .home-row.is-job .home-mark {
+  width: 72px;
+}
+.home-repo {
+  font-weight: 600;
+  color: var(--repo-colour);
+}
+/* Narrower than elsewhere, so titles keep their room. */
+.home-row .working-bar {
+  width: 64px;
+}
+.home-timer {
+  flex: none;
+  min-width: 52px;
+  text-align: right;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+.home-unread {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--link);
+}
+.home-more {
+  align-self: flex-start;
+  margin-left: 18px;
+  color: var(--muted);
+}
+
+/* Jira cards: the actions take the status's place while the row has the pointer or the focus. */
+.home-row.is-card {
+  flex-wrap: wrap;
+}
+.home-card-link {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
   color: inherit;
   text-decoration: none;
 }
-.home-row-title {
-  color: var(--text-strong);
-  font-weight: 500;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.home-card-key {
+  flex: none;
+  min-width: 68px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
 }
-.home-row-meta {
+.home-row.is-card > .home-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.home-card-hint {
+  flex: none;
+  width: 13px;
+}
+.home-row-actions {
+  position: absolute;
+  top: 4px;
+  right: 6px;
+  display: flex;
+  gap: 4px;
+  padding-left: 12px;
+  background: var(--hover);
+  opacity: 0;
+}
+.home-row:hover .home-row-actions,
+.home-row:focus-within .home-row-actions {
+  opacity: 1;
+}
+.home-row-error {
+  flex-basis: 100%;
+  padding-left: 78px;
+  font-size: 12px;
+}
+
+/* Pull requests: colour only on what asks something of you, or is ready to merge. */
+.home-pr-badges {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 1px;
+}
+.home-pr-badge {
   font-size: 12px;
   color: var(--muted);
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
-.home-row-meta strong {
-  color: var(--text-strong);
+.home-pr-badge.bad,
+.home-pr-badge.wait {
   font-weight: 600;
 }
-.home-row.is-ask .home-row-meta strong {
-  color: var(--warn-text);
-}
-.home-row.is-failed .home-row-meta strong {
+.home-pr-badge.bad {
   color: var(--danger-text);
 }
-.home-command {
-  font-family: var(--mono);
+.home-pr-badge.wait {
+  color: var(--warn-text);
+}
+.home-pr-badge.ok {
+  color: var(--ok-text);
+}
+
+/* Standup: the post the scrum skill wrote, and its buttons. */
+button.standup-toggle {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+}
+.standup-body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+.standup-body p {
+  margin: 0;
+}
+.standup-post {
+  width: 100%;
+  max-height: 240px;
+  overflow: auto;
+  line-height: 1.5;
+}
+.standup-section h3 {
+  margin: 6px 0 2px;
   font-size: 12px;
-  color: var(--warn-strong);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  font-weight: 600;
 }
-.home-pulse,
-.home-failed-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  flex-shrink: 0;
+.standup-section:first-child h3 {
+  margin-top: 0;
 }
-.home-pulse {
-  background: var(--approval);
-  animation: pulse 1.6s ease-in-out infinite;
+.standup-section ul {
+  margin: 0;
+  padding-left: 16px;
 }
-.home-failed-dot {
-  background: var(--failed);
+.standup-section li {
+  max-width: 75ch;
+  margin: 1px 0;
 }
-.home-repo-badge {
-  width: 32px;
-  height: 32px;
-  flex-shrink: 0;
+
+/* The first run */
+.home-start {
+  margin: 4px 0 0;
+  padding: 0;
+  max-width: 620px;
+  list-style: none;
+}
+.home-step {
+  position: relative;
+  display: flex;
+  gap: 14px;
+  padding-bottom: 26px;
+}
+.home-step:not(:last-child)::before {
+  content: '';
+  position: absolute;
+  top: 28px;
+  bottom: 2px;
+  left: 11.5px;
+  width: 1px;
+  background: var(--line-strong);
+}
+.home-step-mark {
+  flex: none;
+  width: 24px;
+  height: 24px;
   display: grid;
   place-items: center;
-  border-radius: 8px;
-  font-family: var(--mono);
-  font-size: 11px;
-  color: var(--repo-colour);
-  background: color-mix(in srgb, var(--repo-colour) 14%, transparent);
-}
-.home-activity {
-  font-family: var(--mono);
-  font-size: 11.5px;
-  color: var(--muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.home-activity.live {
-  background: linear-gradient(90deg, var(--muted) 0%, var(--text-strong) 40%, var(--muted) 60%);
-  background-size: 250% 100%;
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  animation: home-shine 2.4s linear infinite;
-}
-.home-row-side {
-  font-size: 11.5px;
-  color: var(--muted);
-  flex-shrink: 0;
-}
-.home-timer {
-  width: 64px;
-  flex-shrink: 0;
-  text-align: right;
-  font-family: var(--mono);
+  border: 1px solid var(--line-strong);
+  border-radius: 50%;
   font-size: 12px;
   color: var(--text);
 }
-.home-done {
-  width: 20px;
-  height: 20px;
-  flex-shrink: 0;
-  display: grid;
-  place-items: center;
-  border-radius: 50%;
-  font-size: 11px;
-  color: var(--ok);
+.home-step.done .home-step-mark {
+  border-color: transparent;
   background: color-mix(in srgb, var(--ok) 18%, transparent);
+  color: var(--ok-text);
 }
-.home-row-action {
-  padding: 4px 10px;
-  border: 1px solid var(--input-line);
-  border-radius: 7px;
-  flex-shrink: 0;
-}
-.home-card-key {
-  font-family: var(--mono);
-  font-size: 11px;
-  color: var(--running);
-}
-.home-list {
-  overflow: hidden;
-}
-.home-pr {
+.home-step-body,
+.home-offer {
   display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 9px 14px;
-  color: inherit;
-  text-decoration: none;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
 }
-.home-pr + .home-pr {
+.home-step-body h2 {
+  margin: 2px 0 -4px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-strong);
+}
+.home-step-body p,
+.home-offer p {
+  margin: 0;
+  color: var(--muted);
+  line-height: 1.5;
+}
+
+/* What isn't connected yet, out of the way at the end */
+.home-offers {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 14px;
   border-top: 1px solid var(--line);
 }
-.home-pr:hover {
-  background: var(--hover);
-}
-.home-standup {
-  padding: 4px 4px 8px;
-  align-items: stretch;
-}
-.home-standup .panel {
-  border: 0;
+.home-offer {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
 }
 
 @keyframes home-enter {
   from {
     opacity: 0;
-    transform: translateY(6px);
-  }
-}
-@keyframes home-attention {
-  50% {
-    box-shadow:
-      0 0 0 1px color-mix(in srgb, var(--warn) 45%, transparent),
-      0 8px 30px -14px color-mix(in srgb, var(--warn) 45%, transparent);
-  }
-}
-@keyframes home-shine {
-  from {
-    background-position: 100% 0;
-  }
-  to {
-    background-position: -150% 0;
+    transform: translateY(4px);
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .home-row,
-  .home-row.is-ask,
-  .home-pulse,
-  .home-activity.live {
+  .home-ask {
     animation: none;
   }
 }

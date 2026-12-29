@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import type { JiraCard, PermissionRequest } from '@shared/models'
+import type { JiraCard, Job, PermissionRequest } from '@shared/models'
 import {
+  approvalText,
   homeHeadline,
   homeJiraCards,
   homeSections,
@@ -9,6 +10,8 @@ import {
   permissionSummary,
   RECENT_MS,
   sidebarGroups,
+  startRepos,
+  whenText,
 } from '../../src/renderer/src/state/home'
 import { fakeJob } from '../fixtures'
 
@@ -105,22 +108,80 @@ describe('permissionSummary', () => {
   })
 })
 
+describe('approvalText', () => {
+  const ask = (toolName: string, input: Record<string, unknown>, extra: Partial<PermissionRequest> = {}) =>
+    approvalText({ id: 'r', jobId: 'j', toolName, input, ...extra })
+
+  it('shows the whole command and why Claude wants it', () => {
+    expect(ask('Bash', { command: 'set -e\nnpm test\n', description: 'Run tests' })).toEqual({
+      what: 'Run a command',
+      detail: 'set -e\nnpm test',
+      reason: 'Run tests',
+    })
+    expect(ask('Bash', { command: 'ls', dangerouslyDisableSandbox: true }).what).toBe('Run a command outside the sandbox')
+  })
+
+  it('names the file an edit is for', () => {
+    expect(ask('Edit', { file_path: 'src/a.ts', old_string: 'x' })).toEqual({ what: 'Edit a file', detail: 'src/a.ts', reason: null })
+  })
+
+  it("lists everything another tool was given, and prefers Claude Code's own title", () => {
+    expect(ask('mcp__x__remove', { path: '/a', recursive: true })).toMatchObject({
+      what: 'Use mcp__x__remove',
+      detail: 'path: /a\nrecursive: true',
+    })
+    expect(ask('constructor', {}, { title: 'Do it?' })).toEqual({ what: 'Do it?', detail: '', reason: null })
+  })
+})
+
 describe('homeHeadline', () => {
-  it('counts what is working and what needs you', () => {
-    expect(homeHeadline(0, 0)).toBe('Nothing running')
-    expect(homeHeadline(1, 0)).toBe('1 job working')
-    expect(homeHeadline(3, 1)).toBe('3 jobs working · 1 needs you')
-    expect(homeHeadline(0, 2)).toBe('2 need you')
+  const list = (count: number, status: Job['status'] = 'idle') => Array.from({ length: count }, (_, i) => fakeJob(`${status}${i}`, { status }))
+  const none = { needsYou: [], failed: [], working: [], ready: [] }
+
+  it('says what needs you first, and never counts a queued job as working', () => {
+    expect(homeHeadline({ ...none, needsYou: list(1), failed: list(1), working: [...list(2, 'running'), ...list(1, 'queued')] })).toBe(
+      '1 needs you · 1 failed · 2 working · 1 queued',
+    )
+    expect(homeHeadline({ ...none, needsYou: list(2), ready: list(3) })).toBe('2 need you')
+  })
+
+  it('says what is ready when nothing runs', () => {
+    expect(homeHeadline({ ...none, ready: list(3) })).toBe('3 ready to review')
+    expect(homeHeadline(none)).toBe('Nothing running')
+  })
+})
+
+describe('whenText', () => {
+  const at = (day: number, hour: number) => new Date(2026, 2, day, hour, 5).getTime()
+  // Newer ICU puts a narrow space before PM.
+  const text = (then: number, now: number) => whenText(then, now, 'en-US').replace(/\s/g, ' ')
+
+  it('adds the day unless it was today', () => {
+    expect(text(at(9, 14), at(9, 18))).toBe('2:05 PM')
+    expect(text(at(8, 23), at(9, 1))).toBe('yesterday 11:05 PM')
+    expect(text(at(1, 9), at(9, 1))).toBe('Mar 1 9:05 AM')
+  })
+})
+
+describe('startRepos', () => {
+  it('names the first few repos', () => {
+    expect(startRepos(['a'])).toBe('a')
+    expect(startRepos(['a', 'b', 'c', 'd'])).toBe('a, b, c, and d')
+    expect(startRepos(['a', 'b', 'c', 'd', 'e'])).toBe('a, b, c and 2 more')
   })
 })
 
 describe('homeJiraCards', () => {
   const card = (key: string, stage: JiraCard['stage']) => ({ key, stage }) as JiraCard
+  const cards = [card('A-1', 'todo'), card('A-2', 'in-progress'), card('A-3', 'todo'), card('A-4', 'in-progress'), card('A-5', 'done')]
 
-  it('splits To do from In progress and cuts each list', () => {
-    const cards = [card('A-1', 'todo'), card('A-2', 'in-progress'), card('A-3', 'todo'), card('A-4', 'in-progress')]
-    expect(homeJiraCards(cards, 1)).toEqual({ todo: [cards[0]], inProgress: [cards[1]] })
-    expect(homeJiraCards(cards).inProgress.map((c) => c.key)).toEqual(['A-2', 'A-4'])
+  it('splits To do from In progress, cuts each list and counts what it cut', () => {
+    expect(homeJiraCards(cards, new Set(), 1)).toEqual({ todo: [cards[0]], inProgress: [cards[1]], more: 2 })
+    expect(homeJiraCards(cards)).toMatchObject({ inProgress: [cards[1], cards[3]], more: 0 })
+  })
+
+  it('leaves out cards whose job is already on Home', () => {
+    expect(homeJiraCards(cards, new Set(['A-1', 'A-2']))).toEqual({ todo: [cards[2]], inProgress: [cards[3]], more: 0 })
   })
 })
 

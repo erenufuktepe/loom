@@ -46,10 +46,18 @@ describe('jobLabel', () => {
   it('names the running tool, or the tool when it has no summary', () => {
     expect(jobLabel(job({ status: 'running' }), tool('npm test'))).toEqual({
       short: 'working',
-      line: 'Running `npm test`…',
+      line: 'Running npm test…',
       live: true,
     })
-    expect(jobLabel(job({ status: 'running' }), tool('')).line).toBe('Running `Bash`…')
+    expect(jobLabel(job({ status: 'running' }), tool('')).line).toBe('Using Bash…')
+  })
+
+  it('says what a tool does with its file, and names one it does not know', () => {
+    const using = (name: string, summary: string) =>
+      jobLabel(job({ status: 'running' }), { phase: 'tool', tool: { name, summary }, since: 0 }).line
+    expect(using('Read', 'src/a.ts')).toBe('Reading src/a.ts…')
+    expect(using('Grep', 'TODO')).toBe('Searching for TODO…')
+    expect(using('mcp__tracker__add_comment', '')).toBe('Using add_comment…')
   })
 
   it('says writing while text streams', () => {

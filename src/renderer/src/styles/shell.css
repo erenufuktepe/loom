@@ -351,11 +351,25 @@
   gap: 10px;
   max-width: 460px;
   padding: 8px 10px 8px 12px;
-  background: var(--warn-bg);
-  border: 1px solid var(--warn-line);
-  border-radius: var(--radius);
+  max-height: 40vh;
+  overflow: auto;
+  background: var(--danger-bg);
+  border: 1px solid var(--danger-line);
+  border-radius: 8px;
   color: var(--text-strong);
   overflow-wrap: anywhere;
+  animation: notice-enter 0.2s ease-out;
+}
+@keyframes notice-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .problem-notice {
+    animation: none;
+  }
 }
 .code-editor {
   flex: 1;
@@ -406,23 +420,80 @@
   color: var(--muted);
 }
 
-/* Splash (login) */
-.splash {
+/* The open view broke */
+.view-problem {
+  flex: 1;
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: flex-start;
   justify-content: center;
   gap: 10px;
+  width: min(460px, 100%);
+  margin: 0 auto;
+  padding: 32px;
+}
+.view-problem h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-strong);
+}
+.view-problem p {
+  margin: 0;
+  color: var(--muted);
+}
+
+/* Splash: the login, a start that failed, a crash */
+.splash {
+  display: grid;
   height: 100vh;
   padding: 32px;
-  text-align: center;
+  overflow: auto;
+}
+.splash-body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  width: min(400px, 100%);
+  margin: auto;
 }
 .splash h1 {
-  font-size: 28px;
-  margin: 0 0 8px;
-  font-weight: 400;
+  margin: 6px 0 -4px;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--text-strong);
 }
 .splash p {
   margin: 0;
-  max-width: 460px;
+  color: var(--muted);
+  line-height: 1.5;
+}
+.splash-steps {
+  margin: 0;
+  padding-left: 20px;
+  line-height: 1.9;
+}
+.splash-steps code {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--raised);
+  color: var(--text-strong);
+}
+.splash-detail {
+  align-self: stretch;
+  margin: 0;
+  max-height: 40vh;
+  overflow: auto;
+  padding: 10px 12px;
+  border-radius: var(--radius);
+  background: var(--panel);
+  color: var(--text);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.splash .row {
+  margin-top: 6px;
 }

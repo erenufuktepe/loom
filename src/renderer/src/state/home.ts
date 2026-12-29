@@ -60,13 +60,57 @@ export function permissionSummary(request: PermissionRequest): string {
   return first?.trim().split('\n')[0] ?? request.description ?? ''
 }
 
-/** Home's heading: what's working and what's waiting on you. */
-export function homeHeadline(working: number, needsYou: number): string {
-  if (working === 0 && needsYou === 0) return 'Nothing running'
+/** An approval in full, for Home: what Claude wants to do, everything it would act on, and Claude's own reason. */
+export interface ApprovalText {
+  what: string
+  detail: string
+  reason: string | null
+}
+
+/** Claude Code's own tools: what they do, and the one input that says to what. */
+const KNOWN_TOOLS: Record<string, [what: string, key: string]> = {
+  Bash: ['Run a command', 'command'],
+  PowerShell: ['Run a command', 'command'],
+  Read: ['Read a file', 'file_path'],
+  Write: ['Write a file', 'file_path'],
+  Edit: ['Edit a file', 'file_path'],
+  MultiEdit: ['Edit a file', 'file_path'],
+  NotebookEdit: ['Edit a notebook', 'notebook_path'],
+  WebFetch: ['Open a web page', 'url'],
+  WebSearch: ['Search the web', 'query'],
+}
+
+/** Any other tool lists all its input: nothing it was given stays out of sight before you allow it. */
+export function approvalText({ toolName, title, description, input }: PermissionRequest): ApprovalText {
+  const [what, key] = (Object.hasOwn(KNOWN_TOOLS, toolName) ? KNOWN_TOOLS[toolName] : undefined) ?? [`Use ${toolName}`, '']
+  const value = input[key]
+  const reason = description ?? (key === 'command' && typeof input.description === 'string' ? input.description : null)
+  const all = Object.entries(input).map(([name, given]) => `${name}: ${typeof given === 'string' ? given : JSON.stringify(given)}`)
+  const outside = input.dangerouslyDisableSandbox === true ? ' outside the sandbox' : ''
+  return { what: `${title ?? what}${outside}`, detail: typeof value === 'string' && value.trim() ? value.trim() : all.join('\n'), reason }
+}
+
+/** Home's heading: what waits on you first, then what runs; a queued job isn't working yet. */
+export function homeHeadline({ needsYou, failed, working, ready }: HomeSections): string {
+  const queued = working.filter((job) => job.status === 'queued').length
+  const running = working.length - queued
   const parts = []
-  if (working > 0) parts.push(`${working} ${working === 1 ? 'job' : 'jobs'} working`)
-  if (needsYou > 0) parts.push(`${needsYou} ${needsYou === 1 ? 'needs' : 'need'} you`)
-  return parts.join(' · ')
+  if (needsYou.length > 0) parts.push(`${needsYou.length} ${needsYou.length === 1 ? 'needs' : 'need'} you`)
+  if (failed.length > 0) parts.push(`${failed.length} failed`)
+  if (running > 0) parts.push(`${running} working`)
+  if (queued > 0) parts.push(`${queued} queued`)
+  if (parts.length > 0) return parts.join(' · ')
+  return ready.length > 0 ? `${ready.length} ready to review` : 'Nothing running'
+}
+
+/** "2:05 PM" today, "yesterday 11:15 PM", else with the date: when something happened, in the user's own format. */
+export function whenText(at: number, now: number, locale?: string): string {
+  const time = new Date(at).toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' })
+  const day = new Date(now)
+  if (new Date(at).toDateString() === day.toDateString()) return time
+  day.setDate(day.getDate() - 1)
+  if (new Date(at).toDateString() === day.toDateString()) return `yesterday ${time}`
+  return `${new Date(at).toLocaleDateString(locale, { month: 'short', day: 'numeric' })} ${time}`
 }
 
 function isFailed(job: Job): boolean {
@@ -77,15 +121,30 @@ function byNewest(jobs: Job[]): Job[] {
   return [...jobs].sort((a, b) => b.updatedAt - a.updatedAt)
 }
 
-/** Home's Jira cards: To do first (to start), then In progress (to get back to), each list cut at `limit`. */
-export function homeJiraCards(cards: JiraCard[], limit = 4): { todo: JiraCard[]; inProgress: JiraCard[] } {
-  return {
-    todo: cards.filter((card) => card.stage === 'todo').slice(0, limit),
-    inProgress: cards.filter((card) => card.stage === 'in-progress').slice(0, limit),
-  }
+/**
+ * Home's Jira cards: In progress (to get back to) and To do (to start), each list cut at `limit`. Cards whose job is
+ * already on Home (`shownKeys`) are left out; `more` counts the ones the limits cut.
+ */
+export function homeJiraCards(
+  cards: JiraCard[],
+  shownKeys: ReadonlySet<string> = new Set(),
+  limit = 4,
+): { todo: JiraCard[]; inProgress: JiraCard[]; more: number } {
+  const open = (stage: JiraCard['stage']) => cards.filter((card) => card.stage === stage && !shownKeys.has(card.key))
+  const todo = open('todo')
+  const inProgress = open('in-progress')
+  const more = Math.max(0, todo.length - limit) + Math.max(0, inProgress.length - limit)
+  return { todo: todo.slice(0, limit), inProgress: inProgress.slice(0, limit), more }
 }
 
 /** The job last worked on for a Jira card, if any. */
 export function jobForCard(jobs: Job[], key: string): Job | null {
   return byNewest(jobs.filter((job) => job.jiraKey === key))[0] ?? null
+}
+
+/** "storefront, billing-api and 4 more": the repos the first-run step found. */
+export function startRepos(names: string[], limit = 3): string {
+  // One more by name is shorter than "and 1 more".
+  if (names.length <= limit + 1) return new Intl.ListFormat('en', { type: 'conjunction' }).format(names)
+  return `${names.slice(0, limit).join(', ')} and ${names.length - limit} more`
 }

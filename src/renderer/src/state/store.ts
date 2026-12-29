@@ -225,6 +225,8 @@ export interface LoomState {
   pullRequestsBusy: boolean
   /** Why the last load or draft failed. */
   standupError: string | null
+  /** The scrum plugin isn't installed, so Home shows no standup. */
+  standupMissing: boolean
   /** Write update is creating the /scrum:daily job. */
   standupStarting: boolean
   /** The last /scrum:daily job Write update started; it runs without a tab. */
@@ -459,6 +461,7 @@ export const useLoom = create<LoomState>()((set, get) => ({
   pullRequests: null,
   pullRequestsBusy: false,
   standupError: null,
+  standupMissing: false,
   standupStarting: false,
   standupJobId: null,
   standupDate: null,
@@ -1406,7 +1409,7 @@ export const useLoom = create<LoomState>()((set, get) => ({
     const { standupJobId, standupDate, standupDraft, standupPost } = get()
     if (!standupJobId || standupDraft === null || standupPost?.status === 'posting') return
     if ((standupDate ?? localDay()) !== localDay()) {
-      return set({ standupPost: { status: 'not-posted', message: 'This standup is from an earlier day. Press ↻ to write a new one.' } })
+      return set({ standupPost: { status: 'not-posted', message: 'This standup is from an earlier day. Write it again first.' } })
     }
     const posted = postedToday()
     if (posted) return set({ standupPost: { status: 'posted', link: posted } })
@@ -1426,8 +1429,9 @@ export const useLoom = create<LoomState>()((set, get) => ({
       const projectId = await api().standup.project()
       const skills = await api().skills.list(projectId)
       if (!skills.some((skill) => skill.name === STANDUP_SKILL)) {
-        return set({ standupError: `Install the scrum plugin to write the update (/${STANDUP_SKILL}).` })
+        return set({ standupMissing: true })
       }
+      set({ standupMissing: false })
       const job = await api().jobs.create({
         projectId,
         kind: 'skill',
