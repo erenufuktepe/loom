@@ -23,6 +23,8 @@ class FakeAtlassian {
   renewal: { status: number; body: object } = { status: 400, body: { error: 'invalid_grant' } }
   sessions = new Set<string>()
   opened = 0
+  /** Runs before the server answers a new connection. */
+  onOpen: () => Promise<void> = () => Promise.resolve()
   toolCalls = 0
   private readonly server: Server = createServer((request, response) => void this.answer(request, response))
 
@@ -63,6 +65,7 @@ class FakeAtlassian {
     if (message.method === 'initialize') {
       const session = `s${++this.opened}`
       this.sessions.add(session)
+      await this.onOpen()
       const result = { protocolVersion: message.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'x', version: '1' } }
       return void json(200, { jsonrpc: '2.0', id: message.id, result }, { 'mcp-session-id': session })
     }
@@ -148,5 +151,16 @@ describe('AtlassianMcpClient', () => {
     await fetch(`${asked.searchParams.get('redirect_uri')}?code=c&state=${asked.searchParams.get('state')}`)
     await signingIn
     await expect(client.callTool('a', {})).resolves.toEqual({ ok: true })
+  })
+
+  it('keeps no connection when it is closed while still opening', async () => {
+    signedInWith('good')
+    await new Promise((resolve) => blocker!.close(resolve))
+    blocker = null
+    atlassian.onOpen = () => client.close()
+    const signingIn = client.connect({ interactive: true })
+    await expect(signingIn).rejects.toThrow()
+    provider.signOut()
+    await expect(client.callTool('a', {})).rejects.toThrow(NotSignedInError)
   })
 })

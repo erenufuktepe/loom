@@ -47,15 +47,22 @@ export class AtlassianMcpClient implements ToolCaller {
   /** Opens a connection with the stored sign-in; never opens the browser. */
   private async reconnect(): Promise<void> {
     if (!this.provider.hasTokens()) throw new NotSignedInError()
-    const { closes } = this
     try {
-      const client = await this.open(this.transport())
-      if (closes === this.closes) this.client = client
-      else await client.close()
+      await this.openAndKeep(this.transport())
     } catch (error) {
       throw error instanceof UnauthorizedError ? new NotSignedInError() : error
     }
-    if (!this.client) throw new Error('The connection to Jira was closed.')
+  }
+
+  /** Signing out or cancelling meanwhile wins: the connection isn't kept. */
+  private async openAndKeep(transport: StreamableHTTPClientTransport, closes = this.closes): Promise<void> {
+    const client = await this.open(transport)
+    if (closes === this.closes) {
+      this.client = client
+      return
+    }
+    await client.close()
+    throw new Error('The connection to Jira was closed.')
   }
 
   private async signIn(): Promise<void> {
@@ -65,15 +72,16 @@ export class AtlassianMcpClient implements ToolCaller {
     // Cancelled, or the port is busy: signing in in the browser would lead nowhere.
     code.catch(() => (this.provider.mayOpenBrowser = false))
     const transport = this.transport()
+    const { closes } = this
     try {
-      this.client = await this.open(transport)
+      await this.openAndKeep(transport, closes)
       this.callback.cancel('Already signed in')
     } catch (error) {
       // With the listener gone, why it went is the reason to show.
       if (error instanceof UnauthorizedError || !this.provider.mayOpenBrowser) {
         await transport.finishAuth(await code)
         this.provider.mayOpenBrowser = false
-        this.client = await this.open(this.transport())
+        await this.openAndKeep(this.transport(), closes)
         return
       }
       this.callback.cancel()
