@@ -123,6 +123,16 @@ describe('LoomServices job titles', () => {
     expect(titles.renames).toEqual([['s-1', 'Release notes', repo.path]])
   })
 
+  it('notifies about a finished job with the job to open, and not about one you stopped', async () => {
+    const job = await chat()
+    await turnDone(job.id)
+    expect(host.notified).toEqual([['Job finished', job.id]])
+    const stopped = await chat()
+    await handlers['jobs.stop'](stopped.id)
+    await vi.waitFor(() => expect(services.jobs.get(stopped.id)?.lastOutcome).toBe('stopped'))
+    expect(host.notified).toHaveLength(1)
+  })
+
   it('refuses an empty title and an unknown job', async () => {
     const job = await chat()
     await expect(handlers['jobs.rename'](job.id, '   ')).rejects.toThrow('empty')

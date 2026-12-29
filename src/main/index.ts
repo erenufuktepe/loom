@@ -1,5 +1,6 @@
 import { join } from 'node:path'
-import { BrowserWindow, Notification, app, dialog, ipcMain, safeStorage, shell } from 'electron'
+import { homedir } from 'node:os'
+import { BrowserWindow, Notification, app, dialog, ipcMain, safeStorage, screen, session, shell } from 'electron'
 import { query } from '@anthropic-ai/claude-agent-sdk'
 import { EVENT_CHANNEL } from '@shared/ipc'
 import type { LoomEvent } from '@shared/models'
@@ -15,7 +16,12 @@ import { AtlassianMcpClient } from './jira/AtlassianMcpClient'
 import { AtlassianOAuthProvider } from './jira/AtlassianOAuthProvider'
 import { OAuthCallbackServer } from './jira/OAuthCallbackServer'
 import { SecretStore } from './settings/SecretStore'
+import { SettingsStore } from './settings/SettingsStore'
 import { claudeExecutable } from './platform/claudeExecutable'
+import { logError } from './platform/errorLog'
+import { withToolFolders } from './platform/userPath'
+import { allowsPermission, isSamePage } from './window/pageGuards'
+import { MIN_SIZE, WINDOW_KEY, openingBounds, wasMaximized, type WindowState } from './window/windowBounds'
 import icon from '../../resources/icon.png?asset'
 
 // Fixed, because the OAuth client is registered with this exact redirect URL.
@@ -24,17 +30,28 @@ const OAUTH_CALLBACK_PORT = 47615
 const APP_ID = 'dev.loom.desktop'
 // The only external links main opens on its own: a workspace folder in VS Code's Coder extension.
 const CODER_VSCODE_PREFIX = 'vscode://coder.coder-remote/'
+/** Quitting waits at most this long for sign-in tokens to reach the disk. */
+const SAVE_ON_QUIT_MS = 3000
+/** A page that crashes again within this time isn't reloaded: it would only crash in a loop. */
+const CRASH_RELOAD_MS = 30_000
 
 class LoomApp {
   private window: BrowserWindow | null = null
   private services: LoomServices | null = null
   private database: LoomDatabase | null = null
   private machines: MachineRegistry | null = null
+  private secrets: SecretStore | null = null
+  /** Shown notifications: one that's garbage collected loses its click. */
+  private readonly notifications = new Set<Notification>()
+  private lastCrashAt = -Infinity
+  private warned = false
+  private quitting = false
 
   start(): void {
     // A separate data folder for development or tests, so they don't touch your real jobs.
     if (process.env.LOOM_USER_DATA) app.setPath('userData', process.env.LOOM_USER_DATA)
     if (process.platform === 'win32') app.setAppUserModelId(APP_ID)
+    if (process.platform === 'darwin' && app.isPackaged) process.env.PATH = withToolFolders(process.env.PATH, homedir())
     if (!app.requestSingleInstanceLock()) {
       app.quit()
       return
@@ -43,41 +60,79 @@ class LoomApp {
     app.on('window-all-closed', () => {
       if (process.platform !== 'darwin') app.quit()
     })
+    // Before the database is open the app is still starting, and makes its first window itself.
     app.on('activate', () => {
-      if (BrowserWindow.getAllWindows().length === 0) this.createWindow()
+      if (this.database && !this.window) this.createWindow()
     })
-    app.on('before-quit', () => {
-      this.services?.shutdown()
-      this.machines?.closeAll()
-      this.database?.close()
-    })
-    void app.whenReady().then(async () => {
-      // A packaged Mac app takes its Dock icon from the bundle; in development Electron's own would show.
-      if (process.platform === 'darwin' && !app.isPackaged) app.dock?.setIcon(icon)
-      await this.createServices()
-      this.createWindow()
-    })
+    // Not before-quit: the window is still there then, and its last calls need the database.
+    app.on('will-quit', (event) => this.shutdown(event))
+    process.on('uncaughtException', (error) => this.unexpected(error))
+    process.on('unhandledRejection', (reason) => this.log('Unhandled rejection', reason))
+    void app
+      .whenReady()
+      .then(() => this.open())
+      .catch((error: unknown) => {
+        // Quit while still starting: the database is closed under it.
+        if (this.quitting) return
+        this.log("Loom couldn't start", error)
+        dialog.showErrorBox("Loom couldn't start", `${messageOf(error)}\n\nDetails are in ${this.logFile()}`)
+        app.exit(1)
+      })
   }
 
-  private async createServices(): Promise<void> {
+  /** The window opens right away; its first calls wait for the services, which read the system's keychain. */
+  private async open(): Promise<void> {
+    // A packaged Mac app takes its Dock icon from the bundle; in development Electron's own would show.
+    if (process.platform === 'darwin' && !app.isPackaged) app.dock?.setIcon(icon)
+    session.defaultSession.setPermissionRequestHandler((_contents, permission, answer) => answer(allowsPermission(permission)))
+    session.defaultSession.setPermissionCheckHandler((_contents, permission) => allowsPermission(permission))
+    const database = new LoomDatabase(join(app.getPath('userData'), 'loom.db'))
+    this.database = database
+    const services = this.createServices(database)
+    registerHandlers(
+      ipcMain,
+      services.then((ready) => ready.handlers()),
+      (event) => event.senderFrame !== null && event.senderFrame === this.window?.webContents.mainFrame,
+    )
+    this.createWindow()
+    await services
+    this.refresh(true)
+  }
+
+  private shutdown(event: Electron.Event): void {
+    this.quitting = true
+    this.services?.shutdown()
+    this.machines?.closeAll()
+    this.database?.close()
+    this.services = this.machines = this.database = null
+    const { secrets } = this
+    this.secrets = null
+    if (!secrets?.saving) return
+    event.preventDefault()
+    const timeout = new Promise<void>((resolve) => setTimeout(resolve, SAVE_ON_QUIT_MS))
+    void Promise.race([secrets.flush(), timeout]).then(() => app.exit())
+  }
+
+  private async createServices(database: LoomDatabase): Promise<LoomServices> {
     const userData = app.getPath('userData')
-    this.database = new LoomDatabase(join(userData, 'loom.db'))
-    const hosts = new HostStore(this.database)
+    const hosts = new HostStore(database)
     // Development only: a local folder stands in for a Coder workspace.
     const fake = !app.isPackaged && process.env.LOOM_FAKE_CODER_ROOT ? fakeCoder(process.env.LOOM_FAKE_CODER_ROOT) : null
     const coder = fake?.cli ?? new CoderCli()
-    this.machines = new MachineRegistry({
+    const machines = new MachineRegistry({
       hosts,
       cli: coder,
       local: machineTools(new LocalMachine(), join(userData, 'worktrees')),
       connectTools: fake?.connectTools,
       emit: (state) => this.emit({ type: 'host', state }),
     })
+    this.machines = machines
     const secrets = await SecretStore.open(join(userData, 'secrets.bin'), safeStorage)
+    this.secrets = secrets
     const callback = new OAuthCallbackServer(OAUTH_CALLBACK_PORT)
     const oauth = new AtlassianOAuthProvider(secrets, callback.redirectUrl, (url) => void shell.openExternal(url))
-    this.services = new LoomServices({
-      database: this.database,
+    const services = new LoomServices({
+      database,
       queryFn: query,
       standupFolder: join(userData, 'standup'),
       generalFolder: join(userData, 'general'),
@@ -86,27 +141,36 @@ class LoomApp {
         emit: (event) => this.emit(event),
         pickFolder: (title) => this.pickFolder(title),
         pickFile: (title) => this.pickFile(title),
-        notify: (title, body) => this.notify(title, body),
+        notify: (title, body, jobId) => this.notify(title, body, jobId),
         openFolder: (path) => this.openFolder(path),
         openExternal: (url) => this.openExternal(url),
         confirm: (question) => this.confirm(question),
       },
       atlassian: { mcp: new AtlassianMcpClient(oauth, callback), auth: oauth },
-      machines: this.machines,
+      machines,
       hosts,
       coder,
       claudeExecutable: claudeExecutable(app.isPackaged),
       secrets,
     })
-    registerHandlers(ipcMain, this.services.handlers())
+    this.services = services
+    return services
   }
 
-  private createWindow(): void {
+  /** Linked folders pick up repos cloned since, and workspaces get connected: at start, then on every focus. */
+  private refresh(atStart = false): void {
+    const failed = (error: unknown) => this.log('Refreshing projects failed', error)
+    this.services?.rescan(atStart).catch(failed)
+    this.services?.connectWorkspaces(atStart).catch(failed)
+  }
+
+  private createWindow(): BrowserWindow {
+    const settings = this.database && new SettingsStore(this.database)
+    const stored = settings?.get<unknown>(WINDOW_KEY)
     const window = new BrowserWindow({
-      width: 1360,
-      height: 880,
-      minWidth: 900,
-      minHeight: 560,
+      ...openingBounds(stored, screen.getAllDisplays().map((display) => display.workArea)),
+      minWidth: MIN_SIZE.width,
+      minHeight: MIN_SIZE.height,
       show: false,
       title: 'Loom',
       icon,
@@ -121,16 +185,12 @@ class LoomApp {
         sandbox: true,
       },
     })
-    window.once('ready-to-show', () => window.show())
-    // Linked folders pick up repos cloned since: once the page can hear about them, then on every focus.
-    window.webContents.once('did-finish-load', () => {
-      void this.services?.rescan(true)
-      void this.services?.connectWorkspaces(true)
+    window.once('ready-to-show', () => {
+      if (wasMaximized(stored)) window.maximize()
+      window.show()
     })
-    window.on('focus', () => {
-      void this.services?.rescan()
-      void this.services?.connectWorkspaces()
-    })
+    this.rememberBounds(window)
+    window.on('focus', () => this.refresh())
     window.on('closed', () => {
       if (this.window === window) this.window = null
     })
@@ -142,15 +202,64 @@ class LoomApp {
     window.webContents.on('will-navigate', (event, url) => {
       if (!isSamePage(url, window.webContents.getURL())) event.preventDefault()
     })
+    // Jobs run in this process and go on; the page reads them again when it's back.
+    window.webContents.on('render-process-gone', (_event, { reason }) => {
+      if (reason === 'clean-exit') return
+      this.log('The window crashed', reason)
+      const now = Date.now()
+      const again = now - this.lastCrashAt < CRASH_RELOAD_MS
+      this.lastCrashAt = now
+      if (!again && !window.isDestroyed()) window.webContents.reload()
+    })
 
     const devUrl = process.env.ELECTRON_RENDERER_URL
     if (!app.isPackaged && devUrl) void window.loadURL(devUrl)
     else void window.loadFile(join(import.meta.dirname, '../renderer/index.html'))
     this.window = window
+    return window
+  }
+
+  /** Saved shortly after each move or resize, so a crash or a system shutdown keeps it too. */
+  private rememberBounds(window: BrowserWindow): void {
+    let timer: NodeJS.Timeout | undefined
+    const save = () => {
+      clearTimeout(timer)
+      if (!this.database || window.isDestroyed()) return
+      const state: WindowState = { bounds: window.getNormalBounds(), maximized: window.isMaximized() }
+      new SettingsStore(this.database).set(WINDOW_KEY, state)
+    }
+    const saveSoon = () => {
+      clearTimeout(timer)
+      timer = setTimeout(save, 500)
+    }
+    window.on('resize', saveSoon)
+    window.on('move', saveSoon)
+    window.on('close', save)
+    window.on('closed', () => clearTimeout(timer))
   }
 
   private emit(event: LoomEvent): void {
-    this.window?.webContents.send(EVENT_CHANNEL, event)
+    if (this.window && !this.window.isDestroyed()) this.window.webContents.send(EVENT_CHANNEL, event)
+  }
+
+  /** An error nothing caught. Running jobs go on, so it's logged, and said once. */
+  private unexpected(error: unknown): void {
+    this.log('Unexpected error', error)
+    if (this.warned || !app.isReady()) return
+    this.warned = true
+    void dialog.showMessageBox({
+      type: 'error',
+      message: 'Something went wrong in Loom',
+      detail: `${messageOf(error)}\n\nYour jobs go on. If something looks stuck, restart Loom. Details are in ${this.logFile()}`,
+    })
+  }
+
+  private log(context: string, error: unknown): void {
+    logError(this.logFile(), context, error)
+  }
+
+  private logFile(): string {
+    return join(app.getPath('userData'), 'logs', 'main.log')
   }
 
   private async pickFolder(title = 'Add a project folder'): Promise<string | null> {
@@ -194,25 +303,34 @@ class LoomApp {
     return response === 0
   }
 
-  private notify(title: string, body: string): void {
+  private notify(title: string, body: string, jobId: string): void {
     if (this.window?.isFocused() || !Notification.isSupported()) return
     const notification = new Notification({ title, body })
-    notification.on('click', () => this.focus())
+    this.notifications.add(notification)
+    notification.on('close', () => this.notifications.delete(notification))
+    notification.on('click', () => {
+      this.notifications.delete(notification)
+      this.focus(jobId)
+    })
     notification.show()
   }
 
-  private focus(): void {
-    if (!this.window) return
+  /** Brings the window up, on job `jobId` if given; on macOS the app can be running without one. */
+  private focus(jobId?: string): void {
+    if (!this.database) return
+    if (!this.window) {
+      const window = this.createWindow()
+      if (jobId) window.webContents.once('did-finish-load', () => this.emit({ type: 'open-job', jobId }))
+      return
+    }
+    if (jobId) this.emit({ type: 'open-job', jobId })
     if (this.window.isMinimized()) this.window.restore()
     this.window.focus()
   }
 }
 
-/** Reloads (and dev-server reloads) stay allowed; anything else would leave the app. */
-function isSamePage(target: string, current: string): boolean {
-  const a = new URL(target)
-  const b = new URL(current)
-  return a.protocol === 'file:' ? a.pathname === b.pathname : a.origin === b.origin
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
 }
 
 new LoomApp().start()

@@ -240,6 +240,8 @@ export class FakeHost implements ServiceHost {
   readonly opened: string[] = []
   readonly external: string[] = []
   readonly questions: string[] = []
+  /** Notifications shown: their text and the job a click opens. */
+  readonly notified: [string, string][] = []
   confirmAnswer = false
   folder: string | null = null
   onEvent: (event: LoomEvent) => void = () => {}
@@ -254,7 +256,9 @@ export class FakeHost implements ServiceHost {
   pickFile(): Promise<string | null> {
     return Promise.resolve(null)
   }
-  notify(): void {}
+  notify(_title: string, body: string, jobId: string): void {
+    this.notified.push([body, jobId])
+  }
   openFolder(path: string): Promise<void> {
     this.opened.push(path)
     return Promise.resolve()

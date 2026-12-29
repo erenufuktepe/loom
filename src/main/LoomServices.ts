@@ -62,7 +62,8 @@ export interface ServiceHost {
   emit(event: LoomEvent): void
   pickFolder(title?: string): Promise<string | null>
   pickFile(title?: string): Promise<string | null>
-  notify(title: string, body: string): void
+  /** Clicking the notification opens job `jobId`. */
+  notify(title: string, body: string, jobId: string): void
   openFolder(path: string): Promise<void>
   /** Opens a URL in the app that handles it (VS Code for a workspace folder). */
   openExternal(url: string): Promise<void>
@@ -121,6 +122,7 @@ export class LoomServices {
   private readonly generalTools: GeneralChatTools
   private readonly externalSessions: Pick<ExternalSessions, 'list' | 'transcript'>
   private lastScanAt: number | null = null
+  private scans = 0
   private readonly connectTriedAt = new Map<string, number>()
   /** Each workspace's Claude Code, checked once per run of Loom (a failed check is tried again). */
   private readonly remoteClaude = new Map<string, Promise<RemoteClaude>>()
@@ -167,7 +169,7 @@ export class LoomServices {
       requested: (request) => {
         host.emit({ type: 'permission', request })
         this.manager.permissionChanged(request.jobId)
-        host.notify('Approval needed', `${request.toolName} is waiting for you`)
+        host.notify('Approval needed', `${request.toolName} is waiting for you`, request.jobId)
       },
       resolved: (request) => {
         host.emit({ type: 'permission-resolved', requestId: request.id })
@@ -184,7 +186,10 @@ export class LoomServices {
       createSession: (config, onEvent) => new AgentSession(config, onEvent, queryFn),
       sessionContext: (job, project) => this.sessionContext(job, project),
       onTurnEnd: (job) => {
-        host.notify(job.title, job.status === 'failed' ? 'Job failed' : 'Job finished')
+        // A job you stopped yourself is no news.
+        if (job.lastOutcome !== 'stopped') {
+          host.notify(job.title, job.status === 'failed' ? 'Job failed' : 'Job finished', job.id)
+        }
         void this.refreshTitle(job.id).catch(() => undefined)
       },
       onRemove: (job) => void this.removeAttachments(job).catch(() => undefined),
@@ -624,11 +629,11 @@ export class LoomServices {
     return this.host.openExternal(coderOpenUrl(this.requireHost(project.hostId), folder))
   }
 
-  /** A workspace folder's subfolders, for picking one to add. */
   private kubeList(hostId: string | null): Promise<KubeFolder[]> {
     return this.kube.list(hostId, hostId === null || this.machines.connected(hostId))
   }
 
+  /** A workspace folder's subfolders, for picking one to add. */
   private async browse(hostId: string, path: string | null, showHidden: boolean): Promise<FolderListing> {
     const { machine } = await this.machines.tools(hostId)
     const dir = path ?? (await machine.homeDir())
@@ -654,12 +659,23 @@ export class LoomServices {
 
   /**
    * Looks for new and deleted repos in every linked folder, and tells the window when its lists changed. Scans
-   * within 2 s of the last one are skipped unless `force`, since window focus fires often.
+   * within 2 s of the last one, or while one runs (a slow network folder), are skipped unless `force`, since window
+   * focus fires often.
    */
   async rescan(force = false): Promise<void> {
     const startedAt = this.now()
-    if (!force && this.lastScanAt !== null && startedAt - this.lastScanAt < RESCAN_INTERVAL_MS) return
+    const justScanned = this.lastScanAt !== null && startedAt - this.lastScanAt < RESCAN_INTERVAL_MS
+    if (!force && (justScanned || this.scans > 0)) return
     this.lastScanAt = startedAt
+    this.scans++
+    try {
+      await this.scanRoots()
+    } finally {
+      this.scans--
+    }
+  }
+
+  private async scanRoots(): Promise<void> {
     let changed = false
     for (const root of this.projects.roots()) {
       // Focus rescans never connect to a workspace, let alone start one: only already open connections are used.
@@ -711,7 +727,8 @@ export class LoomServices {
     const { scanner } = await this.machines.tools(root.hostId)
     const repos = await scanner.listRepos(root.path)
     // A folder that isn't there (an unplugged drive) keeps its projects until it's back.
-    if (!repos) return false
+    // Unlinked while it was read: there's nothing to add its repos to.
+    if (!repos || !this.projects.getRoot(root.id)) return false
     return this.projects.sync(root.id, repos, (projectId) => this.hasJobs(projectId))
   }
 

@@ -1,11 +1,11 @@
 import { tmpdir } from 'node:os'
 import { basename } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { LoomServices } from '../../src/main/LoomServices'
 import { machineTools } from '../../src/main/machines/MachineRegistry'
 import { RepoScanner } from '../../src/main/projects/RepoScanner'
 import { FakeHost, FakeJiraAuth, FakeToolCaller, fakeQuery, memoryDatabase, tempRepo } from '../fixtures'
-import { machine, machinesFor } from '../fixtures/services'
+import { flush, machine, machinesFor } from '../fixtures/services'
 
 describe('LoomServices with linked project folders', () => {
   class FakeScanner extends RepoScanner {
@@ -82,6 +82,36 @@ describe('LoomServices with linked project folders', () => {
     clock = 12_500
     await services.rescan()
     expect(scanner.calls - before).toBe(2)
+  })
+
+  it('focus rescans wait for one that is still running, on a slow folder', async () => {
+    let finish: (repos: string[]) => void = () => {}
+    const slow = vi.spyOn(scanner, 'listRepos').mockImplementation(() => new Promise((resolve) => (finish = resolve)))
+    clock = 10_000
+    const first = services.rescan()
+    clock = 20_000
+    await services.rescan()
+    await flush()
+    expect(slow).toHaveBeenCalledTimes(1)
+    finish(scanner.repos!)
+    await first
+    clock = 30_000
+    const next = services.rescan()
+    await flush()
+    expect(slow).toHaveBeenCalledTimes(2)
+    finish(scanner.repos!)
+    await next
+  })
+
+  it('a folder unlinked while it is scanned adds nothing', async () => {
+    let finish: (repos: string[]) => void = () => {}
+    vi.spyOn(scanner, 'listRepos').mockImplementation(() => new Promise((resolve) => (finish = resolve)))
+    const scan = services.rescan(true)
+    await flush()
+    await handlers['projects.unlinkRoot'](services.projects.roots()[0]!.id)
+    finish([repo.path])
+    await scan
+    expect(await handlers['projects.list']()).toMatchObject({ projects: [], roots: [] })
   })
 
   it('a manual rescan fails when a local folder cannot be scanned', async () => {

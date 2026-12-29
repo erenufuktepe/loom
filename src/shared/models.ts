@@ -363,6 +363,8 @@ export type LoomEvent =
   | { type: 'jira'; status: JiraStatus }
   | { type: 'projects'; lists: ProjectLists }
   | { type: 'host'; state: HostState }
+  /** A notification about the job was clicked. */
+  | { type: 'open-job'; jobId: string }
 
 export interface PullRequest {
   /** owner/name */

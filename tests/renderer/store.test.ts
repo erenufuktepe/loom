@@ -1010,6 +1010,14 @@ describe('store repo chats', () => {
   })
 })
 
+describe('store notifications', () => {
+  it("opens the job whose notification was clicked", () => {
+    useLoom.setState({ tabs: [], activeTab: null, homeOpen: true, jobs: { j: job('j') }, transcripts: { j: [] } })
+    useLoom.getState().apply({ type: 'open-job', jobId: 'j' })
+    expect(useLoom.getState()).toMatchObject({ activeTab: 'job:j', homeOpen: false })
+  })
+})
+
 describe('store subagents', () => {
   beforeEach(() => {
     useLoom.setState({ agents: {}, jobs: { j: job('j') } })

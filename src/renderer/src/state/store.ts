@@ -1068,6 +1068,9 @@ export const useLoom = create<LoomState>()((set, get) => ({
         }
         return
       }
+      case 'open-job':
+        void get().openJob(event.jobId)
+        return
       case 'job-removed':
         set((state) => {
           const scope: CompareScope = { kind: 'job', id: event.jobId }
