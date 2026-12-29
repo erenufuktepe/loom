@@ -1,4 +1,5 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
@@ -11,10 +12,12 @@ import { LocalMachine } from '../../src/main/machines/LocalMachine'
 import { MachineRegistry, machineTools } from '../../src/main/machines/MachineRegistry'
 import { FakeHost, FakeJiraAuth, FakeToolCaller, memoryDatabase } from '../fixtures'
 
-/** Runs against the Claude Code login on this machine (`npm run test:smoke`); two short turns, roughly $0.50 of usage. */
+/** Runs against the Claude Code login on this machine (`npm run test:smoke`); a few short Haiku turns, a few cents of usage. */
 const machine = new LocalMachine()
 
 describe('real Claude Code', () => {
+  // Ask me: the usual auto mode writes the file without a prompt.
+  const choices = { model: 'haiku', effort: null, mode: 'default' as const }
   const folder = mkdtempSync(join(tmpdir(), 'loom-smoke-'))
   const events: LoomEvent[] = []
   const host = new FakeHost()
@@ -85,6 +88,7 @@ describe('real Claude Code', () => {
       projectId: project!.id,
       kind: 'chat',
       prompt: 'Create a file named hello.txt in the current folder containing exactly: loom. Then reply DONE.',
+      ...choices,
     })
     const finished = await waitForIdle(job.id)
     expect(finished.status).toBe('idle')
@@ -101,5 +105,50 @@ describe('real Claude Code', () => {
     console.log('cost:', resumed.costUsd, 'last reply:', lastReply)
     expect(resumed.status).toBe('idle')
     expect(lastReply && 'text' in lastReply ? lastReply.text.toLowerCase() : '').toContain('loom')
+  })
+  const say = async (prompt: string, branch?: string) => {
+    const [project] = (await handlers['projects.list']()).projects
+    return handlers['jobs.create']({ projectId: project!.id, kind: 'chat', prompt, branch, ...choices })
+  }
+  const waitFor = async (what: string, ready: () => boolean) => {
+    for (let i = 0; i < 400; i++) {
+      if (ready()) return
+      await new Promise((resolve) => setTimeout(resolve, 100))
+    }
+    throw new Error(`Timed out waiting for ${what}`)
+  }
+  const replies = async (jobId: string) =>
+    (await handlers['jobs.transcript'](jobId)).flatMap(({ item }) => (item.kind === 'assistant' ? [item.text] : [])).join('\n')
+
+  it('answers a follow-up sent during a turn before the job ends', async () => {
+    const job = await say('Write a 150-word story about a loom.')
+    await waitFor('the first words', () => events.some((e) => e.type === 'delta' && e.jobId === job.id))
+    await handlers['jobs.send'](job.id, 'Also reply with the single word PINEAPPLE.')
+    await waitForIdle(job.id)
+    expect(await replies(job.id)).toContain('PINEAPPLE')
+  })
+
+  it('stops a turn, then answers the next message', async () => {
+    const job = await say('Write a 2000-word story about a loom.')
+    await waitFor('the first words', () => events.some((e) => e.type === 'delta' && e.jobId === job.id))
+    await handlers['jobs.stop'](job.id)
+    expect(await waitForIdle(job.id)).toMatchObject({ status: 'idle', lastOutcome: 'stopped' })
+    await handlers['jobs.send'](job.id, 'Forget the story. Reply with only the word MANGO.')
+    expect(await waitForIdle(job.id)).toMatchObject({ status: 'idle', lastOutcome: 'done' })
+    expect(await replies(job.id)).toContain('MANGO')
+  })
+
+  it('deletes a job and its worktree while its process is still open', async () => {
+    const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { cwd: folder })
+    git('init', '-q')
+    git('add', 'hello.txt')
+    git('commit', '-qm', 'start')
+    const job = await say('Reply with only the word OK.', 'smoke-delete')
+    await waitForIdle(job.id)
+    const root = services.jobs.get(job.id)!.worktree!.root
+    expect(existsSync(root)).toBe(true)
+    await handlers['jobs.remove'](job.id)
+    expect(existsSync(root)).toBe(false)
+    expect(services.jobs.get(job.id)).toBeNull()
   })
 })

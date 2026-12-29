@@ -42,7 +42,7 @@ npm run dev          # app with hot reload; main and preload restart the app on 
 npm test             # unit tests
 npm run lint
 npm run typecheck
-npm run test:smoke   # drives your real Claude Code login; uses real tokens (~$0.50)
+npm run test:smoke   # drives your real Claude Code login; uses real tokens (a few cents)
 npm run dist:mac     # or dist:win: installer in release/
 ```
 
