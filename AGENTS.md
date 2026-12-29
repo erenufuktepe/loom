@@ -11,8 +11,9 @@ Electron desktop app (macOS + Windows): many projects, many concurrent Claude Co
 - `npm run dev`: app in dev (`electron-vite dev --watch`: renderer hot-reloads, main/preload changes restart Electron)
 - `npm test`: unit tests (Vitest, `tests/` mirrors `src/`, shared fakes in `tests/fixtures/index.ts`)
 - `npm run lint`, `npm run typecheck`, `npm run build`
+- `npm run test:ui`: builds, then drives the real app in a window with playwright-core (`tests/ui/*.ui.ts`, about 10 s, also in CI under xvfb). Free and isolated: a temp database and repo, empty Claude/gh/Coder settings, and `tests/ui/fakeClaude.mjs` in place of Claude Code (`LOOM_FAKE_CLAUDE`, ignored when packaged). Any page or console error, "Something broke" view or line in main's log fails the test; its screenshot goes to `test-results/ui/`. Run it after changing components or the store.
 - `npm run test:smoke`: `tests/smoke/*.smoke.ts` against the real local Claude Code login. Costs real usage; run it on purpose, not in CI.
-- `npm run dist:mac` / `dist:win`: installers in `release/`
+- `npm run dist:mac` / `dist:win`: installers in `release/`. Only what main or preload imports at runtime belongs in `dependencies` (electron-builder ships those); the renderer is bundled, so its packages go in `devDependencies`.
 
 ## Layout
 

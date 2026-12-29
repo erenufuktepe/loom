@@ -11,6 +11,8 @@ files:
 # No native modules to rebuild for Electron: SQLite is node:sqlite, and ssh2's optional
 # cpu-features / sshcrypto bindings fall back to pure JS when they aren't built.
 npmRebuild: false
+# The app is in English only; Chromium's other language packs are 48 MB. The British one keeps its date order.
+electronLanguages: [en-US, en-GB]
 # The Claude Code CLI is a native binary: it has to sit outside app.asar to run.
 asarUnpack:
   - node_modules/@anthropic-ai/claude-agent-sdk-*/**

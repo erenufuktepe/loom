@@ -40,6 +40,7 @@ Node 24.
 npm install
 npm run dev          # app with hot reload; main and preload restart the app on change
 npm test             # unit tests
+npm run test:ui      # builds the app and clicks through it on made-up data; free, about 10 s
 npm run lint
 npm run typecheck
 npm run test:smoke   # drives your real Claude Code login; uses real tokens (a few cents)
