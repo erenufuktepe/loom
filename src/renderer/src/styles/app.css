@@ -2662,57 +2662,6 @@ a.button-link.primary {
   }
 }
 
-/* Claude's suggested reply: one click sends it. */
-.suggestion-chip {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  max-width: 100%;
-  margin: 0 0 6px;
-  padding: 5px 10px;
-  border: 1px dashed var(--info-line);
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--running) 6%, transparent);
-  color: var(--info-text);
-  font-size: 12.5px;
-  text-align: left;
-  animation: watch-line 0.3s ease-out both;
-}
-
-.suggestion-chip:hover {
-  background: color-mix(in srgb, var(--running) 14%, transparent);
-  border-style: solid;
-}
-
-.suggestion-text {
-  min-width: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.suggestion-mark {
-  color: var(--muted);
-}
-
-.suggestion-send {
-  margin-left: auto;
-  flex: none;
-  font-size: 11px;
-  color: var(--muted);
-}
-
-.watch-tile .suggestion-chip {
-  margin: 0 12px 6px;
-  max-width: calc(100% - 24px);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .suggestion-chip {
-    animation: none;
-  }
-}
-
 /* Repos: your repos by machine, and a repo's outside chats. */
 .repos {
   flex: 1;

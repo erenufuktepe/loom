@@ -9,7 +9,6 @@ import { projectColour } from '../state/projectColour'
 import { projectById, useLoom, visibleIds } from '../state/store'
 import { tileLines, watchCandidates, watchedJobs } from '../state/watch'
 import { StatusDot } from './StatusDot'
-import { SuggestionChip } from './SuggestionChip'
 import { AgentCrew } from './theme/AgentCrew'
 import { WorkingIndicator } from './theme/WorkingIndicator'
 
@@ -142,7 +141,6 @@ function WatchTile({ job }: { job: Job }) {
       {asks.map((request) => (
         <TileAsk key={request.id} request={request} />
       ))}
-      {suggesting && <SuggestionChip text={suggestion} onSend={submit} />}
       <form
         className="watch-reply"
         onSubmit={(event) => {

@@ -8,7 +8,6 @@ import type { ModelsView } from '../state/store'
 import { DraftAttachments } from './Attachments'
 import { ChatControls } from './ChatControls'
 import { PlusIcon } from './Icons'
-import { SuggestionChip } from './SuggestionChip'
 
 interface Props {
   /** Rejecting puts the text and files back and shows the error. The text may be empty when there are files. */
@@ -115,7 +114,6 @@ export function Composer({ onSend, placeholder, suggestion, autoFocus = false, c
   return (
     <div className="composer-wrap">
       {error && <p className="composer-error error-text">{error}</p>}
-      {suggesting && <SuggestionChip text={suggestion} onSend={(chosen) => void submit(chosen)} />}
       <div className="composer">
         <div
           className={dropping ? 'composer-box dropping' : 'composer-box'}
