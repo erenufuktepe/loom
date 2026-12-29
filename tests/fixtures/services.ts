@@ -1,10 +1,10 @@
 import { EventEmitter } from 'node:events'
-import { mkdir, rm } from 'node:fs/promises'
 import type { SDKMessage, SDKUserMessage, SpawnedProcess } from '@anthropic-ai/claude-agent-sdk'
 import type { CoderStatus, CoderWorkspace, Job } from '@shared/models'
 import type { SessionTitle, TitleContext } from '../../src/main/agent/SessionTitles'
 import type { LoomDatabase } from '../../src/main/db/LoomDatabase'
 import { CoderCli } from '../../src/main/machines/CoderCli'
+import { FolderMachine } from '../../src/main/machines/fakeCoder'
 import { HostStore } from '../../src/main/machines/HostStore'
 import { LocalMachine } from '../../src/main/machines/LocalMachine'
 import type { FileInfo, MachineSpawnOptions } from '../../src/main/machines/Machine'
@@ -40,19 +40,8 @@ export function machinesFor(database: LoomDatabase, local: MachineTools, deps: P
   return { hosts, coder, machines }
 }
 
-/**
- * A local folder standing in for a workspace: its own home, and a clock 7 s off this computer's. A workspace is Linux,
- * so its shell commands are played here: Windows has no mkdir or rm to run, and Git's mkdir can't set a mode there.
- */
-export class StandInMachine extends LocalMachine {
-  constructor(private readonly home: string) {
-    super()
-  }
-
-  override homeDir(): Promise<string> {
-    return Promise.resolve(this.home)
-  }
-
+/** A local folder standing in for a workspace: its own home, and a clock 7 s off this computer's. */
+export class StandInMachine extends FolderMachine {
   override async stat(file: string): Promise<FileInfo | null> {
     const info = await super.stat(file)
     return info && { ...info, mtimeMs: info.mtimeMs + 7000 }
@@ -71,8 +60,6 @@ export class StandInMachine extends LocalMachine {
       return Promise.resolve('2.1.340 (Claude Code)\n')
     }
     if (command === 'bash' && args[0] === '-c' && args[1]?.includes('.loom/run')) return Promise.resolve('')
-    if (command === 'mkdir') return mkdir(args.at(-1)!, { recursive: true }).then(() => '')
-    if (command === 'rm') return rm(args.at(-1)!, { recursive: true, force: true }).then(() => '')
     return super.exec(command, args, cwd)
   }
 

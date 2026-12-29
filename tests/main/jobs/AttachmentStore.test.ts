@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { MAX_ATTACHMENTS, MAX_SENT_IMAGE_BYTES } from '@shared/attachments'
+import { FolderMachine } from '../../../src/main/machines/fakeCoder'
 import { AttachmentStore, withPaths } from '../../../src/main/jobs/AttachmentStore'
 
 const png = (size = 8) => {
@@ -42,6 +43,23 @@ describe('AttachmentStore', () => {
     await expect(store.save('j', [good, { name: 'big.png', data: png(MAX_SENT_IMAGE_BYTES + 1) }], null)).rejects.toThrow('big.png')
     await expect(store.save('j', Array.from({ length: MAX_ATTACHMENTS + 1 }, () => good), null)).rejects.toThrow('up to 10')
     expect(readdirSync(root)).toEqual([])
+  })
+
+  it('keeps none of a message whose files could not all be saved, and leaves earlier ones', async () => {
+    const home = join(root, 'home')
+    class FullDisk extends FolderMachine {
+      writes = 0
+      override async writeFile(file: string, content: string | Buffer): Promise<void> {
+        await super.writeFile(file, content)
+        if (++this.writes === 3) throw new Error('No space left on device')
+      }
+    }
+    const machine = new FullDisk(home)
+    const text = { name: 'a.txt', data: Buffer.from('x') }
+    const first = await store.save('j', [text], machine)
+    await expect(store.save('j', [{ name: 'a.png', data: png() }, text, text], machine)).rejects.toThrow('No space left')
+    expect(readdirSync(join(root, 'j'))).toEqual([])
+    expect(readdirSync(join(home, '.loom', 'attachments', 'j'))).toEqual([first.attachments[0]!.id])
   })
 
   it('reads back only images it stored', async () => {

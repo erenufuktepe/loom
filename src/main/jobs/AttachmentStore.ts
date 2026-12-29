@@ -52,7 +52,7 @@ export class AttachmentStore {
     return folder
   }
 
-  /** Checks every file before writing any. `remote` is the job's workspace, or null on this computer. */
+  /** Checks every file before writing any, and keeps none when one can't be written. `remote` is the job's workspace, or null on this computer. */
   async save(jobId: string, inputs: AttachmentInput[], remote: Machine | null): Promise<SavedAttachments> {
     if (inputs.length > MAX_ATTACHMENTS) throw new Error(`A message can have up to ${MAX_ATTACHMENTS} files`)
     const files = inputs.map((input) => ({ name: input.name, data: Buffer.from(input.data), type: imageType(input.data) }))
@@ -62,20 +62,28 @@ export class AttachmentStore {
     const saved: SavedAttachments = { attachments: [], images: [], paths: [] }
     const local = this.localFolder(jobId)
     const remoteFolder = remote && files.some((file) => !file.type) ? await this.remoteFolder(remote, jobId) : null
-    for (const { name, data, type } of files) {
-      const id = `${randomUUID().slice(0, 8)}-${safeName(name)}`
-      if (type) {
-        await writeFile(join(local, id), data, { mode: 0o600 })
-        saved.images.push({ mediaType: type, data: data.toString('base64') })
-      } else if (remote && remoteFolder) {
-        const path = remote.path.join(remoteFolder, id)
-        await remote.writeFile(path, data)
-        saved.paths.push(path)
-      } else {
-        await writeFile(join(local, id), data, { mode: 0o600 })
-        saved.paths.push(join(local, id))
+    // Noted before each write: one that fails can leave part of a file.
+    const localFiles: string[] = []
+    try {
+      for (const { name, data, type } of files) {
+        const id = `${randomUUID().slice(0, 8)}-${safeName(name)}`
+        if (!type && remote && remoteFolder) {
+          const path = remote.path.join(remoteFolder, id)
+          saved.paths.push(path)
+          await remote.writeFile(path, data)
+        } else {
+          const path = join(local, id)
+          localFiles.push(path)
+          await writeFile(path, data, { mode: 0o600 })
+          if (type) saved.images.push({ mediaType: type, data: data.toString('base64') })
+          else saved.paths.push(path)
+        }
+        saved.attachments.push({ id, name, kind: type ? 'image' : 'file', size: data.length })
       }
-      saved.attachments.push({ id, name, kind: type ? 'image' : 'file', size: data.length })
+    } catch (error) {
+      await Promise.all(localFiles.map((path) => rm(path, { force: true }).catch(() => undefined)))
+      if (remote && saved.paths.length > 0) await remote.exec('rm', ['-f', '--', ...saved.paths]).catch(() => undefined)
+      throw error
     }
     return saved
   }

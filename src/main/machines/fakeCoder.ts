@@ -1,18 +1,31 @@
 import { existsSync, rmSync } from 'node:fs'
+import { mkdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { CoderStatus, CoderWorkspace } from '../../shared/models'
 import { CoderCli } from './CoderCli'
 import { LocalMachine } from './LocalMachine'
 import { machineTools, type MachineTools } from './MachineRegistry'
 
-/** This computer with `home` as its home folder. */
-class FolderMachine extends LocalMachine {
+/**
+ * This computer with `home` as its home folder, standing in for a workspace. A workspace is Linux, so the mkdir and rm
+ * Loom runs there are played here: Windows has neither, and Git's mkdir can't set a mode there.
+ */
+export class FolderMachine extends LocalMachine {
   constructor(private readonly home: string) {
     super()
   }
 
   override homeDir(): Promise<string> {
     return Promise.resolve(this.home)
+  }
+
+  override async exec(command: string, args: string[], cwd?: string): Promise<string> {
+    if (command === 'mkdir') await mkdir(args.at(-1)!, { recursive: true, mode: 0o700 })
+    else if (command === 'rm') {
+      const paths = args.slice(args.indexOf('--') + 1)
+      await Promise.all(paths.map((path) => rm(path, { recursive: true, force: true })))
+    } else return super.exec(command, args, cwd)
+    return ''
   }
 }
 
