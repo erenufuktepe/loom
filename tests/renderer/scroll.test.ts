@@ -1,15 +1,25 @@
 import { describe, expect, it } from 'vitest'
-import { nearBottom } from '../../src/renderer/src/state/scroll'
+import { followsAfterScroll } from '../../src/renderer/src/state/scroll'
 
-describe('nearBottom', () => {
+describe('followsAfterScroll', () => {
   const at = (scrollTop: number) => ({ scrollHeight: 2000, clientHeight: 500, scrollTop })
 
-  it('is true at the end and a little above it', () => {
-    expect(nearBottom(at(1500))).toBe(true)
-    expect(nearBottom(at(1400))).toBe(true)
+  it('follows at the end, and once you come back near it', () => {
+    expect(followsAfterScroll(at(1500), 1400)).toBe(true)
+    expect(followsAfterScroll(at(1400), 1200)).toBe(true)
+    expect(followsAfterScroll(at(1400), 1400)).toBe(true)
   })
 
-  it('is false while reading older messages', () => {
-    expect(nearBottom(at(200))).toBe(false)
+  it('stops at the first step up, however small', () => {
+    expect(followsAfterScroll(at(1480), 1500)).toBe(false)
+  })
+
+  it('still follows when the end came up to the view because the text got shorter', () => {
+    expect(followsAfterScroll(at(1500), 1560)).toBe(true)
+    expect(followsAfterScroll(at(1499.2), 1560)).toBe(true)
+  })
+
+  it('does not follow while older messages are read', () => {
+    expect(followsAfterScroll(at(200), 100)).toBe(false)
   })
 })

@@ -1,4 +1,5 @@
 import type { Job, TranscriptEntry } from '@shared/models'
+import { plainText } from '@shared/plainText'
 import { toolSummary } from '@shared/toolSummary'
 
 export const WATCH_MAX = 4
@@ -31,7 +32,7 @@ export function toggleWatched(picked: string[], jobId: string, max = WATCH_MAX):
   return [...picked, jobId].slice(-max)
 }
 
-/** The last `limit` lines of a conversation, for a tile; text keeps its last paragraph. */
+/** The last `limit` lines of a conversation, for a tile; Claude's text keeps its last paragraph, without Markdown. */
 export function tileLines(entries: TranscriptEntry[], limit = 8): TileLine[] {
   const lines: TileLine[] = []
   // From the end, so a long conversation costs no more than a short one.
@@ -54,8 +55,12 @@ export function tileLines(entries: TranscriptEntry[], limit = 8): TileLine[] {
 }
 
 function lastParagraph(text: string): string {
-  const parts = text.trim().split(/\n\s*\n/)
-  return parts[parts.length - 1]!.trim()
+  for (const part of text.trim().split(/\n\s*\n/).reverse()) {
+    const plain = plainText(part, { part: true }).trim()
+    // The last part may be only the end of a code block.
+    if (plain) return plain
+  }
+  return ''
 }
 
 function firstLine(text: string): string {

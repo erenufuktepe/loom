@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, type CSSProperties } from 'react'
 import type { Job, PermissionRequest } from '@shared/models'
+import { plainText } from '@shared/plainText'
 import { composerKey } from '../state/composerKey'
 import { EMPTY_DRAFT, sendDraft, useDrafts, watchDraftKey } from '../state/drafts'
 import { permissionSummary } from '../state/home'
@@ -79,6 +80,7 @@ function WatchTile({ job }: { job: Job }) {
   const setReply = (text: string) => useDrafts.getState().update(draftKey, () => ({ text }))
   const loading = useLoom((s) => s.loadingTranscripts[job.id] ?? false)
   const lines = useMemo(() => tileLines(entries ?? []), [entries])
+  const writing = useMemo(() => plainText(streaming, { part: false }).trim(), [streaming])
   const label = jobLabel(job, activity)
   const agents = useLoom((s) => s.agents[job.id]?.length ?? 0)
   const crew = crewFigures(agents)
@@ -123,7 +125,7 @@ function WatchTile({ job }: { job: Job }) {
             {line.kind === 'you' ? `› ${line.text}` : line.text}
           </div>
         ))}
-        {streaming && <div className="watch-line say">{streaming}</div>}
+        {writing && <div className="watch-line say">{writing}</div>}
         {crew.figures > 0 && (
           <div className="watch-crew">
             <AgentCrew count={crew.figures} width={crew.figures * 46} height={40} />

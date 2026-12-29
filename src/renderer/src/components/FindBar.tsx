@@ -5,7 +5,16 @@ import { ArrowDownIcon, ArrowUpIcon, CloseIcon } from './Icons'
 import { TranscriptFinder } from './transcriptFinder'
 
 /** Find in conversation, over the top of it: Enter and Shift+Enter move between matches, Escape closes. */
-export function FindBar({ jobId, scroller }: { jobId: string; scroller: RefObject<HTMLDivElement | null> }) {
+export function FindBar({
+  jobId,
+  scroller,
+  onReveal,
+}: {
+  jobId: string
+  scroller: RefObject<HTMLDivElement | null>
+  /** The view shows a match now. */
+  onReveal(): void
+}) {
   const query = useFind((s) => s.query)
   const message = useFind((s) => s.message)
   const current = useFind((s) => s.current)
@@ -21,6 +30,7 @@ export function FindBar({ jobId, scroller }: { jobId: string; scroller: RefObjec
     const made = new TranscriptFinder({
       scroller: element,
       onResult: useFind.getState().setResult,
+      onReveal,
       target: (wanted) => {
         const seq = messageSeq(useLoom.getState().transcripts[jobId] ?? [], wanted)
         return seq === null ? null : element.querySelector(`[data-seq="${seq}"]`)
@@ -31,7 +41,7 @@ export function FindBar({ jobId, scroller }: { jobId: string; scroller: RefObjec
       finder.current = null
       made.destroy()
     }
-  }, [jobId, scroller])
+  }, [jobId, scroller, onReveal])
 
   useEffect(() => finder.current?.search(query, message), [jobId, query, message])
 

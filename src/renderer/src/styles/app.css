@@ -903,7 +903,8 @@ kbd {
 .turn-end.error {
   color: var(--failed);
 }
-.tool {
+/* Not a Watch tile's tool line, which has the class too. */
+details.tool {
   border: 1px solid var(--line);
   border-radius: var(--radius);
   background: var(--panel);
@@ -1076,6 +1077,7 @@ kbd {
 .chat-controls {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 2px;
   min-width: 0;
 }

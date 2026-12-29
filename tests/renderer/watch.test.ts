@@ -45,6 +45,13 @@ describe('tileLines', () => {
     expect(tileLines([entry(1, { kind: 'user', text: '', attachments })])).toEqual([{ key: '1', kind: 'you', text: 'a.png' }])
   })
 
+  it("shows Claude's Markdown as plain text", () => {
+    const say = (text: string) => tileLines([entry(1, { kind: 'assistant', text })])[0]!.text
+    expect(say('Done:\n\n| case | ok |\n|---|---|\n| **one** | yes |')).toBe('case   ok\none   yes')
+    expect(say('Run this:\n\n```ts\nconst a = 1\n\nconst b = 2\n```')).toBe('const b = 2')
+    expect(say('```\nnpm test\n\n```')).toBe('npm test')
+  })
+
   it("shows tool steps, Claude's last paragraph, your first line and errors, keeping the last few", () => {
     const entries = [
       entry(1, { kind: 'user', text: 'Fix the test\nmore detail' }),

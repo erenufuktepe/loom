@@ -6,7 +6,7 @@ import { shownChoices } from '../state/chatChoices'
 import { formatDuration, jobLabel } from '../state/jobLabel'
 import { pendingToolIds } from '../state/pendingToolIds'
 import { useFind } from '../state/find'
-import { nearBottom } from '../state/scroll'
+import { followsAfterScroll } from '../state/scroll'
 import { projectById, useLoom } from '../state/store'
 import { useNow } from '../state/useNow'
 import { AgentCard } from './AgentCard'
@@ -94,15 +94,23 @@ export function JobConversation({ jobId }: { jobId: string }) {
   const whole = useDeferredValue(count > 0, false)
   // An opened chat starts at the end; reading older messages isn't interrupted by new ones.
   const following = useRef(true)
+  const lastTop = useRef(0)
   const follow = useCallback(() => {
     const el = scroller.current
-    if (el && following.current) el.scrollTop = el.scrollHeight
+    if (!el || !following.current) return
+    el.scrollTop = el.scrollHeight
+    lastTop.current = el.scrollTop
+  }, [])
+  // A match that shows without scrolling must stay in view too while a reply is being written.
+  const stopFollowing = useCallback(() => {
+    following.current = false
   }, [])
   useEffect(() => {
     const el = scroller.current
     if (!el) return
     const note = () => {
-      following.current = nearBottom(el)
+      following.current = followsAfterScroll(el, lastTop.current)
+      lastTop.current = el.scrollTop
     }
     // Opening a tool call's output moves the end away without scrolling (`toggle` doesn't bubble, so capture it).
     el.addEventListener('scroll', note, { passive: true })
@@ -120,7 +128,7 @@ export function JobConversation({ jobId }: { jobId: string }) {
     <>
       {/* The next message reconnects by itself once the workspace runs. */}
       <StoppedBanner hostId={project?.hostId ?? null} />
-      {finding && <FindBar jobId={jobId} scroller={scroller} />}
+      {finding && <FindBar jobId={jobId} scroller={scroller} onReveal={stopFollowing} />}
       <div className="transcript" ref={scroller}>
         {loading && <p className="muted loading-note">Loading…</p>}
         {entries && (

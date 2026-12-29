@@ -26,6 +26,8 @@ interface Options {
   onResult(result: { current: number; total: number }): void
   /** The row a chat opened from the Chats page starts at, once it's there. */
   target(message: number): Element | null
+  /** The view shows a match, scrolled to it or not. */
+  onReveal(): void
 }
 
 /**
@@ -83,6 +85,11 @@ export class TranscriptFinder {
   /** Goes to the next (1) or previous (-1) match, round the ends. */
   step(by: 1 | -1): void {
     this.message = null
+    // The text may have changed since the last look: a reply being written also gets shorter, as Markdown closes.
+    if (this.timer !== undefined) {
+      clearTimeout(this.timer)
+      this.refresh()
+    }
     const places = this.places()
     if (places.length === 0) return
     this.show(places, (this.current - 1 + by + places.length) % places.length, true)
@@ -235,6 +242,8 @@ export class TranscriptFinder {
     if (match.top < view.top + MARGIN_TOP || match.bottom > view.bottom - MARGIN_BOTTOM) {
       scroller.scrollTop += match.top - view.top - view.height / 3
     }
+    // On every frame: the scroll above, reported one later, may have reached the end, which is followed again.
+    this.options.onReveal()
     if (frames > 0) this.frame = requestAnimationFrame(() => this.reveal(range, frames - 1))
   }
 }
