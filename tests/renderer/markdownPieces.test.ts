@@ -53,7 +53,8 @@ describe('markdownPieces', () => {
       expect(markdownPieces(text).join('')).toBe(text)
       expect(pieced(text)).toBe(whole(text))
     }
-  })
+    // Renders every prefix twice: a second of work, more on a busy machine.
+  }, 30_000)
 
   it('only changes the last piece as text is added, until something needs the whole', () => {
     const before = markdownPieces('# A\n\none\n\ntwo')
