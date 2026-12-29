@@ -63,7 +63,7 @@ describe('Loom', () => {
     }
     await nav('New chat').click()
     await loom.page.getByLabel('Message', { exact: true }).waitFor()
-    await sidebar().getByTitle('Add a project folder').click()
+    await sidebar().getByTitle('Add a repo').click()
     await loom.page.locator('.location-picker').waitFor()
     await nav('Home').click()
     await nav('New job').click()

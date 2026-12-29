@@ -251,6 +251,7 @@ function JobRow({ job, delay }: { job: Job; delay?: string }) {
 }
 
 function RepoList() {
+  const homeOpen = useLoom((s) => s.homeOpen)
   const projects = useLoom((s) => s.projects)
   const showHistory = useLoom((s) => s.showHistory)
   const newChat = useLoom((s) => s.newChat)
@@ -263,11 +264,11 @@ function RepoList() {
         <button className="icon-button" onClick={() => showLocationPicker('root')} title="Link a folder of repos">
           <LinkFolderIcon size={14} />
         </button>
-        <button className="icon-button" onClick={() => showLocationPicker('project')} title="Add a project folder">
+        <button className="icon-button" onClick={() => showLocationPicker('project')} title="Add a repo">
           <PlusIcon size={14} />
         </button>
       </h2>
-      {projects.length === 0 && <p className="app-note">Add a project or link a folder of repos to start.</p>}
+      {projects.length === 0 && !homeOpen && <p className="app-note">Link a folder of repos or add one to start.</p>}
       {projects.map((project) => (
         <div key={project.id} className="app-repo-row" style={{ '--repo-colour': projectColour(project.id) } as CSSProperties}>
           <button
