@@ -146,7 +146,11 @@ export class AgentSession implements Session {
     const named = result.user_message_uuids ?? (result.user_message_uuid ? [result.user_message_uuid] : [])
     if (named.length > 0) {
       this.namesAnswered = true
-      this.unanswered = this.unanswered.filter((uuid) => !named.includes(uuid))
+      // One that already waited when this turn began, and was sent before those it answered, was dealt with unnamed.
+      const last = this.unanswered.findLastIndex((uuid) => named.includes(uuid))
+      this.unanswered = this.unanswered.filter(
+        (uuid, index) => !named.includes(uuid) && !(index < this.openers && index < last),
+      )
     } else if (!this.namesAnswered) {
       // An older Claude Code: what was sent during the turn may or may not have been part of it.
       this.unanswered.splice(0, this.openers)

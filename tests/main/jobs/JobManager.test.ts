@@ -312,6 +312,14 @@ describe('JobManager', () => {
       timers.fireAll()
       expect(jobs.get(job.id)).toMatchObject({ status: 'failed', lastOutcome: 'failed' })
     })
+
+    it('counts as stopped when you stop the job while it waits for that turn', async () => {
+      const job = chat('a')
+      sessions.last().finishTurn(0, false, true)
+      await manager.stop(job.id)
+      timers.fireAll()
+      expect(jobs.get(job.id)).toMatchObject({ status: 'idle', lastOutcome: 'stopped', unread: false })
+    })
   })
 
   describe('turns Claude Code starts by itself', () => {

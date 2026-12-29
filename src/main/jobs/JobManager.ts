@@ -220,6 +220,8 @@ export class JobManager {
       return
     }
     if (this.stopping.has(jobId)) return
+    // Its timer would end the job as finished, not stopped.
+    this.clearFollowUp(jobId)
     const giveUp = () => {
       // The turn ended meanwhile (and maybe a new one began): nothing left to stop.
       if (this.stopping.get(jobId) !== timer) return

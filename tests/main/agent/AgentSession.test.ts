@@ -239,6 +239,23 @@ describe('AgentSession', () => {
       expect(ends).toEqual([true, undefined])
     })
 
+    it('stops expecting one that no turn named once a later message is answered', async () => {
+      const { session, ends, result } = await started('fix it')
+      await result(0)
+      session.send('/context')
+      await result()
+      session.send('go on')
+      await result(2)
+      expect(ends).toEqual([undefined, true, undefined])
+    })
+
+    it('still expects one a turn passed over for a later message', async () => {
+      const { ends, result } = await started('fix it', '/compact', 'and the tests')
+      await result(0, 2)
+      await result(1)
+      expect(ends).toEqual([true, undefined])
+    })
+
     it('forgets what Stop dropped', async () => {
       const { session, ends, result } = await started('fix it', 'and the tests')
       await session.interrupt()
