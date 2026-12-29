@@ -1,7 +1,8 @@
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { afterAll } from 'vitest'
 import type { Job, LoomEvent } from '@shared/models'
 import type { ServiceHost } from '../../src/main/LoomServices'
 import type { Options, Query, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
@@ -270,6 +271,34 @@ export class FakeHost implements ServiceHost {
 
 const gitIdentity = ['-c', 'user.name=Loom Test', '-c', 'user.email=loom@example.invalid', '-c', 'commit.gpgsign=false']
 
+const git = (cwd: string, ...args: string[]) =>
+  execFileSync('git', [...gitIdentity, ...args], { cwd, encoding: 'utf8', windowsHide: true })
+
+/** One finished repository per set of files, copied for each test: git takes five processes to make one. */
+const templates = new Map<string, string>()
+afterAll(() => {
+  for (const path of templates.values()) rmSync(path, { recursive: true, force: true, maxRetries: 5 })
+})
+
+function templateRepo(files: Record<string, string>): string {
+  const key = JSON.stringify(files)
+  const made = templates.get(key)
+  if (made) return made
+  const path = realpathSync(mkdtempSync(join(tmpdir(), 'loom-template-')))
+  templates.set(key, path)
+  // No template: its sample hooks are most of what a copy would copy.
+  git(path, 'init', '-q', '-b', 'main', '--template=')
+  // Byte-for-byte files whatever the machine's line-ending setting.
+  git(path, 'config', 'core.autocrlf', 'false')
+  for (const [name, content] of Object.entries(files)) {
+    mkdirSync(dirname(join(path, name)), { recursive: true })
+    writeFileSync(join(path, name), content)
+  }
+  git(path, 'add', '-A')
+  git(path, 'commit', '-q', '-m', 'first')
+  return path
+}
+
 /** A temp git repository on `main` with one commit, for worktree tests. */
 export function tempRepo(files: Record<string, string> = { 'README.md': 'hello\n' }): {
   path: string
@@ -277,18 +306,12 @@ export function tempRepo(files: Record<string, string> = { 'README.md': 'hello\n
   cleanup: () => void
 } {
   const path = realpathSync(mkdtempSync(join(tmpdir(), 'loom-repo-')))
-  const git = (...args: string[]) =>
-    execFileSync('git', [...gitIdentity, ...args], { cwd: path, encoding: 'utf8', windowsHide: true })
-  git('init', '-q', '-b', 'main')
-  // Byte-for-byte files whatever the machine's line-ending setting.
-  git('config', 'core.autocrlf', 'false')
-  for (const [name, content] of Object.entries(files)) {
-    mkdirSync(dirname(join(path, name)), { recursive: true })
-    writeFileSync(join(path, name), content)
+  cpSync(templateRepo(files), path, { recursive: true })
+  return {
+    path,
+    git: (...args) => git(path, ...args),
+    cleanup: () => rmSync(path, { recursive: true, force: true, maxRetries: 5 }),
   }
-  git('add', '-A')
-  git('commit', '-q', '-m', 'first')
-  return { path, git, cleanup: () => rmSync(path, { recursive: true, force: true, maxRetries: 5 }) }
 }
 
 /** A job with every field filled in; `patch` sets the ones a test cares about. */
