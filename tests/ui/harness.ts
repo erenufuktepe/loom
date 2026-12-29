@@ -294,6 +294,8 @@ export function actions(loom: TestApp) {
       await messageBox().fill(text)
       await loom.page.getByRole('button', { name: 'Send', exact: true }).click()
     },
-    status: (text: string | RegExp) => loom.page.locator('.workspace-status', { hasText: text }).waitFor(),
+    /** Attached is enough: a finished turn's line is there for screen readers only. */
+    status: (text: string | RegExp) =>
+      loom.page.locator('.status-line', { hasText: text }).waitFor({ state: 'attached' }),
   }
 }

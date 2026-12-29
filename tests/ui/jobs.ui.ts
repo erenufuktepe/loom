@@ -29,7 +29,7 @@ describe('jobs', () => {
   it('answers a new message after Stop', async () => {
     await send('keep working')
     await said('Still going…').waitFor()
-    await loom.page.locator('.workspace-head').getByRole('button', { name: 'Stop' }).click()
+    await loom.page.locator('.status-line').getByRole('button', { name: 'Stop' }).click()
     await status('Stopped')
     await send('something else')
     await said('You said: something else').waitFor()
@@ -61,7 +61,8 @@ describe('jobs', () => {
     await openJob('Subtract helper')
     const savePath = join(loom.folder, 'saved.md')
     await loom.answerDialogs({ savePath })
-    await button('Save conversation').click()
+    await button('More').click()
+    await button('Save conversation…').click()
     await expect.poll(() => existsSync(savePath) && readFileSync(savePath, 'utf8')).toContain('const x = add(1, 1)')
     const saved = readFileSync(savePath, 'utf8')
     expect(saved).toMatch(/^# Subtract helper\n\ndemo-app · /)
@@ -81,7 +82,8 @@ describe('jobs', () => {
     await loom.page.locator('.new-job-start').click()
     await said(`You said: ${title}`).waitFor()
     await status('Done')
-    await loom.page.locator('.workspace-meta', { hasText: `${branch} from ${loom.git('rev-parse', 'HEAD').slice(0, 7)}` }).waitFor()
+    const shown = loom.page.locator('.workspace-meta').getByText(branch, { exact: true })
+    expect(await shown.getAttribute('title')).toContain(`from ${loom.git('rev-parse', 'HEAD').slice(0, 7)}`)
     expect(existsSync(join(worktree, 'NOTES.md'))).toBe(true)
     expect(existsSync(join(loom.repo, 'NOTES.md'))).toBe(false)
     // Only its own change: the edit waiting in your checkout isn't in the worktree.
@@ -89,8 +91,9 @@ describe('jobs', () => {
     await expect.poll(() => changes.allTextContents()).toEqual([expect.stringContaining('NOTES.md')])
 
     const remove = async () => {
-      await button('Delete').click()
-      await button('Delete job?').click()
+      await button('More').click()
+      await button('Delete job').click()
+      await button('Click again to delete').click()
     }
     await loom.answerDialogs({ yes: false })
     await remove()

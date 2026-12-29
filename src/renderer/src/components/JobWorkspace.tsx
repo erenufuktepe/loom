@@ -1,10 +1,8 @@
-import { useState, type CSSProperties } from 'react'
+import { useId, useRef, useState, type CSSProperties } from 'react'
 import type { FileChange, Job, PullRequest } from '@shared/models'
 import { compareKey, STATUS_LETTER } from '../state/compare'
 import { fileName } from '../state/editors'
 import { hostLabel, needsStart } from '../state/hosts'
-import { withAgents } from '../state/agents'
-import { jobLabel } from '../state/jobLabel'
 import { projectColour } from '../state/projectColour'
 import { jobScope, projectById, scopeHostId, useCostVisible, useLoom } from '../state/store'
 import { filterFiles, jobPullRequest, NO_SELECTION, OPEN_PR_PROMPT, workKey } from '../state/workspace'
@@ -12,9 +10,8 @@ import { ConfirmButton } from './ConfirmButton'
 import { DiffPane } from './DiffPane'
 import { FileIcon } from './FileIcon'
 import { FilePane } from './FilePane'
-import { FolderOpenIcon, SaveIcon } from './Icons'
+import { ExternalIcon, MoreIcon, PanelRightIcon } from './Icons'
 import { JiraChip, JobConversation, JobTitle } from './JobConversation'
-import { StatusDot } from './StatusDot'
 import { StoppedBanner } from './StoppedBanner'
 
 const ACTIVE: Job['status'][] = ['running', 'queued', 'needs-approval']
@@ -42,10 +39,10 @@ export function JobWorkspace({ jobId }: { jobId: string }) {
   )
 }
 
+/** What the job is, where it runs, and what you do with it: the PR first, the rest quiet. How it's doing is `StatusLine`'s. */
 function WorkspaceHeader({ job, canShowPane }: { job: Job; canShowPane: boolean }) {
   const project = useLoom((s) => projectById(s, job.projectId))
   const hosts = useLoom((s) => s.hosts)
-  const activity = useLoom((s) => s.activities[job.id])
   const jiraSiteUrl = useLoom((s) => (s.jira?.state === 'connected' ? s.jira.site.url : null))
   const card = useLoom((s) =>
     s.jiraCards.status === 'ready' ? s.jiraCards.cards.find((candidate) => candidate.key === job.jiraKey) : undefined,
@@ -54,84 +51,113 @@ function WorkspaceHeader({ job, canShowPane }: { job: Job; canShowPane: boolean 
   const costVisible = useCostVisible(project?.hostId ?? null)
   const paneOpen = useLoom((s) => s.workPaneOpen)
   const toggleWorkPane = useLoom((s) => s.toggleWorkPane)
-  const removeJob = useLoom((s) => s.removeJob)
-  const stop = useLoom((s) => s.stop)
   const send = useLoom((s) => s.send)
-  const openFolder = useLoom((s) => s.openFolder)
-  const saveConversation = useLoom((s) => s.saveConversation)
-  const label = jobLabel(job, activity)
-  const agents = useLoom((s) => s.agents[job.id]?.length ?? 0)
+  // The job whose title is being edited; by id, so switching jobs never edits the next one.
+  const [renaming, setRenaming] = useState<string | null>(null)
   const pr = jobPullRequest(job, mine)
+  const canOpenPr = job.status === 'idle'
   const colour = { '--repo': project ? projectColour(project.id) : undefined } as CSSProperties
+  const paneLabel = paneOpen ? 'Hide changes' : 'Show changes'
 
   return (
     <header className="workspace-head">
       <div className="workspace-titles">
-        <JobTitle jobId={job.id} title={job.title} tag="h1" />
-        <span className="workspace-meta">
+        <JobTitle
+          jobId={job.id}
+          title={job.title}
+          renaming={renaming === job.id}
+          onRename={(on) => setRenaming(on ? job.id : null)}
+        />
+        <div className="workspace-meta">
           <span className="workspace-repo" style={colour}>
             {project?.name}
           </span>
           {job.worktree && (
-            <span title={`${job.worktree.branch} · worktree: ${job.worktree.root}`}>
-              · {job.worktree.branch} from {shortRef(job.worktree.baseRef)}
-            </span>
+            <code title={`${job.worktree.branch}\nfrom ${shortRef(job.worktree.baseRef)}\nin ${job.worktree.root}`}>
+              {job.worktree.branch}
+            </code>
           )}
-          <span>· {hostLabel(hosts, project?.hostId ?? null)}</span>
+          {project?.hostId && <span>{hostLabel(hosts, project.hostId)}</span>}
           {job.jiraKey && (
             <JiraChip jiraKey={job.jiraKey} siteUrl={jiraSiteUrl} label={card ? `${job.jiraKey} ${card.status}` : undefined} />
           )}
-        </span>
+          {costVisible && <span title="What this job has cost">${job.costUsd.toFixed(2)}</span>}
+        </div>
       </div>
-      <span className={`workspace-status status-${job.status}${label.live ? ' live' : ''}`} title={label.line}>
-        <StatusDot status={job.status} />
-        {withAgents(label.line, agents)}
-      </span>
-      {costVisible && <span className="muted">${job.costUsd.toFixed(2)}</span>}
-      <button className="icon-button" onClick={() => void openFolder(job.id)} title="Open the job's folder" aria-label="Open the job's folder">
-        <FolderOpenIcon />
-      </button>
-      <button
-        className="icon-button"
-        onClick={() => void saveConversation(job.id)}
-        title="Save conversation…"
-        aria-label="Save conversation"
-      >
-        <SaveIcon />
-      </button>
-      {canShowPane && (
-        <button className="ghost" onClick={toggleWorkPane} aria-pressed={paneOpen}>
-          {paneOpen ? 'Hide changes' : 'Show changes'}
-        </button>
-      )}
-      {ACTIVE.includes(job.status) ? (
-        <button onClick={() => void stop(job.id)}>Stop</button>
-      ) : (
-        <ConfirmButton
-          label="Delete"
-          confirmLabel="Delete job?"
-          title="Delete this job (its branch is kept)"
-          className="ghost small"
-          onConfirm={() => removeJob(job.id)}
-        />
-      )}
       {pr ? (
-        <a className="button-link primary" href={pr.url} target="_blank" rel="noreferrer" title={pr.title}>
-          PR #{pr.number} ↗
+        <a className="button-link" href={pr.url} target="_blank" rel="noreferrer" title={pr.title}>
+          PR #{pr.number}
+          <ExternalIcon size={14} />
         </a>
       ) : (
         job.worktree && (
           <button
-            className="primary"
+            className={canOpenPr ? 'primary' : undefined}
             onClick={() => void send(job.id, OPEN_PR_PROMPT)}
-            disabled={job.status !== 'idle'}
-            title="Ask Claude to push the branch and open a draft PR"
+            disabled={!canOpenPr}
+            title={canOpenPr ? 'Ask Claude to push the branch and open a draft PR' : 'Once the job has finished'}
           >
             Open PR
           </button>
         )
       )}
+      <JobMenu job={job} onRename={() => setRenaming(job.id)} />
+      {canShowPane && (
+        <button
+          className="icon-button"
+          onClick={toggleWorkPane}
+          aria-pressed={paneOpen}
+          aria-label={paneLabel}
+          title={paneLabel}
+        >
+          <PanelRightIcon size={18} />
+        </button>
+      )}
     </header>
+  )
+}
+
+/** What you rarely do with a job, behind one button. */
+function JobMenu({ job, onRename }: { job: Job; onRename(): void }) {
+  const openFolder = useLoom((s) => s.openFolder)
+  const saveConversation = useLoom((s) => s.saveConversation)
+  const removeJob = useLoom((s) => s.removeJob)
+  const id = useId()
+  const menu = useRef<HTMLDivElement>(null)
+  const then = (act: () => void) => () => {
+    menu.current?.hidePopover()
+    act()
+  }
+  return (
+    <>
+      <button className="icon-button" popoverTarget={id} aria-label="More" title="More">
+        <MoreIcon size={18} />
+      </button>
+      <div ref={menu} id={id} className="job-menu" popover="auto" role="group" aria-label="More for this job">
+        <button className="ghost" onClick={then(onRename)}>
+          Rename
+        </button>
+        <button className="ghost" onClick={then(() => void openFolder(job.id))}>
+          Open folder
+        </button>
+        <button className="ghost" onClick={then(() => void saveConversation(job.id))}>
+          Save conversation…
+        </button>
+        {/* A working job is stopped first. */}
+        {!ACTIVE.includes(job.status) && (
+          <ConfirmButton
+            label="Delete job"
+            confirmLabel="Click again to delete"
+            title={job.worktree ? 'Its worktree goes too; its branch is kept' : 'Its conversation goes too'}
+            className="ghost"
+            onConfirm={async () => {
+              menu.current?.hidePopover()
+              await removeJob(job.id)
+            }}
+          />
+        )}
+      </div>
+    </>
   )
 }
 

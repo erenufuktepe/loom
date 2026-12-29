@@ -1,10 +1,14 @@
 import { agentsLabel, withAgents } from '../state/agents'
-import { canRetry, formatDuration, jobLabel } from '../state/jobLabel'
+import { canRetry, jobLabel } from '../state/jobLabel'
 import { useLoom } from '../state/store'
 import { Elapsed } from './Elapsed'
+import { StatusDot } from './StatusDot'
 import { WorkingIndicator } from './theme/WorkingIndicator'
 
-/** Sits above the composer: what the job is doing and for how long while it works, then how the turn ended. */
+/**
+ * Sits above the composer, and is where a job says how it is: what it's doing and for how long while it works, or that
+ * it failed or was stopped. A turn that went well says so itself, at the end of the conversation.
+ */
 export function StatusLine({ jobId }: { jobId: string }) {
   const job = useLoom((s) => s.jobs[jobId])
   const activity = useLoom((s) => s.activities[jobId])
@@ -16,44 +20,51 @@ export function StatusLine({ jobId }: { jobId: string }) {
   const label = job ? jobLabel(job, activity) : null
   if (!job || !label?.line) return null
 
-  const started = job.turnStartedAt
   if (label.live) {
-    const mark = (
-      <span className="status-mark" aria-hidden>
-        ✻
-      </span>
-    )
+    const mark = <StatusDot status={job.status} title={label.short} />
     return (
-      <div className="status-line live" role="status">
+      <div className="status-line live">
         {job.status === 'running' ? <WorkingIndicator width={110} height={56} fallback={mark} /> : mark}
-        <span>{withAgents(label.line, agents)}</span>
-        {started !== null && (
-          <span className="muted">
-            <Elapsed since={started} />
+        <span className="status-text" role="status">
+          {withCode(withAgents(label.line, agents))}
+        </span>
+        {job.turnStartedAt !== null && (
+          <span className="status-time">
+            <Elapsed since={job.turnStartedAt} />
           </span>
         )}
-        <button className="ghost small" onClick={() => void stop(jobId)} title="Interrupt this job">
+        <button onClick={() => void stop(jobId)} title="Interrupt this job">
           Stop
         </button>
       </div>
     )
   }
-  const done = job.lastOutcome === 'done'
+  // Background subagents keep going after the turn.
+  const crew = agents > 0 && `${agentsLabel(agents)} still working`
+  if (job.lastOutcome === 'done') {
+    return (
+      <div className={crew ? 'status-line' : 'status-line said'} role="status">
+        <span className="only-heard">Done</span>
+        {crew}
+      </div>
+    )
+  }
   return (
-    <div className={`status-line ended ${job.lastOutcome ?? ''}`} role="status">
-      {done ? `✓ Done${started !== null ? ` in ${formatDuration(job.updatedAt - started)}` : ''}` : label.line}
+    <div className="status-line">
+      <StatusDot status={job.status} title={label.short} />
+      <span className={label.short === 'failed' ? 'status-text failed' : 'status-text'} role="status">
+        {[label.line, crew].filter(Boolean).join(' · ')}
+      </span>
       {retryable && (
-        <button
-          className="ghost small"
-          onClick={() => void retry(jobId)}
-          disabled={retrying}
-          title="Send your last message again"
-        >
+        <button onClick={() => void retry(jobId)} disabled={retrying} title="Send your last message again">
           Retry
         </button>
       )}
-      {/* Background subagents keep going after the turn. */}
-      {agents > 0 && <span className="muted"> · {agentsLabel(agents)} still working</span>}
     </div>
   )
+}
+
+/** The label marks what's running with backticks. */
+function withCode(line: string) {
+  return line.split('`').map((part, index) => (index % 2 === 1 ? <code key={index}>{part}</code> : part))
 }

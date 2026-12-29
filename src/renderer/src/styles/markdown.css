@@ -1,4 +1,8 @@
-/* Claude's replies rendered from Markdown. */
+/* Claude's replies rendered from Markdown. Text stops at a width that reads well; code and tables may go on. */
+.markdown > :is(p, ul, ol, blockquote, h1, h2, h3, h4) {
+  max-width: 80ch;
+}
+
 .markdown > :first-child {
   margin-top: 0;
 }
@@ -13,29 +17,39 @@
 .markdown .code-block,
 .markdown table,
 .markdown blockquote {
-  margin: 0 0 10px;
+  margin: 0 0 12px;
 }
 
 .markdown h1,
 .markdown h2,
 .markdown h3,
 .markdown h4 {
-  margin: 16px 0 8px;
+  margin: 24px 0 8px;
   color: var(--text-strong);
+  /* Claude's words, not the app's: no theme typeface. */
+  font-family: inherit;
+  letter-spacing: normal;
+  font-weight: 600;
   line-height: 1.3;
+  text-wrap: balance;
+}
+
+/* Right under the heading it belongs to. */
+.markdown :is(h1, h2, h3) + :is(h2, h3, h4) {
+  margin-top: 12px;
 }
 
 .markdown h1 {
-  font-size: 18px;
+  font-size: 20px;
 }
 
 .markdown h2 {
-  font-size: 16px;
+  font-size: 17px;
 }
 
 .markdown h3,
 .markdown h4 {
-  font-size: 14px;
+  font-size: 15px;
 }
 
 .markdown ul,
@@ -44,7 +58,7 @@
 }
 
 .markdown li + li {
-  margin-top: 3px;
+  margin-top: 6px;
 }
 
 .markdown li > p {
@@ -52,16 +66,16 @@
 }
 
 .markdown code {
-  padding: 1px 5px;
+  padding: 1px 4px;
   border-radius: 4px;
   background: var(--raised);
   font-family: var(--mono);
-  font-size: 12.5px;
+  font-size: 0.9em;
 }
 
 .markdown pre {
   margin: 0;
-  padding: 10px 12px;
+  padding: 12px 14px;
   border: 1px solid var(--line);
   border-radius: 6px;
   background: var(--panel);
@@ -77,8 +91,8 @@
 }
 
 .markdown blockquote {
-  padding-left: 12px;
-  border-left: 3px solid var(--line);
+  padding-left: 14px;
+  border-left: 2px solid var(--line-strong);
   color: var(--muted);
 }
 
@@ -90,13 +104,15 @@
 
 .markdown th,
 .markdown td {
-  padding: 4px 10px;
-  border: 1px solid var(--line);
+  padding: 6px 20px 6px 0;
+  border-bottom: 1px solid var(--line);
   text-align: left;
+  vertical-align: top;
 }
 
 .markdown th {
-  background: var(--card);
+  border-bottom-color: var(--line-strong);
+  font-weight: 600;
   color: var(--text-strong);
 }
 
@@ -107,7 +123,7 @@
 }
 
 .markdown a {
-  color: var(--accent);
+  color: var(--link);
 }
 
 .markdown input[type='checkbox'] {

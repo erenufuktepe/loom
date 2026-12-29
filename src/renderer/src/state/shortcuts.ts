@@ -47,6 +47,15 @@ export const SHORTCUT_GROUPS: { title: string; shortcuts: ShortcutInfo[] }[] = [
     ],
   },
   {
+    title: 'Answering an approval',
+    shortcuts: [
+      { label: 'Go to it from an empty message box', keys: ['Up'] },
+      { label: 'Allow, once there', keys: ['Mod+Enter'] },
+      { label: 'Deny, once there', keys: ['Mod+Backspace'] },
+      { label: 'Back to the message box', keys: ['Escape'] },
+    ],
+  },
+  {
     title: 'Finding in a conversation',
     shortcuts: [
       { label: 'Next match', keys: ['Enter'] },

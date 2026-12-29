@@ -27,7 +27,10 @@ export class PermissionBroker {
 
   handlerFor(jobId: string): CanUseTool {
     return (toolName, input, options) =>
-      this.request({ jobId, toolName, input, title: options.title, description: options.description }, options.signal)
+      this.request(
+        { jobId, toolName, input, title: options.title, description: options.description, toolUseId: options.toolUseID },
+        options.signal,
+      )
   }
 
   /**

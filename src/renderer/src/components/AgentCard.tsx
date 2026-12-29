@@ -1,7 +1,9 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { cardTitle, crewFigures, type AgentRun } from '../state/agents'
 import { formatDuration } from '../state/jobLabel'
+import { useTheme } from '../state/theme'
 import { useNow } from '../state/useNow'
+import { CheckIcon, CloseIcon, CollapseIcon } from './Icons'
 import { Markdown } from './Markdown'
 import { AgentCrew } from './theme/AgentCrew'
 
@@ -11,27 +13,29 @@ const REPORT_LIMIT = 8000
 /** Width of the crew per figure, at the card's height. */
 const FIGURE_WIDTH = 64
 
-const MARKS: Record<AgentRun['state'], string> = { running: '◌', done: '✓', failed: '✕', stopped: '■', unknown: '·' }
+const MARKS: Record<AgentRun['state'], ReactNode> = {
+  running: <span className="dot dot-running" />,
+  done: <CheckIcon size={14} />,
+  failed: <CloseIcon size={14} />,
+  stopped: <CollapseIcon size={14} />,
+  unknown: <span className="dot" />,
+}
 
 /** The subagents Claude started in one turn: a figure per running one, then a row each. */
 export function AgentCard({ runs }: { runs: AgentRun[] }) {
+  const themed = useTheme((s) => s.theme !== 'modern')
   const running = runs.filter((run) => run.state === 'running').length
   const { figures, more } = crewFigures(running)
   const done = runs.filter((run) => run.state === 'done').length
-  const toolUses = runs.reduce((sum, run) => sum + run.toolUses, 0)
-  const meta = [
-    running > 0 && done > 0 ? `${done} done` : null,
-    `${toolUses} tool ${toolUses === 1 ? 'use' : 'uses'}`,
-  ].filter(Boolean)
+  // The rows have a dot each already, so only a theme's figures add something.
+  const crew = themed && figures > 0
   return (
-    <section className={`agent-card${running > 0 ? ' live' : ''}`}>
+    <section className="agent-card">
       <header className="agent-card-head">
-        {figures > 0 && <AgentCrew count={figures} width={figures * FIGURE_WIDTH} height={56} />}
-        {more > 0 && <span className="agent-more">+{more}</span>}
-        <span className="agent-card-titles">
-          <span className="agent-card-title">{cardTitle(runs)}</span>
-          <span className="muted">{meta.join(' · ')}</span>
-        </span>
+        {crew && <AgentCrew count={figures} width={figures * FIGURE_WIDTH} height={56} />}
+        {crew && more > 0 && <span className="muted">+{more}</span>}
+        <span className="agent-card-title">{cardTitle(runs)}</span>
+        {running > 0 && done > 0 && <span className="muted">{done} done</span>}
       </header>
       {runs.map((run) => (
         <AgentRow key={run.id} run={run} />

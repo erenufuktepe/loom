@@ -8,6 +8,9 @@ const MARGIN_BOTTOM = 24
 /** Blocks not shown yet have a guessed height, so where a match is settles over a few frames. */
 const REVEAL_FRAMES = 6
 
+/** Finished tool calls folded into one line. */
+const FOLDED = '.step-group'
+
 /** Elements that don't end a run of text: a match may cross their edges. */
 const INLINE = new Set(['A', 'CODE', 'SPAN', 'STRONG', 'EM', 'DEL', 'SUP', 'SUB', 'INPUT'])
 
@@ -49,6 +52,8 @@ export class TranscriptFinder {
   /** The current match. */
   private at: { unit: Element; start: number } | null = null
   private current = 0
+  /** The folded steps opened to show a match, closed again when it moves on. */
+  private opened: HTMLDetailsElement | null = null
 
   constructor(private readonly options: Options) {
     this.observer = new MutationObserver((records) => this.changed(records))
@@ -199,7 +204,7 @@ export class TranscriptFinder {
     let before = 0
     for (const { element, unit } of units) {
       if (element.getBoundingClientRect().bottom > top) {
-        const shown = unit.ranges.findIndex((range) => toLive(range).getBoundingClientRect().bottom > top)
+        const shown = unit.ranges.findIndex((range) => placeOf(toLive(range)).bottom > top)
         if (shown >= 0) return before + shown
       }
       before += unit.spans.length
@@ -220,7 +225,20 @@ export class TranscriptFinder {
     this.at = { unit: element, start: place[1] }
     const range = toLive(unit.ranges[unit.spans.findIndex(([start]) => start === place[1])]!)
     this.one.add(range)
-    if (reveal) this.reveal(range, REVEAL_FRAMES)
+    if (!reveal) return
+    this.unfold(range)
+    this.reveal(range, REVEAL_FRAMES)
+  }
+
+  private unfold(range: Range): void {
+    const folded = foldedAround(range)
+    if (this.opened && this.opened !== folded) {
+      this.opened.open = false
+      this.opened = null
+    }
+    if (!folded || folded.open) return
+    folded.open = true
+    this.opened = folded
   }
 
   private report(current: number, total: number): void {
@@ -263,7 +281,8 @@ function readUnit(root: Element): Unit {
     const apart = !INLINE.has(node.tagName) || node.parentElement?.tagName === 'SUMMARY'
     // Folded text has no line breaks, so a match never crosses one.
     if (apart) unit.text += '\n'
-    const closed = node instanceof HTMLDetailsElement && !node.open
+    // The steps folded into one line are read all the same: showing a match opens them.
+    const closed = node instanceof HTMLDetailsElement && !node.open && !node.matches(FOLDED)
     for (const child of node.childNodes) {
       if (!closed || (child instanceof Element && child.tagName === 'SUMMARY')) visit(child)
     }
@@ -287,6 +306,16 @@ function toRanges({ spans, nodes, starts }: Unit): StaticRange[] {
       endOffset: end - starts[last]!,
     })
   })
+}
+
+function foldedAround(range: Range): HTMLDetailsElement | null {
+  return range.startContainer.parentElement?.closest<HTMLDetailsElement>(FOLDED) ?? null
+}
+
+/** Where a match is on screen; one in folded steps is at their line. */
+function placeOf(range: Range): DOMRect {
+  const folded = foldedAround(range)
+  return folded && !folded.open ? folded.getBoundingClientRect() : range.getBoundingClientRect()
 }
 
 function toLive(range: StaticRange): Range {

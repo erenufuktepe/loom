@@ -88,8 +88,20 @@ describe('Loom', () => {
     await loom.page.getByText('You said: hello there').waitFor()
     await status(/done/i)
     await send('please edit the file')
-    const card = loom.page.getByRole('alertdialog', { name: 'Allow Edit?' })
-    await card.getByRole('button', { name: 'Allow', exact: true }).click()
+    const card = loom.page.getByRole('alertdialog', { name: 'Edit index.ts?' })
+    await card.locator('.diff-line.removed', { hasText: 'a' }).waitFor()
+    await card.locator('.diff-line.added', { hasText: 'b' }).waitFor()
+    // It shows once: the call waiting for it has no row of its own.
+    expect(await loom.page.locator('.tool').count()).toBe(0)
+    // Typing never answers; Up from the empty box, then the card's own keys do.
+    const box = loom.page.getByLabel('Message', { exact: true })
+    await box.press('ControlOrMeta+Enter')
+    await box.press('ArrowUp')
+    await expect.poll(() => card.evaluate((element) => element === document.activeElement)).toBe(true)
+    await loom.page.keyboard.press('Enter')
+    expect(await card.count()).toBe(1)
+    await loom.page.keyboard.press('ControlOrMeta+Enter')
+    await expect.poll(() => box.evaluate((element) => element === document.activeElement)).toBe(true)
     await loom.page.getByText('The edit is finished.').waitFor()
     await status(/done/i)
   })
@@ -109,7 +121,7 @@ describe('Loom', () => {
       await openJob('hello there')
       expect(await loom.takeProblems(), theme.label).toEqual([])
     }
-    await loom.page.locator('.workspace-head').getByRole('button', { name: 'Stop' }).click()
+    await loom.page.locator('.status-line').getByRole('button', { name: 'Stop' }).click()
     await status(/stopped/i)
   })
 

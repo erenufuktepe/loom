@@ -262,6 +262,8 @@ export interface PermissionRequest {
   input: Record<string, unknown>
   title?: string
   description?: string
+  /** The tool call it's about, as in the transcript; none for Loom's own questions. */
+  toolUseId?: string
 }
 
 export type PermissionDecision = 'allow' | 'allow-session' | 'deny'

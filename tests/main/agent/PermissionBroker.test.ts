@@ -24,7 +24,7 @@ describe('PermissionBroker', () => {
   it('turns a tool call into a pending request and allows it when the user does', async () => {
     const answer = ask('job-1')
     expect(requested).toEqual([
-      { id: 'req-1', jobId: 'job-1', toolName: 'Bash', input: { command: 'ls' }, title: 'Run ls?', description: undefined },
+      { id: 'req-1', jobId: 'job-1', toolName: 'Bash', input: { command: 'ls' }, title: 'Run ls?', description: undefined, toolUseId: 'tu' },
     ])
     expect(broker.hasPending('job-1')).toBe(true)
 

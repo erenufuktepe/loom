@@ -23,6 +23,8 @@ interface Props {
   focusKey?: number
   choices: ChatChoices
   models: ModelsView | undefined
+  /** Up in the empty box, while an approval waits above it. */
+  onAnswer?(): void
   /** Rejecting shows the error; the dropdowns keep showing `choices`. */
   onChoices(patch: Partial<ChatChoices>): Promise<void> | void
 }
@@ -31,7 +33,17 @@ interface Props {
  * The message box under a conversation, with its model, effort and mode: Enter sends, Shift+Enter adds a line. Files
  * are added by pasting, dropping them on the box, or with +. What's typed is kept per tab (`state/drafts.ts`).
  */
-export function Composer({ onSend, placeholder, suggestion, autoFocus = false, focusKey, choices, models, onChoices }: Props) {
+export function Composer({
+  onSend,
+  placeholder,
+  suggestion,
+  autoFocus = false,
+  focusKey,
+  onAnswer,
+  choices,
+  models,
+  onChoices,
+}: Props) {
   // A message box only shows in the active tab, and each tab mounts its own.
   const [draftKey] = useState(() => useLoom.getState().activeTab ?? '')
   const { text, files, error, busy } = useDrafts((s) => s.drafts[draftKey] ?? EMPTY_DRAFT)
@@ -93,10 +105,12 @@ export function Composer({ onSend, placeholder, suggestion, autoFocus = false, f
     const action = composerKey(
       { key: event.key, shiftKey: event.shiftKey, isComposing: event.nativeEvent.isComposing },
       suggesting,
+      !text && !!onAnswer,
     )
     if (action) event.preventDefault()
     if (action === 'accept') setText(suggestion ?? '')
     else if (action === 'send') void submit()
+    else if (action === 'answer') onAnswer?.()
   }
 
   return (
@@ -127,7 +141,7 @@ export function Composer({ onSend, placeholder, suggestion, autoFocus = false, f
             onPaste={onPaste}
             placeholder={suggesting ? suggestion : placeholder}
             aria-label="Message"
-            rows={3}
+            rows={1}
             autoFocus={autoFocus}
           />
           {suggesting && <kbd className="composer-hint">Tab</kbd>}

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
+import type { TranscriptItem } from '@shared/models'
 import { actions, testApp, turn } from './harness'
 
+const STEPS = 'Many steps'
 const LONG = 'Long conversation'
 const SHORT = 'Subtract helper'
 
@@ -8,6 +10,19 @@ const loom = testApp('navigate', (app) => {
   app.seed([
     { title: SHORT, items: turn(1) },
     { title: LONG, items: Array.from({ length: 200 }, (_, i) => turn(i + 1)).flat() },
+    {
+      title: STEPS,
+      items: [
+        { kind: 'user', text: 'Look around' },
+        ...['one.ts', 'two.ts', 'three.ts'].flatMap((name): TranscriptItem[] => [
+          { kind: 'tool-use', id: name, name: 'Read', input: { file_path: name } },
+          { kind: 'tool-result', toolUseId: name, text: 'text', isError: false },
+        ]),
+        { kind: 'tool-use', id: 'test', name: 'Bash', input: { command: 'npm test', description: 'Run the tests' } },
+        { kind: 'tool-result', toolUseId: 'test', text: '1 failed', isError: true },
+        { kind: 'assistant', text: 'A test fails.' },
+      ],
+    },
   ])
   return app.start()
 })
@@ -150,6 +165,29 @@ describe('getting around', () => {
     await findBox().press('Escape')
     await expect.poll(() => findBar().count()).toBe(0)
     await expect.poll(() => hasFocus(messageBox())).toBe(true)
+  })
+
+  it('folds finished steps, and opens them for a match', async () => {
+    await openJob(STEPS)
+    const folded = loom.page.locator('.step-group')
+    await folded.getByText('Read 3 files').waitFor()
+    const isOpen = () => folded.evaluate((element) => (element as HTMLDetailsElement).open)
+    expect(await isOpen()).toBe(false)
+    const failure = loom.page.locator('.tool.failed')
+    expect(await failure.innerText()).toMatch(/Bash\s*npm test\s*Failed/)
+    await failure.locator('summary').click()
+    await failure.getByText('1 failed').waitFor()
+    await press('ControlOrMeta+f')
+    await loom.page.keyboard.type('two.ts')
+    await matchCount('1 of 1')
+    await expect.poll(currentMatch).toEqual({ text: 'two.ts', inView: true })
+    expect(await isOpen()).toBe(true)
+    // It closes again once the match is elsewhere.
+    await findBox().fill('look around')
+    await matchCount('1 of 1')
+    expect(await isOpen()).toBe(false)
+    await press('Escape')
+    await openJob(SHORT)
   })
 
   it('copies a reply and a code block', async () => {
