@@ -22,7 +22,7 @@ export interface ShortcutInfo {
 /** The shortcuts that work everywhere; `shortcutOf` matches these keys. */
 export const SHORTCUTS: Record<ShortcutId, ShortcutInfo> = {
   palette: { label: 'Command palette', keys: ['Mod+P', 'Mod+Shift+P'] },
-  'new-chat': { label: 'New job', keys: ['Mod+N'] },
+  'new-chat': { label: 'New chat', keys: ['Mod+N'] },
   'needs-you': { label: 'Next job that needs you', keys: ['Mod+J'] },
   home: { label: 'Home', keys: ['Mod+Shift+H'] },
   chats: { label: 'Chats', keys: ['Mod+K'] },

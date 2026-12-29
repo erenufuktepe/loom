@@ -115,9 +115,9 @@ function pageItems(state: LoomState): PaletteItem[] {
     ...more,
   })
   return [
-    page('new-chat', 'New job', () => store().newGeneralChat(), { keywords: 'general chat', shortcut: 'new-chat' }),
+    page('new-chat', 'New chat', () => store().newGeneralChat(), { keywords: 'general new job ask', shortcut: 'new-chat' }),
     ...(state.projects.length > 0
-      ? [page('new-job', 'Job in a repo…', () => store().showNewJob(null), { keywords: 'new job skill jira card branch' })]
+      ? [page('new-job', 'New job', () => store().showNewJob(null), { keywords: 'job in a repo skill jira card branch' })]
       : []),
     page('home', 'Home', () => store().showHome(), { shortcut: 'home' }),
     page('watch', 'Watch', () => store().showWatch()),

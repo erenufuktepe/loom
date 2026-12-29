@@ -1,8 +1,8 @@
-import { useEffect, useMemo, type CSSProperties } from 'react'
+import { useEffect, useMemo, type CSSProperties, type ReactElement } from 'react'
 import type { Job } from '@shared/models'
 import { sidebarGroups } from '../state/home'
 import { projectDisplayName } from '../state/history'
-import { connectionText, needsStart } from '../state/hosts'
+import { billedCost, connectionText, needsStart } from '../state/hosts'
 import { agentsLabel } from '../state/agents'
 import { jobLabel } from '../state/jobLabel'
 import { projectColour } from '../state/projectColour'
@@ -10,7 +10,18 @@ import { useOverlay } from '../state/overlay'
 import { IS_MAC, keysText } from '../state/shortcuts'
 import { projectById, useLoom } from '../state/store'
 import { useNow } from '../state/useNow'
-import { KeyIcon, LinkFolderIcon, PlusIcon, SearchIcon } from './Icons'
+import {
+  BoardIcon,
+  ChatsIcon,
+  HomeIcon,
+  KeyIcon,
+  LinkFolderIcon,
+  PlusIcon,
+  ReposIcon,
+  SearchIcon,
+  SideBarIcon,
+  WatchIcon,
+} from './Icons'
 import { HostDot, StatusDot } from './StatusDot'
 import { showsKerberos, ticketLabel } from '../state/kerberos'
 import { rowDelay, useTheme } from '../state/theme'
@@ -19,29 +30,69 @@ import { ThemePicker } from './theme/ThemePicker'
 import { WorkingIcon } from './theme/WorkingIcon'
 import { VineOrnament } from './theme/realm/VineOrnament'
 
-/** The home layout's sidebar: New job, Home, every job by what it needs, your repos and machines. */
-export function AppSidebar() {
+interface Page {
+  id: 'home' | 'watch' | 'board' | 'repos' | 'history'
+  label: string
+  icon: (props: { size?: number }) => ReactElement
+  open: () => void
+  title?: string
+  badge?: { count: number; quiet: boolean; label: string }
+}
+
+/** The pages both the sidebar and its narrow rail lead to, and the one showing. */
+function usePages(groups: ReturnType<typeof sidebarGroups>): { pages: Page[]; current: string | null } {
+  const waiting = groups.needsYou.filter((job) => job.status === 'needs-approval').length
+  const working = groups.working.length
+  const current = useLoom((s) => (s.homeOpen ? 'home' : s.activeTab))
+  const { showHome, showWatch, showBoard, showRepos, showHistory } = useLoom.getState()
+  const pages: Page[] = [
+    {
+      id: 'home',
+      label: 'Home',
+      icon: HomeIcon,
+      open: showHome,
+      badge: { count: waiting, quiet: false, label: `${waiting} waiting for you` },
+    },
+    {
+      id: 'watch',
+      label: 'Watch',
+      icon: WatchIcon,
+      open: showWatch,
+      badge: { count: working, quiet: true, label: `${working} working` },
+    },
+    { id: 'board', label: 'Board', icon: BoardIcon, open: showBoard },
+    { id: 'repos', label: 'Repos', icon: ReposIcon, open: showRepos },
+    {
+      id: 'history',
+      label: 'Chats',
+      icon: ChatsIcon,
+      open: () => showHistory(),
+      title: `Every chat, with search (${keysText('Mod+K', IS_MAC)})`,
+    },
+  ]
+  return { pages, current }
+}
+
+/** Every job Loom lists, by what it needs. */
+function useJobGroups(): ReturnType<typeof sidebarGroups> {
   const jobs = useLoom((s) => s.jobs)
   const projects = useLoom((s) => s.projects)
-  const homeOpen = useLoom((s) => s.homeOpen)
-  const showHome = useLoom((s) => s.showHome)
-  const showBoard = useLoom((s) => s.showBoard)
-  const showWatch = useLoom((s) => s.showWatch)
-  const showRepos = useLoom((s) => s.showRepos)
-  const showHistory = useLoom((s) => s.showHistory)
-  const reposOn = useLoom((s) => !s.homeOpen && s.activeTab === 'repos')
-  const historyOn = useLoom((s) => !s.homeOpen && s.activeTab === 'history')
-  const watchOn = useLoom((s) => !s.homeOpen && s.activeTab === 'watch')
-  const boardOn = useLoom((s) => !s.homeOpen && s.activeTab === 'board')
-  const newGeneralChat = useLoom((s) => s.newGeneralChat)
   const generalProjects = useLoom((s) => s.generalProjects)
   const now = useNow(true, 60_000)
-  const groups = useMemo(
+  return useMemo(
     () => sidebarGroups(Object.values(jobs), new Set([...projects, ...generalProjects].map((project) => project.id)), now),
     [jobs, projects, generalProjects, now],
   )
-  const waiting = groups.needsYou.filter((job) => job.status === 'needs-approval').length
-  const working = groups.working.length
+}
+
+/** The sidebar: a new chat or job, the pages, every job by what it needs, your repos and machines. */
+export function AppSidebar() {
+  const groups = useJobGroups()
+  const { pages, current } = usePages(groups)
+  const newGeneralChat = useLoom((s) => s.newGeneralChat)
+  const showNewJob = useLoom((s) => s.showNewJob)
+  const noRepos = useLoom((s) => s.projects.length === 0)
+  const toggleSideBar = useLoom((s) => s.toggleSideBar)
   const realm = useTheme((s) => s.theme === 'realm')
 
   return (
@@ -49,37 +100,50 @@ export function AppSidebar() {
       <div className="app-brand">
         <ThemeEmblem />
         Loom
+        <span className="spacer" />
+        <button
+          className="icon-button"
+          onClick={toggleSideBar}
+          title={`Hide the sidebar (${keysText('Mod+B', IS_MAC)})`}
+          aria-label="Hide the sidebar"
+        >
+          <SideBarIcon size={16} />
+        </button>
       </div>
       <button className="app-search" onClick={() => useOverlay.getState().show('palette')} title="Find a job, repo, page or action">
         <SearchIcon size={14} />
         Search…
         <kbd>{keysText('Mod+P', IS_MAC)}</kbd>
       </button>
-      <button className="app-new-job" onClick={newGeneralChat}>
-        New job
-      </button>
-      <button className={`app-nav${homeOpen ? ' on' : ''}`} onClick={showHome} aria-current={homeOpen ? 'page' : undefined}>
-        Home
-        {waiting > 0 && <span className="app-badge">{waiting}</span>}
-      </button>
-      <button className={`app-nav${watchOn ? ' on' : ''}`} onClick={showWatch} aria-current={watchOn ? 'page' : undefined}>
-        Watch
-        {working > 0 && <span className="app-badge quiet">{working}</span>}
-      </button>
-      <button className={`app-nav${boardOn ? ' on' : ''}`} onClick={showBoard} aria-current={boardOn ? 'page' : undefined}>
-        Board
-      </button>
-      <button className={`app-nav${reposOn ? ' on' : ''}`} onClick={showRepos} aria-current={reposOn ? 'page' : undefined}>
-        Repos
-      </button>
-      <button
-        className={`app-nav${historyOn ? ' on' : ''}`}
-        onClick={() => showHistory()}
-        aria-current={historyOn ? 'page' : undefined}
-        title={`Every chat, with search (${keysText('Mod+K', IS_MAC)})`}
-      >
-        Chats
-      </button>
+      <div className="app-new">
+        <button className="app-new-job" onClick={newGeneralChat} title={`Ask anything, across your repos (${keysText('Mod+N', IS_MAC)})`}>
+          New chat
+        </button>
+        <button
+          onClick={() => showNewJob(null)}
+          disabled={noRepos}
+          title={noRepos ? 'Add a repo first' : 'Start work in one repo, on its own branch if you like'}
+        >
+          New job
+        </button>
+      </div>
+      {pages.map(({ id, label, icon: PageIcon, open, title, badge }) => (
+        <button
+          key={id}
+          className={`app-nav${current === id ? ' on' : ''}`}
+          onClick={open}
+          aria-current={current === id ? 'page' : undefined}
+          title={title}
+        >
+          <PageIcon size={16} />
+          {label}
+          {badge && badge.count > 0 && (
+            <span className={`app-badge${badge.quiet ? ' quiet' : ''}`} title={badge.label}>
+              {badge.count}
+            </span>
+          )}
+        </button>
+      ))}
       <div className="app-sidebar-scroll">
         <JobGroup title="Needs you" jobs={groups.needsYou} />
         <JobGroup title="Working" jobs={groups.working} working />
@@ -88,6 +152,53 @@ export function AppSidebar() {
       </div>
       {realm && <VineOrnament />}
       <Machines />
+    </nav>
+  )
+}
+
+/** The hidden sidebar's place: its pages as icons, so they and what needs you stay in reach. */
+export function AppRail() {
+  const { pages, current } = usePages(useJobGroups())
+  const newGeneralChat = useLoom((s) => s.newGeneralChat)
+  const toggleSideBar = useLoom((s) => s.toggleSideBar)
+  return (
+    <nav className="app-rail" aria-label="Loom">
+      <button
+        className="app-rail-button"
+        onClick={toggleSideBar}
+        title={`Show the sidebar (${keysText('Mod+B', IS_MAC)})`}
+        aria-label="Show the sidebar"
+      >
+        <SideBarIcon size={18} />
+      </button>
+      <button
+        className="app-rail-button"
+        onClick={() => useOverlay.getState().show('palette')}
+        title={`Search (${keysText('Mod+P', IS_MAC)})`}
+        aria-label="Search"
+      >
+        <SearchIcon size={18} />
+      </button>
+      <button className="app-rail-button" onClick={newGeneralChat} title={`New chat (${keysText('Mod+N', IS_MAC)})`} aria-label="New chat">
+        <PlusIcon size={18} />
+      </button>
+      <span className="app-rail-line" />
+      {pages.map(({ id, label, icon: PageIcon, open, badge }) => {
+        const counted = badge && badge.count > 0 ? badge : null
+        return (
+          <button
+            key={id}
+            className={`app-rail-button${current === id ? ' on' : ''}`}
+            onClick={open}
+            aria-current={current === id ? 'page' : undefined}
+            aria-label={counted ? `${label}, ${counted.label}` : label}
+            title={counted ? `${label} · ${counted.label}` : label}
+          >
+            <PageIcon size={18} />
+            {counted && <span className={`app-badge${counted.quiet ? ' quiet' : ''}`}>{counted.count}</span>}
+          </button>
+        )
+      })}
     </nav>
   )
 }
@@ -193,7 +304,6 @@ function Machines() {
   }, [loadAllKerberos])
   const hostStates = useLoom((s) => s.hostStates)
   const startHost = useLoom((s) => s.startHost)
-  const auth = useLoom((s) => s.auth)
   return (
     <footer className="app-machines">
       <span className="app-machine">
@@ -221,12 +331,28 @@ function Machines() {
           </span>
         )
       })}
-      <span className="app-account muted">
-        {auth.status === 'ok' ? auth.label : 'Not logged in'}
-        <span className="spacer" />
-        <ThemePicker />
-      </span>
+      <Account />
     </footer>
+  )
+}
+
+/** The Claude login, what jobs cost where usage is billed by the token, and the theme. */
+function Account() {
+  const auth = useLoom((s) => s.auth)
+  const cost = useLoom(billedCost)
+  return (
+    <span className="app-account muted">
+      <span className="app-account-name">{auth.status === 'ok' ? auth.label : 'Not logged in'}</span>
+      {cost !== null && <span title="Cost reported by Claude Code across all jobs"> · ${cost.toFixed(2)}</span>}
+      {auth.status === 'ok' && auth.apiKeyOverride && (
+        <span className="warn" title="ANTHROPIC_API_KEY is set, so usage goes to that API key">
+          {' '}
+          · API key
+        </span>
+      )}
+      <span className="spacer" />
+      <ThemePicker />
+    </span>
   )
 }
 

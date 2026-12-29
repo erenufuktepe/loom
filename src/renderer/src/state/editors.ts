@@ -56,10 +56,14 @@ export function sameScope(a: CompareScope | null, b: CompareScope | null): boole
   return a !== null && b !== null && a.kind === b.kind && a.id === b.id
 }
 
-/** Adds `tab` after the active one, or keeps it where it is if it's open. */
+/** Pages the sidebar leads to: one tab at a time, so looking around doesn't fill the strip. */
+const isPage = (tab: EditorTab): boolean => ['board', 'watch', 'repos', 'history'].includes(tab.kind)
+
+/** Adds `tab` after the active one, or keeps it where it is if it's open. A page takes the place of another page. */
 export function openTab(tabs: EditorTab[], active: string | null, tab: EditorTab): EditorTab[] {
   const key = tabKey(tab)
   if (tabs.some((open) => tabKey(open) === key)) return tabs
+  if (isPage(tab) && tabs.some(isPage)) return tabs.map((open) => (isPage(open) ? tab : open))
   const activeIndex = tabs.findIndex((open) => tabKey(open) === active)
   const at = activeIndex >= 0 ? activeIndex + 1 : tabs.length
   return [...tabs.slice(0, at), tab, ...tabs.slice(at)]

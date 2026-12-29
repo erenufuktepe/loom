@@ -150,7 +150,7 @@ describe('getting around', () => {
     await newChat()
     await messageBox().fill('A new idea')
     await nav('Home').click()
-    await loom.page.getByRole('button', { name: 'Job in a repo…' }).click()
+    await nav('New job').click()
     const prompt = loom.page.getByLabel('What should Claude do?')
     await prompt.fill('A longer plan')
     await openJob(LONG)

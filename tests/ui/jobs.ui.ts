@@ -74,7 +74,7 @@ describe('jobs', () => {
     const branch = 'write-notes-about-the-repo'
     const worktree = join(loom.userData, 'worktrees', 'demo-app', branch)
     await nav('Home').click()
-    await button('Job in a repo…').click()
+    await nav('New job').click()
     await loom.page.getByLabel('What should Claude do?').fill(title)
     await loom.page.getByLabel('Work on a separate branch').check()
     expect(await loom.page.getByLabel('Branch name').inputValue()).toBe(branch)

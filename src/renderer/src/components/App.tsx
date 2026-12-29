@@ -4,16 +4,15 @@ import { tabKey, windowTitle } from '../state/editors'
 import { useOverlay } from '../state/overlay'
 import { IS_MAC, shortcutOf } from '../state/shortcuts'
 import { useLoom } from '../state/store'
-import { AppSidebar } from './AppSidebar'
+import { AppRail, AppSidebar } from './AppSidebar'
 import { AuthScreen } from './AuthScreen'
 import { CommandPalette } from './CommandPalette'
 import { EditorArea } from './EditorArea'
 import { ErrorBoundary } from './ErrorBoundary'
 import { HomeView } from './HomeView'
 import { ShortcutsDialog } from './ShortcutsDialog'
-import { StatusBar } from './StatusBar'
 
-/** The sidebar, then Home or the open tab, above the status bar. */
+/** The sidebar (or its rail), then Home or the open tab. */
 export function App() {
   const auth = useLoom((s) => s.auth)
   const bypassed = useLoom((s) => s.authBypassed)
@@ -31,12 +30,11 @@ function Workbench() {
       {/* macOS puts the window buttons inside the window: this strip holds them, as in VS Code. */}
       {IS_MAC && <TitleBar />}
       <div className="workbench-main">
-        {sideBarOpen && <AppSidebar />}
+        {sideBarOpen ? <AppSidebar /> : <AppRail />}
         <main className="editor-area">
           <ErrorBoundary>{homeOpen ? <HomeView /> : <EditorArea />}</ErrorBoundary>
         </main>
       </div>
-      <StatusBar />
       {overlay === 'palette' && <CommandPalette />}
       {overlay === 'shortcuts' && <ShortcutsDialog />}
     </div>

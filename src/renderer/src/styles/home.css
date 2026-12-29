@@ -302,11 +302,6 @@ button.home-row:hover:not(:disabled) {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.home-row.is-ask button.primary {
-  background: var(--warn);
-  color: var(--warn-ink);
-  border-color: var(--warn);
-}
 .home-pulse,
 .home-failed-dot {
   width: 8px;
@@ -384,14 +379,6 @@ button.home-row:hover:not(:disabled) {
   font-size: 11px;
   color: var(--running);
 }
-button.accent {
-  background: var(--info-bg);
-  border-color: var(--info-line);
-  color: var(--info-text);
-}
-button.accent:hover:not(:disabled) {
-  background: var(--info-bg-hover);
-}
 .home-list {
   overflow: hidden;
 }
@@ -415,10 +402,6 @@ button.accent:hover:not(:disabled) {
 }
 .home-standup .panel {
   border: 0;
-}
-.statusbar .status-item:disabled {
-  opacity: 1;
-  cursor: default;
 }
 
 @keyframes home-enter {

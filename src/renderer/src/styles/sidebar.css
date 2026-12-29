@@ -1,4 +1,4 @@
-/* Home layout: the sidebar (AppSidebar) and the Home screen (HomeView). */
+/* The sidebar (AppSidebar) and the rail of icons in its place while it's hidden (AppRail). */
 .app-sidebar {
   width: var(--sidebar-w);
   flex-shrink: 0;
@@ -13,7 +13,7 @@
   display: flex;
   align-items: center;
   gap: 9px;
-  padding: 0 6px 12px;
+  padding: 0 0 10px 6px;
   font-weight: 600;
   font-size: 14px;
   color: var(--text-strong);
@@ -49,14 +49,21 @@ button.app-search:hover:not(:disabled) {
 .app-search kbd {
   margin-left: auto;
 }
-button.app-new-job {
+.app-new {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.app-new button {
   height: 32px;
-  margin-bottom: 8px;
-  border: 0;
   border-radius: 8px;
+  font-weight: 600;
+}
+button.app-new-job {
+  border-color: transparent;
   background: var(--text-strong);
   color: var(--panel);
-  font-weight: 600;
 }
 button.app-new-job:hover:not(:disabled) {
   background: var(--new-job-hover);
@@ -64,19 +71,28 @@ button.app-new-job:hover:not(:disabled) {
 button.app-nav {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  height: 32px;
-  padding: 0 10px;
+  gap: 10px;
+  height: 30px;
+  padding: 0 8px;
   border: 0;
   border-radius: 7px;
   background: transparent;
   text-align: left;
 }
+button.app-nav .icon {
+  color: var(--muted);
+}
 button.app-nav.on,
 button.app-job.on {
   background: var(--selected);
 }
+button.app-nav.on,
+button.app-nav.on .icon {
+  color: var(--text-strong);
+}
 .app-badge {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
   font-size: 11px;
   font-weight: 600;
   padding: 0 7px;
@@ -155,9 +171,6 @@ button.app-nav:hover:not(:disabled) {
 button.app-job.unread .app-job-title {
   font-weight: 600;
 }
-button.app-job {
-  box-shadow: inset 2px 0 0 var(--repo-colour);
-}
 .app-job-repo {
   font-weight: 600;
   color: var(--repo-colour);
@@ -209,6 +222,7 @@ button.app-job {
 .app-account {
   display: flex;
   align-items: center;
+  white-space: pre;
   font-size: 11.5px;
 }
 /* A low window: tighter, so more jobs show. */
@@ -220,8 +234,11 @@ button.app-job {
     padding-bottom: 8px;
   }
   button.app-search,
-  button.app-new-job {
+  .app-new button {
     height: 28px;
+  }
+  button.app-search,
+  .app-new {
     margin-bottom: 6px;
   }
   button.app-nav {
@@ -234,4 +251,48 @@ button.app-job {
     gap: 2px;
     padding: 6px 16px;
   }
+}
+
+.app-rail {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: 48px;
+  padding: 10px 0;
+  background: var(--panel);
+  border-right: 1px solid var(--line);
+}
+button.app-rail-button {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+}
+button.app-rail-button:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--text-strong);
+}
+button.app-rail-button.on {
+  background: var(--selected);
+  color: var(--text-strong);
+}
+.app-rail-button .app-badge {
+  position: absolute;
+  top: -1px;
+  right: -3px;
+  padding: 0 5px;
+  font-size: 10px;
+}
+.app-rail-line {
+  width: 22px;
+  margin: 4px 0;
+  border-top: 1px solid var(--line-strong);
 }

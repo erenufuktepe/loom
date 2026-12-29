@@ -140,7 +140,7 @@ export function HistoryView() {
         {groups.length === 0 && found.length === 0 && !searchError && (
           <div className="muted history-empty">
             {!any
-              ? 'No chats yet. Start one with New job.'
+              ? 'No chats yet. Start one with New chat.'
               : filter.query.trim()
                 ? searching
                   ? 'Searching the conversations…'

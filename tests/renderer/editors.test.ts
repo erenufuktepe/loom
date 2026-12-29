@@ -42,6 +42,10 @@ describe('openTab', () => {
     const tabs = [job, board]
     expect(openTab(tabs, null, board)).toBe(tabs)
   })
+
+  it('puts a page in the place of the page already open', () => {
+    expect(keys(openTab([board, job], tabKey(job), { kind: 'repos' }))).toEqual(['repos', tabKey(job)])
+  })
 })
 
 describe('closeTabs', () => {

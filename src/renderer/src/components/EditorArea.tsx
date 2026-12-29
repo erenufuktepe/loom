@@ -27,7 +27,14 @@ export function EditorArea() {
   return (
     <>
       {tabs.length > 0 && (
-        <div className="tab-strip" role="tablist">
+        <div
+          className="tab-strip"
+          role="tablist"
+          // A mouse wheel only turns up and down; the strip only scrolls sideways.
+          onWheel={(event) => {
+            if (event.deltaX === 0) event.currentTarget.scrollLeft += event.deltaY
+          }}
+        >
           {tabs.map((open) => (
             <Tab key={tabKey(open)} tab={open} active={tabKey(open) === activeTab} />
           ))}

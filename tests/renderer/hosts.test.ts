@@ -1,8 +1,26 @@
 import { describe, expect, it } from 'vitest'
 import type { Host, HostState } from '@shared/models'
-import { connectionText, costVisibleFor, errorText, hostLabel, needsStart } from '../../src/renderer/src/state/hosts'
+import { billedCost, connectionText, costVisibleFor, errorText, hostLabel, needsStart } from '../../src/renderer/src/state/hosts'
 
 const hosts: Host[] = [{ id: 'h1', kind: 'coder', workspace: 'alice/dev', agent: null, label: 'alice/dev' }]
+
+describe('billedCost', () => {
+  const project = (id: string, hostId: string | null) => ({ id, name: id, path: id, createdAt: 0, rootId: null, hostId })
+  const auth = (subscription: boolean) => ({ status: 'ok' as const, label: '', subscription, apiKeyOverride: false })
+  const state = {
+    jobs: { a: { projectId: 'p1', costUsd: 1 }, b: { projectId: 'p2', costUsd: 2 }, c: { projectId: 'p3', costUsd: 4 } },
+    projects: [project('p1', null), project('p2', 'h1')],
+    generalProjects: [project('p3', 'h2')],
+  }
+
+  it('adds up only jobs on machines known to pay by the token', () => {
+    expect(billedCost({ ...state, auths: { local: auth(true), h1: auth(false), h2: { status: 'checking' } } })).toBe(2)
+  })
+
+  it('is null when nothing was billed', () => {
+    expect(billedCost({ ...state, auths: { local: auth(true) } })).toBeNull()
+  })
+})
 
 describe('costVisibleFor', () => {
   it('hides dollars only for a subscription login that works', () => {

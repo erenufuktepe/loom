@@ -1,10 +1,27 @@
-import type { AuthState, Host, HostConnection, HostState } from '@shared/models'
+import type { AuthState, Host, HostConnection, HostState, Job, Project } from '@shared/models'
 
 export type AuthView = AuthState | { status: 'checking' }
 
 /** Dollar figures are hidden on a Claude subscription, where they are API-price estimates, not charges. */
 export function costVisibleFor(auth: AuthView | undefined): boolean {
   return !(auth?.status === 'ok' && auth.subscription)
+}
+
+/** What jobs cost on machines whose login is billed by the token; null when there is nothing to show. */
+export function billedCost(state: {
+  jobs: Record<string, Pick<Job, 'projectId' | 'costUsd'>>
+  projects: Project[]
+  generalProjects: Project[]
+  auths: Record<string, AuthView>
+}): number | null {
+  const hostOf = new Map([...state.projects, ...state.generalProjects].map((project) => [project.id, project.hostId]))
+  const cost = Object.values(state.jobs)
+    .filter((job) => {
+      const auth = state.auths[hostOf.get(job.projectId) ?? 'local']
+      return auth?.status === 'ok' && costVisibleFor(auth)
+    })
+    .reduce((sum, job) => sum + job.costUsd, 0)
+  return cost > 0 ? cost : null
 }
 
 export function hostLabel(hosts: Host[], hostId: string | null): string {

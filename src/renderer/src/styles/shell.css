@@ -149,11 +149,11 @@
 .tab-strip {
   flex: none;
   display: flex;
-  height: 35px;
+  height: 36px;
   background: var(--panel);
   overflow-x: auto;
   overflow-y: hidden;
-  scrollbar-width: thin;
+  scrollbar-width: none;
   -webkit-app-region: drag;
 }
 .tab-strip-rest {
@@ -340,11 +340,11 @@
   border-bottom: 1px solid var(--warn-line);
   color: var(--text-strong);
 }
-/* A failed action's reason, above the status bar */
+/* A failed action's reason, over the page's corner */
 .problem-notice {
   position: fixed;
   right: 14px;
-  bottom: 34px;
+  bottom: 16px;
   z-index: 50;
   display: flex;
   align-items: flex-start;
@@ -425,48 +425,4 @@
 .splash p {
   margin: 0;
   max-width: 460px;
-}
-
-/* Status bar */
-.statusbar {
-  flex: none;
-  height: 22px;
-  display: flex;
-  align-items: stretch;
-  gap: 2px;
-  padding-right: 8px;
-  font-size: 12px;
-  color: var(--text);
-  background: var(--panel);
-  border-top: 1px solid var(--line);
-}
-.statusbar > * {
-  display: flex;
-  align-items: center;
-}
-.status-brand {
-  padding: 0 10px;
-  background: var(--accent);
-  color: var(--accent-ink);
-}
-.status-item {
-  gap: 4px;
-  padding: 0 6px;
-  background: none;
-  border: none;
-  border-radius: 0;
-  color: inherit;
-  white-space: nowrap;
-  flex: none;
-}
-.status-item.status-where {
-  flex: 0 1 auto;
-  min-width: 0;
-}
-.status-where > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-button.status-item:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.12);
 }

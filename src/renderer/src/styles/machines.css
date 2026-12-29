@@ -14,10 +14,6 @@
   background: transparent;
   border: 1.5px solid var(--faint);
 }
-.statusbar .dot {
-  width: 7px;
-  height: 7px;
-}
 .stopped-banner {
   flex: none;
   display: flex;

@@ -204,3 +204,38 @@ export const SearchIcon = (p: Props) => (
     <path d="M16 16l4.5 4.5" />
   </Icon>
 )
+
+export const HomeIcon = (p: Props) => (
+  <Icon {...p}>
+    <path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z" />
+  </Icon>
+)
+
+export const WatchIcon = (p: Props) => (
+  <Icon {...p}>
+    <rect x="4" y="4" width="7" height="7" rx="1.5" />
+    <rect x="13" y="4" width="7" height="7" rx="1.5" />
+    <rect x="4" y="13" width="7" height="7" rx="1.5" />
+    <rect x="13" y="13" width="7" height="7" rx="1.5" />
+  </Icon>
+)
+
+export const BoardIcon = (p: Props) => (
+  <Icon {...p}>
+    <rect x="4" y="4" width="4.5" height="16" rx="1.2" />
+    <rect x="9.75" y="4" width="4.5" height="10" rx="1.2" />
+    <rect x="15.5" y="4" width="4.5" height="13" rx="1.2" />
+  </Icon>
+)
+
+export const ReposIcon = (p: Props) => (
+  <Icon {...p}>
+    <path d="M3 18V6a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z" />
+  </Icon>
+)
+
+export const ChatsIcon = (p: Props) => (
+  <Icon {...p}>
+    <path d="M5 5h14a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-7l-4.5 4v-4H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z" />
+  </Icon>
+)

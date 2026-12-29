@@ -180,7 +180,7 @@ function TileAsk({ request }: { request: PermissionRequest }) {
     <div className="watch-ask" role="group" aria-label={`Allow ${request.toolName}?`}>
       <span className="watch-ask-tool">{request.toolName}</span>
       <code title={permissionSummary(request)}>{permissionSummary(request)}</code>
-      <button className="accent" onClick={() => void respond(request.id, 'allow')}>
+      <button className="primary" onClick={() => void respond(request.id, 'allow')}>
         Allow
       </button>
       <button className="ghost" onClick={() => void respond(request.id, 'allow-session')} title="Allow for the rest of this job">

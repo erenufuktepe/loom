@@ -10,8 +10,8 @@ Works with [Claude Code](https://code.claude.com); not an Anthropic product.
 
 **Run jobs**
 
-- **New job** starts a general chat above your repos. It can answer questions, or start jobs in your repos for you.
-- **Job in a repo** starts from a description, a Jira card or a skill, optionally on its own branch.
+- **New chat** starts a general chat above your repos. It can answer questions, or start jobs in your repos for you.
+- **New job** starts from a description, a Jira card or a skill, optionally on its own branch.
 - **Separate branches**: such a job works in its own git worktree, so several jobs can change one repo without touching your checkout. Deleting the job keeps the branch.
 - **Three at a time**: more jobs wait in a queue. Jobs and conversations are saved, and continue after a restart.
 - **Model, effort and mode** per job: Auto, Accept edits, Ask me or Plan.

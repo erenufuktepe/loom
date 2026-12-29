@@ -52,12 +52,12 @@ describe('Loom', () => {
       await nav(page).click()
       await heading(page).waitFor()
     }
-    await nav('New job').click()
+    await nav('New chat').click()
     await loom.page.getByLabel('Message', { exact: true }).waitFor()
     await sidebar().getByTitle('Add a project folder').click()
     await loom.page.locator('.location-picker').waitFor()
     await nav('Home').click()
-    await loom.page.getByRole('button', { name: 'Job in a repo…' }).click()
+    await nav('New job').click()
     await heading('New job').waitFor()
   })
 

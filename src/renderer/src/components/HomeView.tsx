@@ -21,8 +21,6 @@ const REFRESH_MS = 3 * 60_000
 export function HomeView() {
   const jobs = useLoom((s) => s.jobs)
   const projects = useLoom((s) => s.projects)
-  const showNewJob = useLoom((s) => s.showNewJob)
-  const newGeneralChat = useLoom((s) => s.newGeneralChat)
   const generalProjects = useLoom((s) => s.generalProjects)
   // For the date and the last day's jobs; the timers tick by themselves.
   const now = useNow(true, 60_000)
@@ -39,13 +37,6 @@ export function HomeView() {
           <span className="home-date">{new Date(now).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}</span>
           <h1>{homeHeadline(sections.working.length, sections.needsYou.length)}</h1>
         </div>
-        <span className="spacer" />
-        <button onClick={() => showNewJob(null)} disabled={projects.length === 0} title="A job in one repo, set up first">
-          Job in a repo…
-        </button>
-        <button className="primary" onClick={newGeneralChat}>
-          New job
-        </button>
       </header>
 
       {attention > 0 && (
@@ -336,7 +327,7 @@ function CardRow({ card }: { card: JiraCard }) {
       <button className="ghost" onClick={() => startFromCard(card)} title="Choose the repo, branch and prompt first">
         Set up…
       </button>
-      <button className="accent" onClick={() => void startWorking(card)} disabled={starting}>
+      <button onClick={() => void startWorking(card)} disabled={starting}>
         {starting ? 'Starting…' : 'Start working'}
       </button>
     </div>
