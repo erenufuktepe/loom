@@ -274,6 +274,7 @@ describe('WorktreeManager', () => {
     })
 
     it('leaves nothing behind when the checkout hook fails', async () => {
+      mkdirSync(join(repo.path, '.git', 'hooks'), { recursive: true })
       writeFileSync(join(repo.path, '.git', 'hooks', 'post-checkout'), '#!/bin/sh\necho no lfs >&2\nexit 2\n', { mode: 0o755 })
       await expect(manager.create(repo.path, 'hooked')).rejects.toThrow('no lfs')
       expect(repo.git('branch', '--list', 'hooked')).toBe('')
