@@ -18,5 +18,7 @@ export default defineConfig({
   renderer: {
     resolve: { alias: shared },
     plugins: [react()],
+    // electron-vite leaves code unminified by default; less of it starts faster.
+    build: { minify: true },
   },
 })

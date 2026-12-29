@@ -1,10 +1,11 @@
-import { useRef } from 'react'
+import { Suspense, useRef } from 'react'
 import type { CompareScope } from '@shared/models'
 import { isDirty } from '../state/compare'
 import { useLoom } from '../state/store'
 import { Breadcrumbs } from './Breadcrumbs'
-import { DiffEditor, type DiffNavigation } from './DiffEditor'
+import type { DiffNavigation } from './DiffEditor'
 import { ArrowDownIcon, ArrowUpIcon, InlineIcon, SaveIcon, SplitIcon } from './Icons'
+import { DiffEditor } from './views'
 
 /** One changed file before and after, in a job workspace's Work pane. */
 export function DiffPane({ tabId, scope, path }: { tabId: string; scope: CompareScope; path: string }) {
@@ -69,18 +70,20 @@ export function DiffPane({ tabId, scope, path }: { tabId: string; scope: Compare
               </button>
             </div>
           )}
-          <DiffEditor
-            // Remounting picks up new text from disk, or the current text when the layout changes.
-            key={`${file.version}:${layout}`}
-            before={file.before}
-            after={file.text}
-            path={path}
-            editable={!deleted}
-            layout={layout}
-            navigationRef={navigationRef}
-            onChange={(text) => editCompare(tabId, text)}
-            onSave={() => void saveCompare(tabId)}
-          />
+          <Suspense fallback={<p className="editor-note">Opening {path}…</p>}>
+            <DiffEditor
+              // Remounting picks up new text from disk, or the current text when the layout changes.
+              key={`${file.version}:${layout}`}
+              before={file.before}
+              after={file.text}
+              path={path}
+              editable={!deleted}
+              layout={layout}
+              navigationRef={navigationRef}
+              onChange={(text) => editCompare(tabId, text)}
+              onSave={() => void saveCompare(tabId)}
+            />
+          </Suspense>
         </>
       )}
     </section>

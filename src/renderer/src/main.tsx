@@ -4,6 +4,7 @@ import { App } from './components/App'
 import { AppCrash } from './components/AppCrash'
 import { ProblemNotice } from './components/ProblemNotice'
 import { watchProblems } from './state/problem'
+import { preloadViews } from './components/views'
 import { useLoom } from './state/store'
 // Sets <html data-theme> before the first paint.
 import './state/theme'
@@ -24,3 +25,5 @@ createRoot(document.getElementById('root')!).render(
     </AppCrash>
   </StrictMode>,
 )
+
+preloadViews()

@@ -1,20 +1,22 @@
-import type { CSSProperties, MouseEvent } from 'react'
+import { Suspense, type CSSProperties, type MouseEvent } from 'react'
 import { isDirty } from '../state/compare'
 import { pickerTitle, tabKey, type EditorTab } from '../state/editors'
 import { workKey } from '../state/workspace'
 import { projectColour, tabProjectId } from '../state/projectColour'
 import { projectById, useLoom } from '../state/store'
 import { CloseIcon } from './Icons'
-import { LocationPicker } from './LocationPicker'
-import { NewJob } from './NewJob'
 import { StatusDot } from './StatusDot'
-import { DraftChat } from './DraftChat'
-import { GeneralChat } from './GeneralChat'
-import { JobWorkspace } from './JobWorkspace'
-import { BoardView } from './BoardView'
-import { HistoryView } from './HistoryView'
-import { WatchView } from './WatchView'
-import { ReposView } from './ReposView'
+import {
+  BoardView,
+  DraftChat,
+  GeneralChat,
+  HistoryView,
+  JobWorkspace,
+  LocationPicker,
+  NewJob,
+  ReposView,
+  WatchView,
+} from './views'
 
 /** Tabs on top and the active one below, like VS Code's editor group. */
 export function EditorArea() {
@@ -31,7 +33,8 @@ export function EditorArea() {
           <div className="tab-strip-rest" />
         </div>
       )}
-      {tab && <TabContent key={tabKey(tab)} tab={tab} />}
+      {/* Empty while a view's code loads: only for a tab opened before the preload got to it. */}
+      <Suspense fallback={<div className="empty" />}>{tab && <TabContent key={tabKey(tab)} tab={tab} />}</Suspense>
     </>
   )
 }

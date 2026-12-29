@@ -1,8 +1,9 @@
+import { Suspense } from 'react'
 import type { CompareScope } from '@shared/models'
 import { useLoom } from '../state/store'
 import { Breadcrumbs } from './Breadcrumbs'
-import { CodeEditor } from './CodeEditor'
 import { SaveIcon } from './Icons'
+import { CodeEditor } from './views'
 
 /** One open file in the editor. */
 export function FilePane({ tabId, scope, path }: { tabId: string; scope: CompareScope; path: string }) {
@@ -44,13 +45,15 @@ export function FilePane({ tabId, scope, path }: { tabId: string; scope: Compare
               </button>
             </div>
           )}
-          <CodeEditor
-            key={file.version}
-            initialText={file.text}
-            path={path}
-            onChange={(text) => editFile(tabId, text)}
-            onSave={() => void saveFile(tabId)}
-          />
+          <Suspense fallback={<p className="editor-note">Opening {path}…</p>}>
+            <CodeEditor
+              key={file.version}
+              initialText={file.text}
+              path={path}
+              onChange={(text) => editFile(tabId, text)}
+              onSave={() => void saveFile(tabId)}
+            />
+          </Suspense>
         </>
       )}
     </section>
