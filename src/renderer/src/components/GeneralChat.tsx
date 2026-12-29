@@ -43,7 +43,7 @@ export function GeneralChat() {
         </p>
       </div>
       <Composer
-        onSend={(text) => startGeneralChat(text)}
+        onSend={startGeneralChat}
         placeholder="Message Claude… (Enter to send, Shift+Enter for a new line)"
         autoFocus
         choices={choices}

@@ -47,6 +47,7 @@ const api: LoomApi = {
     list: invoke('jobs.list'),
     create: invoke('jobs.create'),
     send: invoke('jobs.send'),
+    image: invoke('jobs.image'),
     stop: invoke('jobs.stop'),
     remove: invoke('jobs.remove'),
     setChoices: invoke('jobs.setChoices'),

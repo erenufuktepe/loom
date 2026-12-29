@@ -19,8 +19,8 @@ export class LocalMachine implements ProcessMachine {
     return readFile(file)
   }
 
-  writeFile(file: string, text: string): Promise<void> {
-    return writeFile(file, text, 'utf8')
+  writeFile(file: string, content: string | Buffer): Promise<void> {
+    return writeFile(file, content, 'utf8')
   }
 
   async stat(file: string): Promise<FileInfo | null> {

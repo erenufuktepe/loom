@@ -41,8 +41,9 @@ export function tileLines(entries: TranscriptEntry[], limit = 8): TileLine[] {
       lines.push({ key, kind: 'tool', text: detail ? `${item.name} ${detail}` : item.name })
     } else if (item.kind === 'assistant' && item.text.trim()) {
       lines.push({ key, kind: 'say', text: lastParagraph(item.text) })
-    } else if (item.kind === 'user' && item.text.trim()) {
-      lines.push({ key, kind: 'you', text: firstLine(item.text) })
+    } else if (item.kind === 'user' && (item.text.trim() || item.attachments?.length)) {
+      const names = item.attachments?.map((file) => file.name).join(', ') ?? ''
+      lines.push({ key, kind: 'you', text: firstLine(item.text) || names })
     } else if (item.kind === 'error') {
       lines.push({ key, kind: 'error', text: item.message })
     }

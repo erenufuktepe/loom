@@ -19,6 +19,7 @@ import { errorMessage, type Session, type SessionConfig, type SessionEvent, type
 import type { PermissionBroker } from '../agent/PermissionBroker'
 import type { ProjectStore } from '../projects/ProjectStore'
 import { assertChoices } from '../settings/ChatChoicesSetting'
+import { withPaths, type OutgoingImage, type SavedAttachments } from './AttachmentStore'
 import type { JobPatch, JobStore } from './JobStore'
 
 export interface Timers {
@@ -31,6 +32,7 @@ export interface SessionContext {
   cwd: string
   spawn?: SessionConfig['spawn']
   extras?: SessionConfig['extras']
+  additionalDirectories?: string[]
   release?: () => void
 }
 
@@ -41,6 +43,8 @@ export interface JobManagerDeps {
   createSession: SessionFactory
   emit: (event: LoomEvent) => void
   onTurnEnd?: (job: Job) => void
+  /** Called when a job is deleted, while its project still exists. */
+  onRemove?: (job: Job) => void
   /**
    * Prepares a session before it opens. A promise (a workspace to connect to) delays the session, with messages
    * queued meanwhile; a plain value opens it at once. Defaults to the job's folder on this computer.
@@ -58,6 +62,11 @@ export interface JobManagerDeps {
   now?: () => number
 }
 
+/** A message as it goes to Claude. */
+interface Outgoing {
+  text: string
+  images: OutgoingImage[]
+}
 
 const realTimers: Timers = {
   set: (callback, ms) => setTimeout(callback, ms),
@@ -81,13 +90,13 @@ export class JobManager {
   /** The suggested next message per job; it arrives after the turn ends, so a turn's end doesn't clear it. */
   private readonly suggestions = new Set<string>()
   /** Messages for sessions whose context is still being prepared, by job. */
-  private readonly opening = new Map<string, string[]>()
+  private readonly opening = new Map<string, Outgoing[]>()
   private readonly releases = new Map<Session, () => void>()
   /** Sessions whose choices differ from the job's stored ones: closed when their turn ends, reopened on the next message. */
   private readonly staleSessions = new Set<Session>()
   /** Sessions with a mode change from the user on its way: the mode they report meanwhile is the old one. */
   private readonly changingMode = new Map<Session, number>()
-  private waiting: { jobId: string; text: string }[] = []
+  private waiting: { jobId: string; message: Outgoing }[] = []
   private readonly maxConcurrent: number
   private readonly idleCloseMs: number
   private readonly timers: Timers
@@ -108,19 +117,21 @@ export class JobManager {
     if (input.kind === 'skill' && !skill) throw new Error('A skill job needs a skill')
     const prompt = input.prompt.trim()
     const text = skill ? `/${skill}${prompt ? ` ${prompt}` : ''}` : prompt
-    if (!text) throw new Error('Write what the job should do')
+    if (!text && !input.attachments?.length) throw new Error('Write what the job should do')
     return text
   }
 
-  create(input: NewJobInput, worktree: Worktree | null = null): Job {
+  /** `saved`: the input's attachments, already stored under the id the job gets. */
+  create(input: NewJobInput, worktree: Worktree | null = null, saved?: { jobId: string; files: SavedAttachments }): Job {
     const text = this.validate(input)
     const skill = input.kind === 'skill' ? input.skill?.trim() : undefined
     const last = this.lastChoices()
     const jiraKey = input.jiraKey?.trim() || null
     const title = input.title?.trim()
     const job = this.deps.jobs.create({
+      id: saved?.jobId,
       projectId: input.projectId,
-      title: title || titleFrom(text),
+      title: title || titleFrom(text || (saved?.files.attachments[0]?.name ?? '')),
       titleSource: jiraKey ? 'jira' : title ? 'user' : 'auto',
       kind: input.kind,
       skill: skill ?? null,
@@ -131,7 +142,7 @@ export class JobManager {
       mode: input.mode ?? last.mode,
     })
     this.deps.emit({ type: 'job', job })
-    this.send(job.id, text)
+    this.send(job.id, text, saved?.files)
     return this.deps.jobs.get(job.id) ?? job
   }
 
@@ -161,18 +172,19 @@ export class JobManager {
     return adopted
   }
 
-  send(jobId: string, text: string): void {
+  send(jobId: string, text: string, files?: SavedAttachments): void {
     if (!this.deps.jobs.get(jobId)) throw new Error('Job not found')
     this.clearSuggestion(jobId)
-    this.addItem(jobId, { kind: 'user', text })
+    this.addItem(jobId, { kind: 'user', text, ...(files ? { attachments: files.attachments } : {}) })
+    const message: Outgoing = { text: withPaths(text, files?.paths ?? []), images: files?.images ?? [] }
     if (this.active.has(jobId)) {
-      this.deliver(jobId, text)
+      this.deliver(jobId, message)
     } else if (this.active.size >= this.maxConcurrent) {
-      this.waiting.push({ jobId, text })
+      this.waiting.push({ jobId, message })
       // The wait counts as part of the turn; startTurn restarts the clock when it runs.
       this.updateJob(jobId, { status: 'queued', turnStartedAt: this.now(), lastOutcome: null })
     } else {
-      this.startTurn(jobId, text)
+      this.startTurn(jobId, message)
     }
   }
 
@@ -207,7 +219,9 @@ export class JobManager {
     this.activities.delete(jobId)
     this.agents.delete(jobId)
     this.clearSuggestion(jobId)
+    const job = this.deps.jobs.get(jobId)
     this.deps.jobs.remove(jobId)
+    if (job) this.deps.onRemove?.(job)
     this.deps.emit({ type: 'job-removed', jobId })
     this.drain()
   }
@@ -305,21 +319,21 @@ export class JobManager {
     return this.deps.chatChoices?.() ?? STARTING_CHOICES
   }
 
-  private startTurn(jobId: string, text: string): void {
+  private startTurn(jobId: string, message: Outgoing): void {
     this.active.add(jobId)
     this.clearSuggestion(jobId)
     this.clearIdleTimer(jobId)
     const session = this.sessions.get(jobId) ?? this.openSession(jobId)
     this.updateJob(jobId, { status: 'running', turnStartedAt: this.now(), lastOutcome: null })
-    if (session) session.send(text)
-    else this.opening.get(jobId)?.push(text)
+    if (session) session.send(message.text, message.images)
+    else this.opening.get(jobId)?.push(message)
   }
 
-  /** Sends to the job's session, or queues the text while that session is still being prepared. */
-  private deliver(jobId: string, text: string): void {
+  /** Sends to the job's session, or queues the message while that session is still being prepared. */
+  private deliver(jobId: string, message: Outgoing): void {
     const queued = this.opening.get(jobId)
-    if (queued) queued.push(text)
-    else this.sessions.get(jobId)?.send(text)
+    if (queued) queued.push(message)
+    else this.sessions.get(jobId)?.send(message.text, message.images)
   }
 
   /** Opens the job's session now, or returns null while its context is prepared (see `opening`). */
@@ -330,7 +344,7 @@ export class JobManager {
     const context = this.deps.sessionContext?.(job, project) ?? { cwd: job.worktree?.path ?? project.path }
     if (!(context instanceof Promise)) return this.createSession(jobId, job, context)
 
-    const queued: string[] = []
+    const queued: Outgoing[] = []
     this.opening.set(jobId, queued)
     // Stopped, removed or shut down meanwhile: the entry is gone or replaced.
     const current = () => this.opening.get(jobId) === queued
@@ -345,7 +359,7 @@ export class JobManager {
       try {
         const session = this.createSession(jobId, this.deps.jobs.get(jobId) ?? job, ready)
         this.opening.delete(jobId)
-        for (const text of queued) session.send(text)
+        for (const message of queued) session.send(message.text, message.images)
       } catch (error) {
         ready.release?.()
         fail(error)
@@ -368,6 +382,7 @@ export class JobManager {
         claudeExecutable: this.deps.claudeExecutable,
         ...(context.spawn ? { spawn: context.spawn } : {}),
         ...(context.extras ? { extras: context.extras } : {}),
+        ...(context.additionalDirectories ? { additionalDirectories: context.additionalDirectories } : {}),
       },
       (event) => {
         // Events from a session we already replaced or closed are stale.
@@ -451,12 +466,12 @@ export class JobManager {
       const next = this.waiting[0]!
       if (this.active.has(next.jobId)) {
         this.waiting.shift()
-        this.deliver(next.jobId, next.text)
+        this.deliver(next.jobId, next.message)
         continue
       }
       if (this.active.size >= this.maxConcurrent) return
       this.waiting.shift()
-      this.startTurn(next.jobId, next.text)
+      this.startTurn(next.jobId, next.message)
     }
   }
 

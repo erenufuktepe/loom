@@ -838,6 +838,57 @@ kbd {
 .composer-box:focus-within {
   border-color: var(--focus);
 }
+.composer-box.dropping {
+  border-color: var(--focus);
+  background: var(--raised);
+}
+.draft-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 8px 10px 0;
+  list-style: none;
+}
+.attachment-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 220px;
+  padding: 3px 6px;
+  border: 1px solid var(--input-line);
+  border-radius: 6px;
+  background: var(--panel);
+  font-size: 12px;
+}
+.attachment-chip img {
+  width: 28px;
+  height: 28px;
+  border-radius: 4px;
+  object-fit: cover;
+}
+.attachment-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sent-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 6px;
+}
+.sent-attachments:not(:last-child) {
+  margin-bottom: 6px;
+}
+.sent-image {
+  display: block;
+  max-width: 100%;
+  max-height: 240px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
 .composer-error {
   margin: 0;
   padding: 6px max(18px, calc((100% - 860px) / 2)) 0;

@@ -24,7 +24,7 @@ export function DraftChat({ projectId }: { projectId: string }) {
         <OutsideSessions projectId={projectId} />
       </div>
       <Composer
-        onSend={(text) => startChat(projectId, text)}
+        onSend={(text, attachments) => startChat(projectId, text, attachments)}
         placeholder="Message Claude… (Enter to send, Shift+Enter for a new line)"
         autoFocus
         choices={choices}

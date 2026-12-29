@@ -1,3 +1,4 @@
+import type { AttachmentInput } from './attachments'
 import type {
   AuthState,
   ChatChoices,
@@ -102,7 +103,10 @@ export interface LoomApi {
   jobs: {
     list(): Promise<Job[]>
     create(input: NewJobInput): Promise<Job>
-    send(jobId: string, text: string): Promise<void>
+    /** `attachments`: files sent along; with some, the text may be empty. */
+    send(jobId: string, text: string, attachments?: AttachmentInput[]): Promise<void>
+    /** An image sent in the job's conversation, as a data URL; null when it's gone. */
+    image(jobId: string, attachmentId: string): Promise<string | null>
     stop(jobId: string): Promise<void>
     remove(jobId: string): Promise<void>
     /** Changes the job's model, effort or mode, in its open session too, and keeps them as the last choices. */
@@ -206,6 +210,7 @@ export const INVOKE_CHANNELS: readonly InvokeChannel[] = [
   'jobs.list',
   'jobs.create',
   'jobs.send',
+  'jobs.image',
   'jobs.stop',
   'jobs.remove',
   'jobs.setChoices',

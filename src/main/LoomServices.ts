@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
+import type { AttachmentInput } from '@shared/attachments'
 import type {
   CompareScope,
   ExternalSession,
@@ -37,6 +38,7 @@ import { GitHubService } from './github/GitHubService'
 import type { Handlers } from './ipc/registerHandlers'
 import type { ToolCaller } from './jira/AtlassianMcpClient'
 import { JiraService, type JiraAuth } from './jira/JiraService'
+import { AttachmentStore } from './jobs/AttachmentStore'
 import { JobManager, type SessionContext } from './jobs/JobManager'
 import { JobStore } from './jobs/JobStore'
 import type { CoderCli } from './machines/CoderCli'
@@ -90,6 +92,8 @@ export interface LoomServicesOptions {
   standupFolder?: string
   /** Where a general chat runs when no folder of repos is linked; default `<tmp>/loom-general`. */
   generalFolder?: string
+  /** Where files sent with messages are kept, a folder per job; default `<tmp>/loom-attachments`. */
+  attachmentsFolder?: string
 }
 
 /** Builds the main-process object graph and exposes it as IPC handlers. */
@@ -113,6 +117,7 @@ export class LoomServices {
   private readonly now: () => number
   private readonly standupFolder: string
   private readonly generalFolder: string
+  private readonly attachments: AttachmentStore
   private readonly generalTools: GeneralChatTools
   private readonly externalSessions: Pick<ExternalSessions, 'list' | 'transcript'>
   private lastScanAt: number | null = null
@@ -130,6 +135,7 @@ export class LoomServices {
     this.now = options.now ?? Date.now
     this.standupFolder = options.standupFolder ?? join(tmpdir(), 'loom-standup')
     this.generalFolder = options.generalFolder ?? join(tmpdir(), 'loom-general')
+    this.attachments = new AttachmentStore(options.attachmentsFolder ?? join(tmpdir(), 'loom-attachments'))
     this.externalSessions =
       options.externalSessions ??
       new ExternalSessions({
@@ -181,6 +187,7 @@ export class LoomServices {
         host.notify(job.title, job.status === 'failed' ? 'Job failed' : 'Job finished')
         void this.refreshTitle(job.id).catch(() => undefined)
       },
+      onRemove: (job) => void this.removeAttachments(job).catch(() => undefined),
     })
     this.generalTools = new GeneralChatTools({
       repos: () => this.projects.list().map((project) => ({ ...project, where: this.machineName(project.hostId) })),
@@ -246,7 +253,8 @@ export class LoomServices {
       'hosts.browse': (hostId, path, showHidden = false) => this.browse(hostId, path, showHidden),
       'jobs.list': () => Promise.resolve(this.jobs.list()),
       'jobs.create': (input) => this.createJob(input),
-      'jobs.send': (jobId, text) => Promise.resolve(this.manager.send(jobId, text)),
+      'jobs.send': (jobId, text, attachments) => this.sendMessage(jobId, text, attachments ?? []),
+      'jobs.image': (jobId, attachmentId) => this.attachments.image(this.requireJob(jobId).id, attachmentId),
       'jobs.stop': (jobId) => this.manager.stop(jobId),
       'jobs.remove': (jobId) => this.removeJob(jobId),
       'jobs.setChoices': (jobId, patch) => this.setChoices(jobId, patch),
@@ -301,7 +309,7 @@ export class LoomServices {
     const extras = this.projects.isGeneral(project.id)
       ? this.generalTools.extras(job.id, `${cwd} on ${this.machineName(project.hostId)}`)
       : undefined
-    if (project.hostId === null) return { cwd, extras }
+    if (project.hostId === null) return { cwd, extras, additionalDirectories: [this.attachments.localFolder(job.id)] }
     return this.remoteSessionContext(project.hostId, job.id, cwd).then((context) => ({ ...context, extras }))
   }
 
@@ -331,7 +339,13 @@ export class LoomServices {
     const { machine, claude } = await this.remoteLaunch(hostId)
     // A process left by a connection that dropped mid-turn would still be editing the same files.
     await killStale(machine, jobId)
-    return { cwd, spawn: remoteSpawner(machine, jobId, claude.path), release: this.machines.hold(hostId) }
+    const additionalDirectories = [await this.attachments.remoteFolder(machine, jobId)]
+    return {
+      cwd,
+      spawn: remoteSpawner(machine, jobId, claude.path),
+      additionalDirectories,
+      release: this.machines.hold(hostId),
+    }
   }
 
   /** The workspace's machine and its checked Claude Code. */
@@ -388,16 +402,50 @@ export class LoomServices {
     const project = this.requireProject(input.projectId)
     const tools = input.branch?.trim() ? await this.toolsOf(project) : null
     const worktree = tools && input.branch ? await tools.worktrees.create(project.path, input.branch) : null
+    const jobId = randomUUID()
     let job: Job
     try {
-      job = this.manager.create(input, worktree)
+      const files = input.attachments?.length
+        ? await this.attachments.save(jobId, input.attachments, await this.remoteOf(project))
+        : null
+      job = this.manager.create(input, worktree, files ? { jobId, files } : undefined)
     } catch (error) {
+      if (input.attachments?.length) await this.dropAttachments(jobId, project)
       if (worktree) await tools?.worktrees.remove(project.path, worktree, true).catch(() => undefined)
       throw error
     }
     if (job.jiraKey) this.jira.rememberFolder(job.jiraKey, job.projectId)
     this.rememberChoices(job)
     return job
+  }
+
+  /** Files are stored on the job's machine first, so a failure there rejects and nothing is sent. */
+  private async sendMessage(jobId: string, text: string, inputs: AttachmentInput[]): Promise<void> {
+    if (inputs.length === 0) return this.manager.send(jobId, text)
+    const project = this.requireProject(this.requireJob(jobId).projectId)
+    const files = await this.attachments.save(jobId, inputs, await this.remoteOf(project))
+    if (!this.jobs.get(jobId)) {
+      // Deleted while the files were copied.
+      await this.dropAttachments(jobId, project)
+      throw new Error('Job not found')
+    }
+    this.manager.send(jobId, text, files)
+  }
+
+  /** The workspace a project is on, connecting to it if needed; null for this computer. */
+  private async remoteOf(project: Project): Promise<Machine | null> {
+    return project.hostId === null ? null : (await this.toolsOf(project)).machine
+  }
+
+  private async removeAttachments(job: Job): Promise<void> {
+    const project = this.projects.get(job.projectId)
+    if (project) await this.dropAttachments(job.id, project)
+  }
+
+  /** Never connects to a workspace: one whose connection is gone keeps its copies. */
+  private async dropAttachments(jobId: string, project: Project): Promise<void> {
+    const remote = this.machines.connected(project.hostId) ? await this.remoteOf(project).catch(() => null) : null
+    await this.attachments.remove(jobId, remote).catch(() => undefined)
   }
 
   private async setChoices(jobId: string, patch: Partial<ChatChoices>): Promise<Job> {

@@ -27,7 +27,7 @@ export interface Machine {
   /** Runs a CLI and resolves with its UTF-8 stdout; rejects with `CommandError` on failure, like `runCommand`. */
   exec(command: string, args: string[], cwd?: string): Promise<string>
   readFile(path: string): Promise<Buffer>
-  writeFile(path: string, text: string): Promise<void>
+  writeFile(path: string, content: string | Buffer): Promise<void>
   /** Null when the path is missing. */
   stat(path: string): Promise<FileInfo | null>
   readdir(path: string): Promise<DirEntry[]>

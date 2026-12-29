@@ -40,6 +40,11 @@ describe('toggleWatched', () => {
 describe('tileLines', () => {
   const entry = (seq: number, item: TranscriptEntry['item']): TranscriptEntry => ({ seq, item })
 
+  it('names the files of a message without text', () => {
+    const attachments = [{ id: '00000000-a.png', name: 'a.png', kind: 'image' as const, size: 3 }]
+    expect(tileLines([entry(1, { kind: 'user', text: '', attachments })])).toEqual([{ key: '1', kind: 'you', text: 'a.png' }])
+  })
+
   it("shows tool steps, Claude's last paragraph, your first line and errors, keeping the last few", () => {
     const entries = [
       entry(1, { kind: 'user', text: 'Fix the test\nmore detail' }),

@@ -71,6 +71,8 @@ export class JobStore {
   ) {}
 
   create(input: {
+    /** Given when files were stored under it before the job exists; else a new one. */
+    id?: string
     projectId: string
     title: string
     /** Defaults to `auto`: the title is the first line of the first message. */
@@ -87,7 +89,7 @@ export class JobStore {
     if (!isApprovalMode(input.mode)) throw new Error('A job needs a mode')
     const at = this.now()
     const job: Job = {
-      id: randomUUID(),
+      id: input.id ?? randomUUID(),
       projectId: input.projectId,
       title: input.title,
       titleSource: input.titleSource ?? 'auto',

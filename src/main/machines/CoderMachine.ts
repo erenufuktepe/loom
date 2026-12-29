@@ -121,9 +121,9 @@ export class CoderMachine implements ProcessMachine {
     return (await this.session.sftp()).readFile(file)
   }
 
-  async writeFile(file: string, text: string): Promise<void> {
+  async writeFile(file: string, content: string | Buffer): Promise<void> {
     const sftp = await this.session.sftp()
-    await sftp.writeFile(file, text)
+    await sftp.writeFile(file, content)
     // The caller's next stat sees the remote mtime; confirm the file is there rather than guessing a time.
     await sftp.stat(file)
   }

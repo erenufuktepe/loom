@@ -2,6 +2,7 @@ import { lastReply, standupDraft } from './standupDraft'
 import { notPostedReason, postedLink } from './standupFormat'
 import { create } from 'zustand'
 import { branchName } from '@shared/branchName'
+import type { AttachmentInput } from '@shared/attachments'
 import type {
   ChatChoices,
   CoderStatus,
@@ -265,9 +266,9 @@ export interface LoomState {
   /** Opens a new general chat (New job): it runs above your repos and can start jobs in them. */
   newGeneralChat(): void
   setGeneralRoot(rootId: string | null): void
-  startGeneralChat(text: string): Promise<void>
+  startGeneralChat(text: string, attachments?: AttachmentInput[]): Promise<void>
   /** Turns a repo's empty chat into a job with its first message; rejects (keeping the tab) when that fails. */
-  startChat(projectId: string, text: string): Promise<void>
+  startChat(projectId: string, text: string, attachments?: AttachmentInput[]): Promise<void>
   loadFiles(scope: CompareScope): Promise<void>
   toggleWorkPane(): void
   /** Switches a job workspace's Work pane to its changes or its files, loading the list. */
@@ -320,7 +321,7 @@ export interface LoomState {
    * once the job exists; a failed move shows on the card.
    */
   createJob(input: Parameters<typeof window.loom.jobs.create>[0], moveCard?: boolean): Promise<void>
-  send(jobId: string, text: string): Promise<void>
+  send(jobId: string, text: string, attachments?: AttachmentInput[]): Promise<void>
   stop(jobId: string): Promise<void>
   removeJob(jobId: string): Promise<void>
   /** Gives a job the user's own title; an empty or unchanged one sends nothing. */
@@ -655,10 +656,10 @@ export const useLoom = create<LoomState>()((set, get) => ({
     set({ generalRootId: rootId })
   },
 
-  async startGeneralChat(text) {
+  async startGeneralChat(text, attachments) {
     const state = get()
     const projectId = await api().general.project(generalRootOf(state))
-    const job = await api().jobs.create({ projectId, kind: 'chat', prompt: text, ...get().draftChoices })
+    const job = await api().jobs.create({ projectId, kind: 'chat', prompt: text, attachments, ...get().draftChoices })
     set((current) => {
       const closed = closeTabs(current.tabs, current.activeTab, (tab) => tab.kind === 'general')
       return {
@@ -677,8 +678,8 @@ export const useLoom = create<LoomState>()((set, get) => ({
     else showTab(set, get, { kind: 'chat', projectId })
   },
 
-  async startChat(projectId, text) {
-    const job = await api().jobs.create({ projectId, kind: 'chat', prompt: text, ...get().draftChoices })
+  async startChat(projectId, text, attachments) {
+    const job = await api().jobs.create({ projectId, kind: 'chat', prompt: text, attachments, ...get().draftChoices })
     set((state) => {
       const closed = closeTabs(state.tabs, state.activeTab, (tab) => tab.kind === 'chat' && tab.projectId === projectId)
       return {
@@ -1017,8 +1018,8 @@ export const useLoom = create<LoomState>()((set, get) => ({
     await get().openJob(job.id)
   },
 
-  async send(jobId, text) {
-    await api().jobs.send(jobId, text)
+  async send(jobId, text, attachments) {
+    await api().jobs.send(jobId, text, attachments)
   },
 
   async stop(jobId) {

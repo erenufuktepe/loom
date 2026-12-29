@@ -1,13 +1,18 @@
-import { useState, type KeyboardEvent } from 'react'
+import { useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from 'react'
+import type { AttachmentInput } from '@shared/attachments'
 import type { ChatChoices } from '@shared/models'
+import { pastesFiles, readAttachments, type DraftAttachment } from '../state/attachments'
 import { composerKey } from '../state/composerKey'
+import { prepareImage } from '../state/prepareImage'
 import type { ModelsView } from '../state/store'
+import { DraftAttachments } from './Attachments'
 import { ChatControls } from './ChatControls'
+import { PlusIcon } from './Icons'
 import { SuggestionChip } from './SuggestionChip'
 
 interface Props {
-  /** Rejecting puts the text back and shows the error. */
-  onSend(text: string): Promise<void>
+  /** Rejecting puts the text and files back and shows the error. The text may be empty when there are files. */
+  onSend(text: string, attachments: AttachmentInput[]): Promise<void>
   placeholder: string
   /** Claude's suggested next message: shown while the box is empty, and Tab fills it in. */
   suggestion?: string
@@ -18,21 +23,71 @@ interface Props {
   onChoices(patch: Partial<ChatChoices>): Promise<void> | void
 }
 
-/** The message box under a conversation, with its model, effort and mode: Enter sends, Shift+Enter adds a line. */
+/**
+ * The message box under a conversation, with its model, effort and mode: Enter sends, Shift+Enter adds a line. Files
+ * are added by pasting, dropping them on the box, or with +.
+ */
 export function Composer({ onSend, placeholder, suggestion, autoFocus = false, choices, models, onChoices }: Props) {
   const [text, setText] = useState('')
   const [error, setError] = useState<string | null>(null)
 
-  const submit = async (typed = text) => {
-    const message = typed.trim()
-    if (!message) return
-    setText('')
+  const [files, setFiles] = useState<DraftAttachment[]>([])
+  // Files being read, or on their way to the job's machine: sending waits, so messages keep their order.
+  const [busy, setBusy] = useState(false)
+  const [dropping, setDropping] = useState(false)
+  const picker = useRef<HTMLInputElement>(null)
+
+  const addFiles = async (picked: File[]) => {
+    if (picked.length === 0 || busy) return
+    setBusy(true)
     setError(null)
     try {
-      await onSend(message)
+      const { added, problems } = await readAttachments(picked, files.length, prepareImage)
+      setFiles((current) => [...current, ...added])
+      if (problems.length > 0) setError(problems.join(' '))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const onPaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
+    const { types, files: pasted } = event.clipboardData
+    if (!pastesFiles({ types, fileCount: pasted.length })) return
+    event.preventDefault()
+    void addFiles([...pasted])
+  }
+
+  const onDragOver = (event: DragEvent) => {
+    if (!event.dataTransfer.types.includes('Files')) return
+    event.preventDefault()
+    setDropping(true)
+  }
+
+  const onDrop = (event: DragEvent) => {
+    setDropping(false)
+    if (event.dataTransfer.files.length === 0) return
+    event.preventDefault()
+    void addFiles([...event.dataTransfer.files])
+  }
+
+  const submit = async (typed = text) => {
+    const message = typed.trim()
+    if (busy || (!message && files.length === 0)) return
+    setText('')
+    setFiles([])
+    setBusy(files.length > 0)
+    setError(null)
+    try {
+      await onSend(
+        message,
+        files.map(({ name, data }) => ({ name, data })),
+      )
     } catch (failure) {
       setText(message)
+      setFiles(files)
       setError(failure instanceof Error ? failure.message : String(failure))
+    } finally {
+      setBusy(false)
     }
   }
 
@@ -62,20 +117,52 @@ export function Composer({ onSend, placeholder, suggestion, autoFocus = false, c
       {error && <p className="composer-error error-text">{error}</p>}
       {suggesting && <SuggestionChip text={suggestion} onSend={(chosen) => void submit(chosen)} />}
       <div className="composer">
-        <div className="composer-box">
+        <div
+          className={dropping ? 'composer-box dropping' : 'composer-box'}
+          onDragOver={onDragOver}
+          onDragLeave={() => setDropping(false)}
+          onDrop={onDrop}
+        >
+          {files.length > 0 && (
+            <DraftAttachments
+              files={files}
+              onRemove={(key) => setFiles((current) => current.filter((file) => file.key !== key))}
+            />
+          )}
           <textarea
             value={text}
             onChange={(event) => setText(event.target.value)}
             onKeyDown={onKeyDown}
+            onPaste={onPaste}
             placeholder={suggesting ? suggestion : placeholder}
             rows={3}
             autoFocus={autoFocus}
           />
           {suggesting && <kbd className="composer-hint">Tab</kbd>}
           <div className="composer-row">
+            <input
+              ref={picker}
+              type="file"
+              multiple
+              hidden
+              onChange={(event) => {
+                void addFiles([...(event.target.files ?? [])])
+                // So picking the same file again counts as a change.
+                event.target.value = ''
+              }}
+            />
+            <button
+              className="icon-button"
+              onClick={() => picker.current?.click()}
+              disabled={busy}
+              title="Attach images or files (or paste, or drop them here)"
+              aria-label="Attach files"
+            >
+              <PlusIcon />
+            </button>
             <ChatControls choices={choices} models={models} onChoices={(patch) => void choose(patch)} />
             <span className="spacer" />
-            <button className="primary" onClick={() => void submit()} disabled={!text.trim()}>
+            <button className="primary" onClick={() => void submit()} disabled={busy || (!text.trim() && files.length === 0)}>
               Send
             </button>
           </div>

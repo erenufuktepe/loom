@@ -81,6 +81,7 @@ class LoomApp {
       queryFn: query,
       standupFolder: join(userData, 'standup'),
       generalFolder: join(userData, 'general'),
+      attachmentsFolder: join(userData, 'attachments'),
       host: {
         emit: (event) => this.emit(event),
         pickFolder: (title) => this.pickFolder(title),

@@ -9,6 +9,7 @@ import type {
   query,
 } from '@anthropic-ai/claude-agent-sdk'
 import type { ApprovalMode, EffortLevel } from '@shared/models'
+import type { OutgoingImage } from '../jobs/AttachmentStore'
 import { MessageNormalizer, type NormalizedMessage } from './MessageNormalizer'
 import { MessageQueue } from './MessageQueue'
 
@@ -29,6 +30,8 @@ export interface SessionConfig {
   /** Starts Claude Code somewhere else (a Coder workspace) instead of the local CLI. */
   spawn?: (options: SpawnOptions) => SpawnedProcess
   extras?: SessionExtras
+  /** Folders outside `cwd` Claude can read without asking (the job's attachments). */
+  additionalDirectories?: string[]
 }
 
 /** What a general chat adds to a session: Loom's own tools and a note on where it runs. */
@@ -41,7 +44,8 @@ export interface SessionExtras {
 
 /** What JobManager needs from a session; AgentSession is the real one, tests use fakes. */
 export interface Session {
-  send(text: string): void
+  /** The text may be empty when there are images. */
+  send(text: string, images?: OutgoingImage[]): void
   interrupt(): Promise<void>
   /** Switches the running process to another permission mode. */
   setPermissionMode(mode: ApprovalMode): Promise<void>
@@ -99,14 +103,19 @@ export class AgentSession implements Session {
         ...(config.extras ? { append: config.extras.appendSystemPrompt } : {}),
       },
       ...(config.extras ? { mcpServers: config.extras.mcpServers, allowedTools: config.extras.allowedTools } : {}),
+      ...(config.additionalDirectories ? { additionalDirectories: config.additionalDirectories } : {}),
       includePartialMessages: true,
       promptSuggestions: true,
       ...start,
     }
   }
 
-  send(text: string): void {
-    const message: SDKUserMessage = { type: 'user', message: { role: 'user', content: text }, parent_tool_use_id: null }
+  send(text: string, images: OutgoingImage[] = []): void {
+    const message: SDKUserMessage = {
+      type: 'user',
+      message: { role: 'user', content: images.length > 0 ? contentBlocks(text, images) : text },
+      parent_tool_use_id: null,
+    }
     // Callbacks on one promise run in order, so messages keep theirs.
     void this.ready.then(() => {
       if (!this.input.isClosed) this.input.push(message)
@@ -160,6 +169,17 @@ export class AgentSession implements Session {
       this.onEvent({ type: 'closed' })
     }
   }
+}
+
+/** Images first, as Claude reads them best; an empty text block would be refused. */
+function contentBlocks(text: string, images: OutgoingImage[]): Exclude<SDKUserMessage['message']['content'], string> {
+  return [
+    ...images.map(({ mediaType, data }) => ({
+      type: 'image' as const,
+      source: { type: 'base64' as const, media_type: mediaType, data },
+    })),
+    ...(text ? [{ type: 'text' as const, text }] : []),
+  ]
 }
 
 export function errorMessage(error: unknown): string {

@@ -1,10 +1,11 @@
 import { EventEmitter } from 'node:events'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import type { SpawnedProcess, SpawnOptions } from '@anthropic-ai/claude-agent-sdk'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
+import type { SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
+import { MAX_FILE_BYTES } from '@shared/attachments'
 import type { CoderStatus, CoderWorkspace, Host, Job } from '@shared/models'
 import { LoomServices } from '../../src/main/LoomServices'
 import type { SessionTitle, TitleContext } from '../../src/main/agent/SessionTitles'
@@ -22,7 +23,7 @@ import {
 import { CommandError } from '../../src/main/platform/runCommand'
 import { RepoScanner } from '../../src/main/projects/RepoScanner'
 import type { SftpLike, SshSession } from '../../src/main/machines/SshSession'
-import { FakeHost, FakeJiraAuth, FakeToolCaller, fakeQuery, memoryDatabase, tempRepo } from '../fixtures'
+import { FakeHost, FakeJiraAuth, FakeToolCaller, fakeQuery, memoryDatabase, tempRepo, type FakeQueryCall } from '../fixtures'
 
 const machine = new LocalMachine()
 
@@ -112,6 +113,12 @@ const oneTurn = [
   { type: 'system', subtype: 'init', session_id: 's-1' },
   { type: 'result', subtype: 'success', is_error: false, total_cost_usd: 0, duration_ms: 1 },
 ] as SDKMessage[]
+
+/** The first message a session was sent. */
+async function firstMessage(call: FakeQueryCall): Promise<SDKUserMessage> {
+  for await (const message of call.prompt as AsyncIterable<SDKUserMessage>) return message
+  throw new Error('No message was sent')
+}
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 20))
 
@@ -425,6 +432,33 @@ describe('LoomServices with worktrees', () => {
     expect(existsSync(job.worktree!.root)).toBe(true)
     await handlers['jobs.openFolder'](job.id)
     expect(host.opened).toEqual([job.worktree!.path])
+  })
+
+  it('sends an attached image to Claude, keeps it for the conversation, and deletes it with the job', async () => {
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2])
+    const attachments = [{ name: 'shot.png', data: png }]
+    const job = await handlers['jobs.create']({ projectId: projectId(), kind: 'chat', prompt: '', attachments })
+    expect(job.title).toBe('shot.png')
+    const item = services.jobs.transcript(job.id)[0]!.item
+    const [sent] = item.kind === 'user' ? item.attachments! : []
+    expect(sent).toMatchObject({ name: 'shot.png', kind: 'image', size: 6 })
+    const url = `data:image/png;base64,${png.toString('base64')}`
+    await expect(handlers['jobs.image'](job.id, sent!.id)).resolves.toBe(url)
+    const first = await firstMessage(query.calls.at(-1)!)
+    expect(first.message.content).toEqual([
+      { type: 'image', source: { type: 'base64', media_type: 'image/png', data: png.toString('base64') } },
+    ])
+    await handlers['jobs.remove'](job.id)
+    const [folder] = query.calls.at(-1)!.options!.additionalDirectories!
+    await vi.waitFor(() => expect(existsSync(folder!)).toBe(false))
+  })
+
+  it('creates no job when its attachments are refused', async () => {
+    const attachments = [{ name: 'huge.bin', data: new Uint8Array(MAX_FILE_BYTES + 1) }]
+    await expect(
+      handlers['jobs.create']({ projectId: projectId(), kind: 'chat', prompt: 'x', attachments }),
+    ).rejects.toThrow('huge.bin is too large')
+    expect(services.jobs.list()).toEqual([])
   })
 
   it('runs a job without a branch in the project folder', async () => {
@@ -865,7 +899,7 @@ describe('LoomServices with a remote host', () => {
   it("runs a job without a branch on the workspace, in the project's folder there, never with the local CLI", async () => {
     const project = (await addProject())!
     const job = await handlers['jobs.create']({ projectId: project.id, kind: 'chat', prompt: 'Fix it' })
-    await flush()
+    await vi.waitFor(() => expect(query.calls.length).toBeGreaterThan(0))
     const options = query.calls.at(-1)!.options!
     expect(options.cwd).toBe(repo.path)
     expect(options).not.toHaveProperty('pathToClaudeCodeExecutable')
@@ -879,6 +913,22 @@ describe('LoomServices with a remote host', () => {
     expect(spawned!.args.slice(2)).toEqual(['claude', '--foo'])
     expect(spawned!.args.join(' ')).not.toContain('/local/claude')
     expect(spawned!.options).toMatchObject({ cwd: repo.path, env: { CLAUDE_CODE_ENTRYPOINT: 'sdk-ts' } })
+  })
+
+  it('copies an attached file to the workspace, tells Claude its path there, and deletes it with the job', async () => {
+    const project = (await addProject())!
+    const attachments = [{ name: 'build.log', data: Buffer.from([0, 255, 10]) }]
+    const job = await handlers['jobs.create']({ projectId: project.id, kind: 'chat', prompt: 'Why?', attachments })
+    const folder = join(home, '.loom', 'attachments', job.id)
+    const [name] = readdirSync(folder)
+    expect(name).toMatch(/^[0-9a-f]{8}-build\.log$/)
+    expect(readFileSync(join(folder, name!))).toEqual(Buffer.from([0, 255, 10]))
+    await vi.waitFor(() => expect(query.calls.length).toBeGreaterThan(0))
+    expect(query.calls.at(-1)!.options!.additionalDirectories).toEqual([folder])
+    const first = await firstMessage(query.calls.at(-1)!)
+    expect(first.message.content).toBe(`Why?\n\nAttached files:\n- ${join(folder, name!)}`)
+    await handlers['jobs.remove'](job.id)
+    await vi.waitFor(() => expect(existsSync(folder)).toBe(false))
   })
 
   it("reads a workspace job's title on the workspace, and keeps a rename in Loom", async () => {

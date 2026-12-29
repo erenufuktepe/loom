@@ -7,6 +7,7 @@ import type { ServiceHost } from '../../src/main/LoomServices'
 import type { Options, Query, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { QueryFn, Session, SessionConfig, SessionEvent } from '../../src/main/agent/AgentSession'
 import { LoomDatabase } from '../../src/main/db/LoomDatabase'
+import type { OutgoingImage } from '../../src/main/jobs/AttachmentStore'
 import type { Timers } from '../../src/main/jobs/JobManager'
 
 export function memoryDatabase(): LoomDatabase {
@@ -16,6 +17,8 @@ export function memoryDatabase(): LoomDatabase {
 /** A session that records what it was told and lets the test play the CLI's part. */
 export class FakeSession implements Session {
   readonly sent: string[] = []
+  /** The images of each message, in the same order as `sent`. */
+  readonly images: OutgoingImage[][] = []
   readonly modes: string[] = []
   readonly models: (string | null)[] = []
   readonly efforts: (string | null)[] = []
@@ -31,8 +34,9 @@ export class FakeSession implements Session {
     private readonly onEvent: (event: SessionEvent) => void,
   ) {}
 
-  send(text: string): void {
+  send(text: string, images: OutgoingImage[] = []): void {
     this.sent.push(text)
+    this.images.push(images)
   }
 
   interrupt(): Promise<void> {

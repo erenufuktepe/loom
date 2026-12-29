@@ -1,3 +1,5 @@
+import type { Attachment, AttachmentInput } from './attachments'
+
 export type JobStatus = 'idle' | 'queued' | 'running' | 'needs-approval' | 'failed'
 export type JobKind = 'chat' | 'skill'
 
@@ -212,7 +214,7 @@ export interface FileChange {
 }
 
 export type TranscriptItem =
-  | { kind: 'user'; text: string }
+  | { kind: 'user'; text: string; attachments?: Attachment[] }
   | { kind: 'assistant'; text: string }
   | { kind: 'tool-use'; id: string; name: string; input: unknown }
   | { kind: 'tool-result'; toolUseId: string; text: string; isError: boolean }
@@ -315,6 +317,8 @@ export interface NewJobInput {
   model?: string | null
   effort?: EffortLevel | null
   mode?: ApprovalMode
+  /** Files sent with the first message, which may then have no text. */
+  attachments?: AttachmentInput[]
 }
 
 export interface JiraSite {

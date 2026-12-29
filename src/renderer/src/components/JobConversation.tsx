@@ -9,6 +9,7 @@ import { followsBottom } from '../state/scroll'
 import { projectById, useLoom } from '../state/store'
 import { useNow } from '../state/useNow'
 import { AgentCard } from './AgentCard'
+import { SentAttachments } from './Attachments'
 import { Composer } from './Composer'
 import { Markdown } from './Markdown'
 import { PermissionCard } from './PermissionCard'
@@ -93,7 +94,7 @@ export function JobConversation({ jobId }: { jobId: string }) {
       {/* The next message reconnects by itself once the workspace runs. */}
       <StoppedBanner hostId={project?.hostId ?? null} />
       <div className="transcript" ref={scroller}>
-        {entries ? <Transcript entries={entries} live={jobLabel(job, activity).live} agents={agents} /> : <p className="muted">Loading…</p>}
+        {entries ? <Transcript jobId={jobId} entries={entries} live={jobLabel(job, activity).live} agents={agents} /> : <p className="muted">Loading…</p>}
         {streaming && (
           <div className="msg assistant markdown streaming">
             <Markdown text={streaming} />
@@ -105,7 +106,7 @@ export function JobConversation({ jobId }: { jobId: string }) {
       </div>
       <StatusLine jobId={jobId} />
       <Composer
-        onSend={(text) => send(jobId, text)}
+        onSend={(text, attachments) => send(jobId, text, attachments)}
         placeholder="Reply to this job… (Enter to send, Shift+Enter for a new line)"
         suggestion={suggestion}
         choices={shownChoices(job, pendingChoices, lastMode)}
@@ -120,7 +121,17 @@ export function JobConversation({ jobId }: { jobId: string }) {
  * `live`: the job's turn is underway, so its tool calls without a result are still running.
  * `agents`: its subagents still running; each turn's subagents show as one card.
  */
-function Transcript({ entries, live, agents }: { entries: TranscriptEntry[]; live: boolean; agents: string[] }) {
+function Transcript({
+  jobId,
+  entries,
+  live,
+  agents,
+}: {
+  jobId: string
+  entries: TranscriptEntry[]
+  live: boolean
+  agents: string[]
+}) {
   const results = useMemo(() => {
     const byToolUse = new Map<string, ToolResult>()
     for (const { item } of entries) if (item.kind === 'tool-result') byToolUse.set(item.toolUseId, item)
@@ -135,16 +146,31 @@ function Transcript({ entries, live, agents }: { entries: TranscriptEntry[]; liv
         const card = cards.get(seq)
         if (card) return <AgentCard key={seq} runs={card} />
         if (hidden.has(seq)) return null
-        return <Item key={seq} item={item} results={results} running={running} />
+        return <Item key={seq} jobId={jobId} item={item} results={results} running={running} />
       })}
     </>
   )
 }
 
-function Item({ item, results, running }: { item: TranscriptItem; results: Map<string, ToolResult>; running: Set<string> }) {
+function Item({
+  jobId,
+  item,
+  results,
+  running,
+}: {
+  jobId: string
+  item: TranscriptItem
+  results: Map<string, ToolResult>
+  running: Set<string>
+}) {
   switch (item.kind) {
     case 'user':
-      return <div className="msg user">{item.text}</div>
+      return (
+        <div className="msg user">
+          {item.attachments && <SentAttachments jobId={jobId} files={item.attachments} />}
+          {item.text}
+        </div>
+      )
     case 'assistant':
       return (
         <div className="msg assistant markdown">

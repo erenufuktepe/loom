@@ -50,6 +50,21 @@ describe('JobManager', () => {
   const chat = (prompt: string) => manager.create({ projectId, kind: 'chat', prompt })
   const status = (jobId: string) => jobs.get(jobId)?.status
 
+  it('keeps attachments with a message that waits for a free slot', () => {
+    const waiting = chat('c')
+    sessions.last().finishTurn()
+    chat('a')
+    chat('b')
+    const image = { mediaType: 'image/png' as const, data: 'AAAA' }
+    const attachments = [{ id: '00000000-a.png', name: 'a.png', kind: 'image' as const, size: 3 }]
+    manager.send(waiting.id, 'look', { attachments, images: [image], paths: ['/files/x.log'] })
+    expect(status(waiting.id)).toBe('queued')
+    sessions.all[1]!.finishTurn()
+    expect(sessions.all[0]!.sent.at(-1)).toBe('look\n\nAttached files:\n- /files/x.log')
+    expect(sessions.all[0]!.images.at(-1)).toEqual([image])
+    expect(jobs.transcript(waiting.id).at(-1)?.item).toEqual({ kind: 'user', text: 'look', attachments })
+  })
+
   describe('adopt', () => {
     it('brings in a Claude Code session as an idle chat job with its conversation, opening nothing', () => {
       const job = manager.adopt({
