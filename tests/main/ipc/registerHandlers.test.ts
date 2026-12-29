@@ -9,10 +9,10 @@ import { machineTools } from '../../../src/main/machines/MachineRegistry'
 
 type Listener = (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown
 
-function register(ready: Promise<Handlers>, trusted = true) {
+function register(ready: Promise<Handlers>, trusted = true, programs?: Promise<void>) {
   const listeners = new Map<string, Listener>()
   const ipcMain = { handle: (channel, listener) => void listeners.set(channel, listener) } satisfies Pick<IpcMain, 'handle'>
-  registerHandlers(ipcMain, ready, () => trusted)
+  registerHandlers(ipcMain, ready, () => trusted, programs)
   return { listeners, call: (channel: string, ...args: unknown[]) => listeners.get(channel)!({} as IpcMainInvokeEvent, ...args) }
 }
 
@@ -23,6 +23,20 @@ describe('registerHandlers', () => {
     const answer = call('jobs.rename', 'j1', 'New name')
     finish({ 'jobs.rename': (...args: string[]) => Promise.resolve(args) } as unknown as Handlers)
     await expect(answer).resolves.toEqual(['j1', 'New name'])
+  })
+
+  it('holds calls that may run a program until PATH is known, but not the stored lists', async () => {
+    const asked: string[] = []
+    const answer = (name: string) => () => Promise.resolve(asked.push(name))
+    const handlers = { 'jobs.list': answer('list'), 'jobs.send': answer('send') } as unknown as Handlers
+    let known: () => void = () => {}
+    const { call } = register(Promise.resolve(handlers), true, new Promise((resolve) => (known = resolve)))
+    const sent = call('jobs.send')
+    await call('jobs.list')
+    expect(asked).toEqual(['list'])
+    known()
+    await sent
+    expect(asked).toEqual(['list', 'send'])
   })
 
   it('refuses other frames, and fails when the services cannot start', async () => {

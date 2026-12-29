@@ -1,5 +1,5 @@
 import { join } from 'node:path'
-import { homedir } from 'node:os'
+import { homedir, userInfo } from 'node:os'
 import { BrowserWindow, Notification, app, dialog, ipcMain, safeStorage, screen, session, shell } from 'electron'
 import { query } from '@anthropic-ai/claude-agent-sdk'
 import { EVENT_CHANNEL } from '@shared/ipc'
@@ -19,7 +19,7 @@ import { SecretStore } from './settings/SecretStore'
 import { SettingsStore } from './settings/SettingsStore'
 import { claudeExecutable } from './platform/claudeExecutable'
 import { logError } from './platform/errorLog'
-import { withToolFolders } from './platform/userPath'
+import { loginShellPath, withLoginPath, withToolFolders } from './platform/userPath'
 import { allowsPermission, isSamePage } from './window/pageGuards'
 import { MIN_SIZE, WINDOW_KEY, openingBounds, wasMaximized, type WindowState } from './window/windowBounds'
 import icon from '../../resources/icon.png?asset'
@@ -41,6 +41,8 @@ class LoomApp {
   private database: LoomDatabase | null = null
   private machines: MachineRegistry | null = null
   private secrets: SecretStore | null = null
+  /** Resolves once PATH is complete: programs (Claude Code, git, gh) run only after that. */
+  private programs: Promise<void> = Promise.resolve()
   /** Shown notifications: one that's garbage collected loses its click. */
   private readonly notifications = new Set<Notification>()
   private lastCrashAt = -Infinity
@@ -51,10 +53,12 @@ class LoomApp {
     // A separate data folder for development or tests, so they don't touch your real jobs.
     if (process.env.LOOM_USER_DATA) app.setPath('userData', process.env.LOOM_USER_DATA)
     if (process.platform === 'win32') app.setAppUserModelId(APP_ID)
-    if (process.platform === 'darwin' && app.isPackaged) process.env.PATH = withToolFolders(process.env.PATH, homedir())
     if (!app.requestSingleInstanceLock()) {
       app.quit()
       return
+    }
+    if (process.platform === 'darwin' && app.isPackaged) {
+      this.programs = this.readPath().catch((error: unknown) => this.log("Reading the shell's PATH failed", error))
     }
     app.on('second-instance', () => this.focus())
     app.on('window-all-closed', () => {
@@ -80,6 +84,13 @@ class LoomApp {
       })
   }
 
+  /** A Mac app opened from Finder doesn't get the PATH your shell sets up. */
+  private async readPath(): Promise<void> {
+    process.env.PATH = withToolFolders(process.env.PATH, homedir())
+    const login = await loginShellPath(process.env.SHELL || userInfo().shell || '/bin/zsh')
+    process.env.PATH = withLoginPath(process.env.PATH, login)
+  }
+
   /** The window opens right away; its first calls wait for the services, which read the system's keychain. */
   private async open(): Promise<void> {
     // A packaged Mac app takes its Dock icon from the bundle; in development Electron's own would show.
@@ -93,6 +104,7 @@ class LoomApp {
       ipcMain,
       services.then((ready) => ready.handlers()),
       (event) => event.senderFrame !== null && event.senderFrame === this.window?.webContents.mainFrame,
+      this.programs,
     )
     this.createWindow()
     await services
@@ -161,7 +173,7 @@ class LoomApp {
   private refresh(atStart = false): void {
     const failed = (error: unknown) => this.log('Refreshing projects failed', error)
     this.services?.rescan(atStart).catch(failed)
-    this.services?.connectWorkspaces(atStart).catch(failed)
+    void this.programs.then(() => this.services?.connectWorkspaces(atStart)).catch(failed)
   }
 
   private createWindow(): BrowserWindow {

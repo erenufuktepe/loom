@@ -3,7 +3,6 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { logError } from '../../../src/main/platform/errorLog'
-import { withToolFolders } from '../../../src/main/platform/userPath'
 
 let dir: string
 beforeEach(() => {
@@ -32,11 +31,4 @@ it('appends errors with their time, making the folder, and starts over once the 
 it('never throws when the log cannot be written', () => {
   writeFileSync(join(dir, 'file'), '')
   expect(() => logError(join(dir, 'file', 'main.log'), 'x', 'y')).not.toThrow()
-})
-
-it('adds the usual tool folders to PATH once, after what is there', () => {
-  expect(withToolFolders('/usr/bin:/usr/local/bin', '/Users/a')).toBe(
-    '/usr/bin:/usr/local/bin:/opt/homebrew/bin:/Users/a/.local/bin',
-  )
-  expect(withToolFolders(undefined, '/Users/a')).toBe('/opt/homebrew/bin:/usr/local/bin:/Users/a/.local/bin')
 })
