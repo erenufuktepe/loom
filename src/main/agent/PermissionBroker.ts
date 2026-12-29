@@ -62,13 +62,20 @@ export class PermissionBroker {
 
   /** Denies whatever the job is still waiting on and forgets its session allows. */
   forgetJob(jobId: string): void {
-    for (const [id, entry] of this.pending) {
-      if (entry.request.jobId === jobId) this.settle(id, { behavior: 'deny', message: 'The job was stopped.' })
-    }
+    this.denyPending(jobId)
     this.sessionAllows.delete(jobId)
   }
 
+  /** Denies whatever the job is still waiting on; its session allows stay. */
+  denyPending(jobId: string): void {
+    for (const [id, entry] of this.pending) {
+      if (entry.request.jobId === jobId) this.settle(id, { behavior: 'deny', message: 'The job was stopped.' })
+    }
+  }
+
   private request(fields: Omit<PermissionRequest, 'id'>, signal: AbortSignal): Promise<PermissionResult> {
+    // An abort that already happened fires no event, so the request would stay open for good.
+    if (signal.aborted) return Promise.resolve({ behavior: 'deny', message: 'Cancelled.' })
     if (this.sessionAllows.get(fields.jobId)?.has(fields.toolName)) {
       return Promise.resolve({ behavior: 'allow', updatedInput: fields.input })
     }

@@ -68,6 +68,11 @@ interface Outgoing {
   images: OutgoingImage[]
 }
 
+/** Streamed text is sent on this often at most: each event is an IPC message and a render. */
+const DELTA_MS = 40
+/** How long an interrupted turn may take to end before its process is closed. */
+const STOP_GRACE_MS = 10_000
+
 const realTimers: Timers = {
   set: (callback, ms) => setTimeout(callback, ms),
   clear: (handle) => clearTimeout(handle as NodeJS.Timeout),
@@ -83,7 +88,10 @@ export class JobManager {
   private readonly reportedCost = new Map<Session, number>()
   private readonly idleTimers = new Map<string, unknown>()
   private readonly active = new Set<string>()
-  private readonly stopping = new Set<string>()
+  /** Jobs whose turn was interrupted and hasn't ended yet, with the timer that closes a session that never answers. */
+  private readonly stopping = new Map<string, unknown>()
+  /** Streamed text not sent on yet, per job. */
+  private readonly deltas = new Map<string, { text: string; timer: unknown }>()
   private readonly activities = new Map<string, JobActivity>()
   /** Subagents still running per job: Agent call id → whether it runs in the background (outlives its call). */
   private readonly agents = new Map<string, Map<string, boolean>>()
@@ -141,7 +149,7 @@ export class JobManager {
       effort: input.effort !== undefined ? input.effort : last.effort,
       mode: input.mode ?? last.mode,
     })
-    this.deps.emit({ type: 'job', job })
+    this.emit({ type: 'job', job })
     this.send(job.id, text, saved?.files)
     return this.deps.jobs.get(job.id) ?? job
   }
@@ -166,9 +174,9 @@ export class JobManager {
       effort: last.effort,
       mode: last.mode,
     })
-    for (const item of input.items) this.deps.jobs.appendItem(job.id, item)
+    this.deps.jobs.appendItems(job.id, input.items)
     const adopted = this.deps.jobs.update(job.id, { sessionId: input.sessionId })
-    this.deps.emit({ type: 'job', job: adopted })
+    this.emit({ type: 'job', job: adopted })
     return adopted
   }
 
@@ -177,7 +185,10 @@ export class JobManager {
     this.clearSuggestion(jobId)
     this.addItem(jobId, { kind: 'user', text, ...(files ? { attachments: files.attachments } : {}) })
     const message: Outgoing = { text: withPaths(text, files?.paths ?? []), images: files?.images ?? [] }
-    if (this.active.has(jobId)) {
+    if (this.stopping.has(jobId)) {
+      // Sent into the turn being interrupted it could be dropped with it, or run after the job shows as stopped.
+      this.waiting.push({ jobId, message })
+    } else if (this.active.has(jobId)) {
       this.deliver(jobId, message)
     } else if (this.active.size >= this.maxConcurrent) {
       this.waiting.push({ jobId, message })
@@ -200,29 +211,54 @@ export class JobManager {
       this.finishTurn(jobId, 'stopped')
       return
     }
-    this.stopping.add(jobId)
+    if (this.stopping.has(jobId)) return
+    const giveUp = () => {
+      // The turn ended meanwhile (and maybe a new one began): nothing left to stop.
+      if (this.stopping.get(jobId) !== timer) return
+      void this.closeSession(jobId)
+      this.finishTurn(jobId, 'stopped')
+    }
+    const timer = this.timers.set(giveUp, STOP_GRACE_MS)
+    this.stopping.set(jobId, timer)
     try {
       await this.sessions.get(jobId)?.interrupt()
     } catch {
-      this.closeSession(jobId)
-      this.finishTurn(jobId, 'stopped')
+      giveUp()
     }
   }
 
-  remove(jobId: string): void {
+  /**
+   * Ends whatever the job is doing and closes its session; resolves once the process is gone (or won't go). Windows
+   * can't delete a worktree a process still runs in.
+   */
+  async halt(jobId: string): Promise<void> {
+    const working = this.active.has(jobId) || this.waiting.some((entry) => entry.jobId === jobId)
+    const closed = this.end(jobId)
+    if (working) this.updateJob(jobId, { status: 'idle', lastOutcome: 'stopped' })
+    this.drain()
+    await closed
+  }
+
+  /** Drops everything held for the job, its session included, without recording an outcome. */
+  private end(jobId: string): void | Promise<void> {
     this.waiting = this.waiting.filter((entry) => entry.jobId !== jobId)
+    this.active.delete(jobId)
+    this.clearStopping(jobId)
     this.deps.broker.forgetJob(jobId)
     this.opening.delete(jobId)
-    this.closeSession(jobId)
-    this.active.delete(jobId)
-    this.stopping.delete(jobId)
-    this.activities.delete(jobId)
-    this.agents.delete(jobId)
+    const closed = this.closeSession(jobId)
+    if (this.activities.delete(jobId)) this.emit({ type: 'activity', jobId, activity: null })
     this.clearSuggestion(jobId)
+    return closed
+  }
+
+  remove(jobId: string): void {
+    void this.end(jobId)
+    this.dropDelta(jobId)
     const job = this.deps.jobs.get(jobId)
     this.deps.jobs.remove(jobId)
     if (job) this.deps.onRemove?.(job)
-    this.deps.emit({ type: 'job-removed', jobId })
+    this.emit({ type: 'job-removed', jobId })
     this.drain()
   }
 
@@ -251,7 +287,7 @@ export class JobManager {
     if (!session) return updated
     const reopen = changed.model === null || changed.effort === null
     if (reopen && !this.active.has(jobId)) {
-      this.closeSession(jobId)
+      void this.closeSession(jobId)
       return updated
     }
     // Each change is tried even when another one is refused.
@@ -263,7 +299,7 @@ export class JobManager {
     if (this.sessions.get(jobId) !== session) return updated
     if (reopen || results.some((result) => result.status === 'rejected')) {
       if (this.active.has(jobId)) this.staleSessions.add(session)
-      else this.closeSession(jobId)
+      else void this.closeSession(jobId)
     }
     return updated
   }
@@ -306,13 +342,16 @@ export class JobManager {
       if (!job || this.deps.projects.get(job.projectId)?.hostId !== hostId) continue
       this.onSessionEvent(jobId, session, { type: 'error', message: `Lost the connection to ${label}` })
       this.onSessionEvent(jobId, session, { type: 'closed' })
-      session.close()
+      void session.close()
     }
   }
 
   shutdown(): void {
     this.opening.clear()
-    for (const jobId of [...this.sessions.keys()]) this.closeSession(jobId)
+    this.waiting = []
+    for (const jobId of [...this.stopping.keys()]) this.clearStopping(jobId)
+    for (const jobId of [...this.sessions.keys()]) void this.closeSession(jobId)
+    for (const jobId of [...this.deltas.keys()]) this.dropDelta(jobId)
   }
 
   private lastChoices(): ChatChoices {
@@ -323,10 +362,30 @@ export class JobManager {
     this.active.add(jobId)
     this.clearSuggestion(jobId)
     this.clearIdleTimer(jobId)
-    const session = this.sessions.get(jobId) ?? this.openSession(jobId)
     this.updateJob(jobId, { status: 'running', turnStartedAt: this.now(), lastOutcome: null })
+    let session: Session | null
+    try {
+      session = this.sessions.get(jobId) ?? this.openSession(jobId)
+    } catch (error) {
+      // Thrown on, it would keep the slot, and reach whichever job's turn end started this one from the queue.
+      this.addItem(jobId, { kind: 'error', message: errorMessage(error) })
+      this.finishTurn(jobId, 'failed')
+      return
+    }
     if (session) session.send(message.text, message.images)
     else this.opening.get(jobId)?.push(message)
+  }
+
+  /**
+   * Claude Code began a turn by itself: for a message that missed the end of the turn it was sent in, or to act on a
+   * finished background subagent. It's already running, so it doesn't wait for a slot.
+   */
+  private turnBegan(jobId: string): void {
+    this.active.add(jobId)
+    this.clearSuggestion(jobId)
+    this.clearIdleTimer(jobId)
+    this.updateJob(jobId, { status: 'running', turnStartedAt: this.now(), lastOutcome: null })
+    this.drain()
   }
 
   /** Sends to the job's session, or queues the message while that session is still being prepared. */
@@ -401,9 +460,10 @@ export class JobManager {
         this.deps.jobs.update(jobId, { sessionId: event.sessionId })
         return
       case 'delta':
-        this.deps.emit({ type: 'delta', jobId, text: event.text })
+        this.addDelta(jobId, event.text)
         return
       case 'activity':
+        if (!this.active.has(jobId)) this.turnBegan(jobId)
         this.setActivity(jobId, { phase: event.phase, tool: event.tool })
         return
       case 'mode':
@@ -413,7 +473,7 @@ export class JobManager {
         // One that arrives during a turn is already out of date.
         if (this.active.has(jobId)) return
         this.suggestions.add(jobId)
-        this.deps.emit({ type: 'suggestion', jobId, text: event.text })
+        this.emit({ type: 'suggestion', jobId, text: event.text })
         return
       case 'agent-start':
         this.trackAgent(jobId, event.toolUseId, event.background)
@@ -424,6 +484,8 @@ export class JobManager {
         return
       case 'turn-end': {
         this.addCost(jobId, session, event.totalCostUsd)
+        // One that ends unseen (no activity came first) must not end a message waiting in the queue.
+        if (!this.active.has(jobId)) return
         this.finishTurn(jobId, this.stopping.has(jobId) ? 'stopped' : event.isError ? 'failed' : 'done')
         return
       }
@@ -445,34 +507,65 @@ export class JobManager {
 
   private finishTurn(jobId: string, outcome: TurnOutcome): void {
     this.active.delete(jobId)
-    this.stopping.delete(jobId)
-    if (this.activities.delete(jobId)) this.deps.emit({ type: 'activity', jobId, activity: null })
+    this.clearStopping(jobId)
+    if (this.activities.delete(jobId)) this.emit({ type: 'activity', jobId, activity: null })
     // A foreground subagent can't outlive its turn; background ones end with their own notice.
     this.untrackAgents(jobId, (background) => !background)
     const job = this.updateJob(jobId, { status: outcome === 'failed' ? 'failed' : 'idle', lastOutcome: outcome })
     const session = this.sessions.get(jobId)
-    if (session && this.staleSessions.has(session)) this.closeSession(jobId)
+    if (session && this.staleSessions.has(session)) void this.closeSession(jobId)
     else if (session) this.scheduleIdleClose(jobId)
     if (job) this.deps.onTurnEnd?.(job)
     this.drain()
   }
 
   private clearSuggestion(jobId: string): void {
-    if (this.suggestions.delete(jobId)) this.deps.emit({ type: 'suggestion', jobId, text: null })
+    if (this.suggestions.delete(jobId)) this.emit({ type: 'suggestion', jobId, text: null })
   }
 
   private drain(): void {
-    while (this.waiting.length > 0) {
-      const next = this.waiting[0]!
-      if (this.active.has(next.jobId)) {
-        this.waiting.shift()
-        this.deliver(next.jobId, next.message)
-        continue
-      }
-      if (this.active.size >= this.maxConcurrent) return
-      this.waiting.shift()
-      this.startTurn(next.jobId, next.message)
+    for (;;) {
+      // Later messages of a job that just started go to it at once, so they stay ahead of ones sent from now on.
+      const index = this.waiting.findIndex(({ jobId }) =>
+        this.active.has(jobId) ? !this.stopping.has(jobId) : this.active.size < this.maxConcurrent,
+      )
+      if (index < 0) return
+      const [next] = this.waiting.splice(index, 1)
+      if (this.active.has(next!.jobId)) this.deliver(next!.jobId, next!.message)
+      else this.startTurn(next!.jobId, next!.message)
     }
+  }
+
+  private clearStopping(jobId: string): void {
+    if (!this.stopping.has(jobId)) return
+    this.timers.clear(this.stopping.get(jobId))
+    this.stopping.delete(jobId)
+  }
+
+  /** Every event about a job goes through here, so its streamed text always arrives before what followed it. */
+  private emit(event: LoomEvent): void {
+    if (event.type === 'job') this.flushDelta(event.job.id)
+    else if ('jobId' in event) this.flushDelta(event.jobId)
+    this.deps.emit(event)
+  }
+
+  private addDelta(jobId: string, text: string): void {
+    const waiting = this.deltas.get(jobId)
+    if (waiting) waiting.text += text
+    else this.deltas.set(jobId, { text, timer: this.timers.set(() => this.flushDelta(jobId), DELTA_MS) })
+  }
+
+  private flushDelta(jobId: string): void {
+    const text = this.dropDelta(jobId)
+    if (text) this.deps.emit({ type: 'delta', jobId, text })
+  }
+
+  private dropDelta(jobId: string): string | null {
+    const waiting = this.deltas.get(jobId)
+    if (!waiting) return null
+    this.timers.clear(waiting.timer)
+    this.deltas.delete(jobId)
+    return waiting.text
   }
 
   /** The SDK reports cost as a running total per process; store only what is new. */
@@ -486,7 +579,7 @@ export class JobManager {
 
   private addItem(jobId: string, item: TranscriptItem): void {
     const entry = this.deps.jobs.appendItem(jobId, item)
-    this.deps.emit({ type: 'item', jobId, entry })
+    this.emit({ type: 'item', jobId, entry })
   }
 
   private setStatus(jobId: string, status: JobStatus): Job | null {
@@ -496,7 +589,7 @@ export class JobManager {
   private updateJob(jobId: string, patch: JobPatch): Job | null {
     if (!this.deps.jobs.get(jobId)) return null
     const job = this.deps.jobs.update(jobId, patch)
-    this.deps.emit({ type: 'job', job })
+    this.emit({ type: 'job', job })
     return job
   }
 
@@ -534,7 +627,7 @@ export class JobManager {
   }
 
   private emitAgents(jobId: string): void {
-    this.deps.emit({ type: 'agents', jobId, running: [...(this.agents.get(jobId)?.keys() ?? [])] })
+    this.emit({ type: 'agents', jobId, running: [...(this.agents.get(jobId)?.keys() ?? [])] })
   }
 
   /** Sends the activity on only when it changes, so a stream of text deltas is one event. */
@@ -547,14 +640,14 @@ export class JobManager {
     if (same || !this.active.has(jobId)) return
     const activity: JobActivity = next.tool ? { ...next, since: this.now() } : { phase: next.phase, since: this.now() }
     this.activities.set(jobId, activity)
-    this.deps.emit({ type: 'activity', jobId, activity })
+    this.emit({ type: 'activity', jobId, activity })
   }
 
   private scheduleIdleClose(jobId: string): void {
     this.clearIdleTimer(jobId)
     const handle = this.timers.set(() => {
       this.idleTimers.delete(jobId)
-      if (!this.active.has(jobId) && !this.agents.get(jobId)?.size) this.closeSession(jobId)
+      if (!this.active.has(jobId) && !this.agents.get(jobId)?.size) void this.closeSession(jobId)
     }, this.idleCloseMs)
     this.idleTimers.set(jobId, handle)
   }
@@ -566,7 +659,7 @@ export class JobManager {
     this.idleTimers.delete(jobId)
   }
 
-  private closeSession(jobId: string): void {
+  private closeSession(jobId: string): void | Promise<void> {
     this.clearIdleTimer(jobId)
     const session = this.sessions.get(jobId)
     if (!session) return
@@ -574,7 +667,11 @@ export class JobManager {
     this.reportedCost.delete(session)
     this.staleSessions.delete(session)
     this.release(session)
-    session.close()
+    const closed = session.close()
+    // Its events are ignored from here on, so what it still had open ends here.
+    this.deps.broker.denyPending(jobId)
+    this.untrackAgents(jobId, () => true)
+    return closed
   }
 
   private release(session: Session): void {

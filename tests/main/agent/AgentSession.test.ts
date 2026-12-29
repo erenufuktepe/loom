@@ -92,7 +92,7 @@ describe('AgentSession', () => {
     session.send('hello')
     session.send('again')
     await settle()
-    session.close()
+    void session.close()
     const received: SDKUserMessage[] = []
     for await (const message of calls[0]!.prompt as AsyncIterable<SDKUserMessage>) received.push(message)
     expect(received).toEqual([
@@ -118,11 +118,42 @@ describe('AgentSession', () => {
       await vi.advanceTimersByTimeAsync(300)
       expect(received.map((m) => m.message.content)).toEqual(['post it'])
       expect(calls[0]!.mcpChecks).toBe(3)
-      session.close()
+      void session.close()
       await reading
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it('ends a turn stopped before its message was sent, and never sends that message', async () => {
+    vi.useFakeTimers()
+    try {
+      const pending = [{ name: 'slow', status: 'pending' }] as never
+      const { queryFn, calls } = fakeQuery({ mcpStatus: [pending, pending, []] })
+      const events: SessionEvent[] = []
+      const session = new AgentSession(config, (event) => event.type !== 'closed' && events.push(event), queryFn)
+      session.send('delete everything')
+      await session.interrupt()
+      expect(events).toEqual([{ type: 'turn-end', totalCostUsd: 0, isError: true }])
+      session.send('hello')
+      await vi.advanceTimersByTimeAsync(1000)
+      await session.close()
+      const received: SDKUserMessage[] = []
+      for await (const message of calls[0]!.prompt as AsyncIterable<SDKUserMessage>) received.push(message)
+      expect(received.map((message) => message.message.content)).toEqual(['hello'])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('drops queued follow-ups with the turn it interrupts', async () => {
+    const { queryFn } = fakeQuery()
+    const interrupt = vi.fn(() => Promise.resolve(undefined))
+    const session = new AgentSession(config, () => {}, ((params) => Object.assign(queryFn(params), { interrupt })) as typeof queryFn)
+    session.send('hello')
+    await settle()
+    await session.interrupt()
+    expect(interrupt).toHaveBeenCalledWith({ cancelQueued: true })
   })
 
   it('sends anyway when MCP servers are still connecting after the wait', async () => {
@@ -139,7 +170,7 @@ describe('AgentSession', () => {
       expect(received).toEqual([])
       await vi.advanceTimersByTimeAsync(1000)
       expect(received).toHaveLength(1)
-      session.close()
+      void session.close()
       await reading
     } finally {
       vi.useRealTimers()

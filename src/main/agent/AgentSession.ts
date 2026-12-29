@@ -46,6 +46,7 @@ export interface SessionExtras {
 export interface Session {
   /** The text may be empty when there are images. */
   send(text: string, images?: OutgoingImage[]): void
+  /** Stops the turn and drops messages not started yet; the turn still ends with `turn-end`. */
   interrupt(): Promise<void>
   /** Switches the running process to another permission mode. */
   setPermissionMode(mode: ApprovalMode): Promise<void>
@@ -53,7 +54,8 @@ export interface Session {
   setModel(model: string | null): Promise<void>
   /** Changes the running process's effort; null is the model's default. */
   setEffort(effort: EffortLevel | null): Promise<void>
-  close(): void
+  /** A promise, if any, resolves once the process has ended or didn't in time. */
+  close(): void | Promise<void>
 }
 
 /** How long the first message waits for MCP servers to connect, and how often it checks. */
@@ -71,8 +73,11 @@ export class AgentSession implements Session {
   private readonly abort = new AbortController()
   private readonly normalizer = new MessageNormalizer()
   private readonly query: Query
-  /** Messages wait for this: a new process's MCP servers connect after it starts, and a turn sent sooner runs without them. */
-  private readonly ready: Promise<void>
+  /**
+   * Messages held until the MCP servers settle: a new process connects them after it starts, and a turn sent sooner
+   * runs without them. Null from then on.
+   */
+  private held: SDKUserMessage[] | null = []
 
   constructor(
     config: SessionConfig,
@@ -80,7 +85,7 @@ export class AgentSession implements Session {
     queryFn: QueryFn,
   ) {
     this.query = queryFn({ prompt: this.input, options: AgentSession.options(config, this.abort) })
-    this.ready = this.mcpSettled()
+    void this.mcpSettled().then(() => this.sendHeld())
     void this.pump()
   }
 
@@ -116,14 +121,20 @@ export class AgentSession implements Session {
       message: { role: 'user', content: images.length > 0 ? contentBlocks(text, images) : text },
       parent_tool_use_id: null,
     }
-    // Callbacks on one promise run in order, so messages keep theirs.
-    void this.ready.then(() => {
-      if (!this.input.isClosed) this.input.push(message)
-    })
+    if (this.held) this.held.push(message)
+    else if (!this.input.isClosed) this.input.push(message)
   }
 
   async interrupt(): Promise<void> {
-    await this.query.interrupt()
+    if (this.held) {
+      // Claude Code hasn't seen the turn, so it has nothing to interrupt and would never report an end.
+      const dropped = this.held.splice(0)
+      if (dropped.length > 0) this.onEvent({ type: 'turn-end', totalCostUsd: 0, isError: true })
+      return
+    }
+    // The SDK takes this option but its types leave it out; without it, queued follow-ups run after the interrupt.
+    const interrupt = this.query.interrupt.bind(this.query) as (options: { cancelQueued: boolean }) => Promise<unknown>
+    await interrupt({ cancelQueued: true })
   }
 
   async setPermissionMode(mode: ApprovalMode): Promise<void> {
@@ -138,9 +149,21 @@ export class AgentSession implements Session {
     await this.query.applyFlagSettings({ effortLevel: effort })
   }
 
-  close(): void {
+  close(): Promise<void> {
     if (!this.input.isClosed) this.input.close()
     this.query.close()
+    // return() waits for the close to finish: up to 2 s for the process to exit.
+    return this.query.return().then(
+      () => undefined,
+      () => undefined,
+    )
+  }
+
+  private sendHeld(): void {
+    const messages = this.held ?? []
+    this.held = null
+    if (this.input.isClosed) return
+    for (const message of messages) this.input.push(message)
   }
 
   /** Resolves once no MCP server is still connecting, or after MCP_WAIT_MS; a failed check doesn't hold messages. */

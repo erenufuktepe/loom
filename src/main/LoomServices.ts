@@ -516,6 +516,7 @@ export class LoomServices {
         })
         if (!sure) return
       }
+      await this.manager.halt(jobId)
       await worktrees.remove(project.path, job.worktree, dirty)
     }
     this.manager.remove(jobId)
@@ -539,6 +540,7 @@ export class LoomServices {
     for (const job of withWorktrees) {
       if (!tools || !job.worktree) continue
       if (!(await tools.worktrees.isDirty(job.worktree).catch(() => true))) {
+        await this.manager.halt(job.id)
         await tools.worktrees.remove(project.path, job.worktree, false).catch(() => undefined)
       }
     }

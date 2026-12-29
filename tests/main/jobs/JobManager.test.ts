@@ -189,6 +189,122 @@ describe('JobManager', () => {
     })
   })
 
+  describe('a session that cannot open', () => {
+    /** Opens `count` sessions, then refuses. */
+    const failingAfter = (count: number) =>
+      new JobManager({
+        jobs,
+        projects,
+        broker,
+        createSession: (config, onEvent) => {
+          if (sessions.all.length >= count) throw new Error('no claude here')
+          return sessions.factory(config, onEvent)
+        },
+        emit: (event) => events.push(event),
+        maxConcurrent: 1,
+        timers,
+      })
+
+    it('fails the job with the reason and frees its slot', () => {
+      const broken = failingAfter(0)
+      const first = broken.create({ projectId, kind: 'chat', prompt: 'a' })
+      expect(first).toMatchObject({ status: 'failed', lastOutcome: 'failed' })
+      expect(jobs.transcript(first.id).at(-1)?.item).toEqual({ kind: 'error', message: 'no claude here' })
+      // With the slot leaked this one would wait in the queue for good.
+      expect(broken.create({ projectId, kind: 'chat', prompt: 'b' }).status).toBe('failed')
+    })
+
+    it("doesn't disturb the job whose turn end started it from the queue", () => {
+      const broken = failingAfter(1)
+      const a = broken.create({ projectId, kind: 'chat', prompt: 'a' })
+      const b = broken.create({ projectId, kind: 'chat', prompt: 'b' })
+      expect(b.status).toBe('queued')
+      expect(() => sessions.last().finishTurn()).not.toThrow()
+      expect(status(a.id)).toBe('idle')
+      expect(status(b.id)).toBe('failed')
+    })
+  })
+
+  describe('queued follow-ups', () => {
+    it('gives a started job all its waiting messages, in order, though another job waits in between', () => {
+      const c = chat('c')
+      sessions.last().finishTurn()
+      chat('a')
+      chat('b')
+      manager.send(c.id, 'one')
+      const d = chat('d')
+      manager.send(c.id, 'two')
+      sessions.all[1]!.finishTurn()
+      manager.send(c.id, 'three')
+      expect(sessions.all[0]!.sent).toEqual(['c', 'one', 'two', 'three'])
+      expect(status(d.id)).toBe('queued')
+    })
+  })
+
+  describe('turns Claude Code starts by itself', () => {
+    it('shows the job working again, holding a slot, until that turn ends', () => {
+      const a = chat('a')
+      const session = sessions.last()
+      session.finishTurn()
+      session.emit({ type: 'activity', phase: 'thinking' })
+      expect(jobs.get(a.id)).toMatchObject({ status: 'running', lastOutcome: null })
+      chat('b')
+      const c = chat('c')
+      expect(status(c.id)).toBe('queued')
+      timers.fireAll()
+      expect(session.closed).toBe(false)
+      session.finishTurn()
+      expect(status(a.id)).toBe('idle')
+      expect(status(c.id)).toBe('running')
+    })
+
+    it('can be stopped', async () => {
+      const a = chat('a')
+      const session = sessions.last()
+      session.finishTurn()
+      session.emit({ type: 'activity', phase: 'writing' })
+      await manager.stop(a.id)
+      expect(session.interrupted).toBe(1)
+    })
+  })
+
+  describe('streamed text', () => {
+    const deltas = () => events.filter((event) => event.type === 'delta')
+
+    it('sends text that arrives close together as one event', () => {
+      const a = chat('a')
+      for (const text of ['Hel', 'lo ', 'you']) sessions.last().emit({ type: 'delta', text })
+      expect(deltas()).toEqual([])
+      timers.fireAll()
+      expect(deltas()).toEqual([{ type: 'delta', jobId: a.id, text: 'Hello you' }])
+    })
+
+    it('sends waiting text before any other event of the job', () => {
+      chat('a')
+      const session = sessions.last()
+      events.length = 0
+      session.emit({ type: 'activity', phase: 'writing' })
+      session.emit({ type: 'delta', text: 'one' })
+      session.emit({ type: 'activity', phase: 'tool', tool: { name: 'Bash', summary: 'ls' } })
+      session.emit({ type: 'delta', text: 'two' })
+      session.emit({ type: 'item', item: { kind: 'assistant', text: 'two' } })
+      session.emit({ type: 'delta', text: 'three' })
+      session.finishTurn()
+      expect(events.map((event) => event.type)).toEqual(['activity', 'delta', 'activity', 'delta', 'item', 'delta', 'activity', 'job'])
+      events.length = 0
+      timers.fireAll()
+      expect(deltas()).toEqual([])
+    })
+
+    it('drops waiting text with its job', () => {
+      const a = chat('a')
+      sessions.last().emit({ type: 'delta', text: 'one' })
+      manager.remove(a.id)
+      timers.fireAll()
+      expect(events.at(-1)).toEqual({ type: 'job-removed', jobId: a.id })
+    })
+  })
+
   describe('session events', () => {
     it('stores the session id so a later session resumes it', () => {
       const a = chat('a')
@@ -268,6 +384,68 @@ describe('JobManager', () => {
       expect(status(c.id)).toBe('idle')
       sessions.all[0]!.finishTurn()
       expect(sessions.all).toHaveLength(2)
+    })
+
+    it('runs a message sent while the turn is being stopped as the next turn', async () => {
+      const a = chat('a')
+      const session = sessions.last()
+      await manager.stop(a.id)
+      manager.send(a.id, 'do this instead')
+      expect(session.sent).toEqual(['a'])
+      session.finishTurn(0, true)
+      expect(session.sent).toEqual(['a', 'do this instead'])
+      expect(jobs.get(a.id)).toMatchObject({ status: 'running', lastOutcome: null })
+      session.finishTurn()
+      expect(jobs.get(a.id)?.lastOutcome).toBe('done')
+    })
+
+    it('closes a session that never answers the interrupt, freeing its slot', async () => {
+      const a = chat('a')
+      const session = sessions.last()
+      await manager.stop(a.id)
+      timers.fireAll()
+      expect(session.closed).toBe(true)
+      expect(jobs.get(a.id)).toMatchObject({ status: 'idle', lastOutcome: 'stopped' })
+    })
+
+    it('leaves a new turn alone when the interrupt of the last one fails late', async () => {
+      const a = chat('a')
+      const session = sessions.last()
+      let refuse = (_error: Error): void => {}
+      session.interrupt = () => new Promise((_resolve, reject) => (refuse = reject))
+      const stopped = manager.stop(a.id)
+      session.finishTurn(0, true)
+      manager.send(a.id, 'next')
+      refuse(new Error('late'))
+      await stopped
+      expect(session.closed).toBe(false)
+      expect(status(a.id)).toBe('running')
+    })
+  })
+
+  describe('halt', () => {
+    it('stops the job, starts the next one and waits for the process to go', async () => {
+      const a = chat('a')
+      chat('b')
+      const c = chat('c')
+      let exited = (): void => {}
+      Object.assign(sessions.all[0]!, { close: () => new Promise<void>((resolve) => (exited = resolve)) })
+      let done = false
+      const halted = manager.halt(a.id).then(() => (done = true))
+      await flush()
+      expect(done).toBe(false)
+      expect(jobs.get(a.id)).toMatchObject({ status: 'idle', lastOutcome: 'stopped' })
+      expect(status(c.id)).toBe('running')
+      exited()
+      await halted
+    })
+
+    it("keeps an idle job's outcome", async () => {
+      const a = chat('a')
+      sessions.last().finishTurn()
+      await manager.halt(a.id)
+      expect(sessions.last().closed).toBe(true)
+      expect(jobs.get(a.id)?.lastOutcome).toBe('done')
     })
   })
 
@@ -840,6 +1018,22 @@ describe('JobManager', () => {
       const job = chat('a')
       sessions.last().emit({ type: 'item', item: { kind: 'agent-step', parentId: 't1', name: 'Read', summary: 'a.ts' } })
       expect(jobs.transcript(job.id).at(-1)?.item).toEqual({ kind: 'agent-step', parentId: 't1', name: 'Read', summary: 'a.ts' })
+    })
+
+    it('drops background subagents with a session reopened for new choices, so the next one can close when idle', async () => {
+      const job = chat('a')
+      call('t1', { description: 'x', run_in_background: true })
+      const answer = sessions.last().config.canUseTool('Bash', {}, { signal: new AbortController().signal, toolUseID: 't', requestId: 'r' })
+      await manager.setChoices(job.id, { model: null })
+      sessions.last().finishTurn()
+      expect(sessions.last().closed).toBe(true)
+      expect(agentEvents().at(-1)?.running).toEqual([])
+      await expect(answer).resolves.toMatchObject({ behavior: 'deny' })
+      expect(broker.pendingRequests()).toEqual([])
+      manager.send(job.id, 'next')
+      sessions.last().finishTurn()
+      timers.fireAll()
+      expect(sessions.last().closed).toBe(true)
     })
 
     it("doesn't close an idle session while a background subagent runs", () => {

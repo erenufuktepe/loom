@@ -61,6 +61,22 @@ describe('PermissionBroker', () => {
     expect(broker.pendingRequests()).toEqual([])
   })
 
+  it('denies at once when the SDK had already cancelled the call', async () => {
+    await expect(ask('job-1', 'Bash', AbortSignal.abort())).resolves.toMatchObject({ behavior: 'deny' })
+    expect(requested).toEqual([])
+    expect(broker.pendingRequests()).toEqual([])
+  })
+
+  it('denyPending keeps the session allows', async () => {
+    const allowed = ask('job-1')
+    broker.respond('req-1', 'allow-session')
+    await allowed
+    const open = ask('job-1', 'Write')
+    broker.denyPending('job-1')
+    await expect(open).resolves.toMatchObject({ behavior: 'deny' })
+    await expect(ask('job-1')).resolves.toMatchObject({ behavior: 'allow' })
+  })
+
   it('forgetJob denies open requests and drops session allows', async () => {
     const allowed = ask('job-1')
     broker.respond('req-1', 'allow-session')

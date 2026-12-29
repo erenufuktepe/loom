@@ -558,6 +558,19 @@ describe('LoomServices with worktrees', () => {
     expect(repo.git('branch', '--list', 'clean')).toContain('clean')
   })
 
+  it("ends a job's process before deleting its worktree, which Windows refuses while it runs there", async () => {
+    const job = await start('busy')
+    const halt = services.manager.halt.bind(services.manager)
+    const seen: boolean[] = []
+    services.manager.halt = async (jobId) => {
+      await halt(jobId)
+      seen.push(existsSync(job.worktree!.root))
+    }
+    await handlers['jobs.remove'](job.id)
+    expect(seen).toEqual([true])
+    expect(existsSync(job.worktree!.root)).toBe(false)
+  })
+
   it('asks before losing uncommitted work, and keeps everything on Cancel', async () => {
     const job = await start('dirty')
     writeFileSync(join(job.worktree!.root, 'wip.txt'), 'unsaved')
