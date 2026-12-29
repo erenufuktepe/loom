@@ -87,6 +87,19 @@ describe('CoderCli other calls', () => {
   })
 })
 
+describe('CoderCli.workspaces', () => {
+  it('shares one listing between calls made at the same time, and asks again after', async () => {
+    const run = vi.fn().mockResolvedValue('[]')
+    const cli = new CoderCli(run)
+    await Promise.all([cli.workspaces(), cli.workspaces()])
+    expect(run).toHaveBeenCalledTimes(1)
+    run.mockRejectedValueOnce(new Error('offline'))
+    await expect(cli.workspaces()).rejects.toThrow('offline')
+    await expect(cli.workspaces()).resolves.toEqual([])
+    expect(run).toHaveBeenCalledTimes(3)
+  })
+})
+
 describe('CoderCli.openStdio', () => {
   const spawned = () => {
     const calls: { command: string; args: string[]; env: NodeJS.ProcessEnv | undefined }[] = []

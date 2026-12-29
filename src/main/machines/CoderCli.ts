@@ -4,6 +4,8 @@ import { CommandError, runCommand } from '../platform/runCommand'
 
 const LOGGED_OUT = /not logged in|session token|401/i
 const UNREACHABLE = /dial|timeout|no such host|connection refused|ECONN|network/i
+/** Without the VPN a call can hang; the word "timeout" in the error makes it the VPN message. */
+const CALL_TIMEOUT_MS = 60_000
 const LOGIN_COPY = 'Run `coder login <your Coder URL>` in a terminal, then try again.'
 const VPN_COPY = "Can't reach Coder. Are you connected to the VPN?"
 
@@ -39,6 +41,7 @@ export type Spawn = (command: string, args: string[], options: SpawnOptions) => 
 /** The `coder` CLI: login state, workspaces, starting one, and the stdio tunnel SSH rides on. */
 export class CoderCli {
   private readonly run: (args: string[]) => Promise<string>
+  private listing: Promise<CoderWorkspace[]> | null = null
   private autostartFlag: Promise<boolean> | null = null
 
   /** `run` replaces running the binary and `spawnFn` replaces spawning it (tests). */
@@ -47,7 +50,7 @@ export class CoderCli {
     private readonly binary = 'coder',
     private readonly spawnFn: Spawn = spawn,
   ) {
-    this.run = run ?? ((args) => runCommand(this.binary, args))
+    this.run = run ?? ((args) => runCommand(this.binary, args, undefined, args[0] === 'start' ? 0 : CALL_TIMEOUT_MS))
   }
 
   async status(): Promise<CoderStatus> {
@@ -63,8 +66,14 @@ export class CoderCli {
     }
   }
 
-  async workspaces(): Promise<CoderWorkspace[]> {
-    return parseWorkspaces(await this.call(['list', '-o', 'json']))
+  /** Calls made while one is running share its answer: at startup every workspace asks at once. */
+  workspaces(): Promise<CoderWorkspace[]> {
+    this.listing ??= this.call(['list', '-o', 'json'])
+      .then(parseWorkspaces)
+      .finally(() => {
+        this.listing = null
+      })
+    return this.listing
   }
 
   async start(workspace: string): Promise<void> {
