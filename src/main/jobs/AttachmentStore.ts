@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
-import { readFile, rm, writeFile } from 'node:fs/promises'
+import { access, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import {
   imageType,
@@ -84,6 +84,33 @@ export class AttachmentStore {
       await Promise.all(localFiles.map((path) => rm(path, { force: true }).catch(() => undefined)))
       if (remote && saved.paths.length > 0) await remote.exec('rm', ['-f', '--', ...saved.paths]).catch(() => undefined)
       throw error
+    }
+    return saved
+  }
+
+  /** Files sent before, ready to send again; rejects when one is gone. `remote` as in `save`. */
+  async load(jobId: string, sent: Attachment[], remote: Machine | null): Promise<SavedAttachments> {
+    const saved: SavedAttachments = { attachments: sent, images: [], paths: [] }
+    const remoteFolder = remote && sent.some((file) => file.kind === 'file') ? await remotePath(remote, jobId) : null
+    for (const { id, name, kind } of sent) {
+      const local = join(this.root, jobId, id)
+      try {
+        if (kind === 'image') {
+          const data = await readFile(local)
+          const mediaType = imageType(data)
+          if (!mediaType) throw new Error('Not an image')
+          saved.images.push({ mediaType, data: data.toString('base64') })
+        } else if (remote && remoteFolder) {
+          const path = remote.path.join(remoteFolder, id)
+          if (!(await remote.stat(path))) throw new Error('Not there')
+          saved.paths.push(path)
+        } else {
+          await access(local)
+          saved.paths.push(local)
+        }
+      } catch (error) {
+        throw new Error(`Couldn't send it again: ${name} can't be read any more`, { cause: error })
+      }
     }
     return saved
   }

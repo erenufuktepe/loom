@@ -188,6 +188,7 @@ class LoomApp {
         emit: (event) => this.emit(event),
         pickFolder: (title) => this.pickFolder(title),
         pickFile: (title) => this.pickFile(title),
+        pickSaveFile: (title, name) => this.pickSaveFile(title, name),
         notify: (title, body, jobId) => this.notify(title, body, jobId),
         openFolder: (path) => this.openFolder(path),
         openExternal: (url) => this.openExternal(url),
@@ -350,6 +351,15 @@ class LoomApp {
       ? await dialog.showOpenDialog(this.window, options)
       : await dialog.showOpenDialog(options)
     return result.canceled ? null : (result.filePaths[0] ?? null)
+  }
+
+  /** Where to save a Markdown file, `name` being offered. */
+  private async pickSaveFile(title: string, name: string): Promise<string | null> {
+    const options = { title, defaultPath: name, filters: [{ name: 'Markdown', extensions: ['md'] }] }
+    const result = this.window
+      ? await dialog.showSaveDialog(this.window, options)
+      : await dialog.showSaveDialog(options)
+    return result.canceled ? null : result.filePath || null
   }
 
   private async openFolder(path: string): Promise<void> {

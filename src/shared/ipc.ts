@@ -108,6 +108,8 @@ export interface LoomApi {
     send(jobId: string, text: string, attachments?: AttachmentInput[]): Promise<void>
     /** An image sent in the job's conversation, as a data URL; null when it's gone. */
     image(jobId: string, attachmentId: string): Promise<string | null>
+    /** Sends the job's last message again, with its files; does nothing while the job works. */
+    retry(jobId: string): Promise<void>
     stop(jobId: string): Promise<void>
     remove(jobId: string): Promise<void>
     /** Changes the job's model, effort or mode, in its open session too, and keeps them as the last choices. */
@@ -121,6 +123,8 @@ export interface LoomApi {
     search(query: string, projectId: string | null): Promise<ChatMatch[]>
     changes(jobId: string): Promise<FileChange[]>
     openFolder(jobId: string): Promise<void>
+    /** Asks where to save the conversation as a Markdown file; does nothing when cancelled. */
+    saveConversation(jobId: string): Promise<void>
   }
   compare: {
     /** A changed file before and after; `oldPath` is where a renamed file used to be. */
@@ -216,6 +220,7 @@ export const INVOKE_CHANNELS: readonly InvokeChannel[] = [
   'jobs.create',
   'jobs.send',
   'jobs.image',
+  'jobs.retry',
   'jobs.stop',
   'jobs.remove',
   'jobs.setChoices',
@@ -225,6 +230,7 @@ export const INVOKE_CHANNELS: readonly InvokeChannel[] = [
   'jobs.search',
   'jobs.changes',
   'jobs.openFolder',
+  'jobs.saveConversation',
   'compare.read',
   'compare.save',
   'files.list',

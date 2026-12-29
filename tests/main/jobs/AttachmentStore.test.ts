@@ -62,6 +62,17 @@ describe('AttachmentStore', () => {
     expect(readdirSync(join(home, '.loom', 'attachments', 'j'))).toEqual([first.attachments[0]!.id])
   })
 
+  it('loads sent files to send them again, and says which one is gone', async () => {
+    const machine = new FolderMachine(join(root, 'home'))
+    for (const remote of [null, machine]) {
+      const saved = await store.save('j', [{ name: 'a.png', data: png() }, { name: 'b.txt', data: Buffer.from('x') }], remote)
+      expect(await store.load('j', saved.attachments, remote)).toEqual(saved)
+      const gone = saved.attachments.map((file) => ({ ...file, id: `00000000-${file.name}` }))
+      await expect(store.load('j', gone.slice(1), remote)).rejects.toThrow('b.txt')
+      await expect(store.load('j', gone.slice(0, 1), remote)).rejects.toThrow('a.png')
+    }
+  })
+
   it('reads back only images it stored', async () => {
     const saved = await store.save('j', [{ name: 'a.png', data: png() }], null)
     expect(await store.image('j', saved.attachments[0]!.id)).toMatch(/^data:image\/png;base64,/)

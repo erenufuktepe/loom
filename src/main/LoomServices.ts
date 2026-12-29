@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
+import { writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { AttachmentInput } from '@shared/attachments'
@@ -39,6 +40,7 @@ import type { Handlers } from './ipc/registerHandlers'
 import type { ToolCaller } from './jira/AtlassianMcpClient'
 import { JiraService, type JiraAuth } from './jira/JiraService'
 import { AttachmentStore } from './jobs/AttachmentStore'
+import { conversationFileName, conversationMarkdown } from './jobs/conversationMarkdown'
 import { JobManager, type SessionContext } from './jobs/JobManager'
 import { JobStore } from './jobs/JobStore'
 import type { CoderCli } from './machines/CoderCli'
@@ -65,6 +67,8 @@ export interface ServiceHost {
   emit(event: LoomEvent): void
   pickFolder(title?: string): Promise<string | null>
   pickFile(title?: string): Promise<string | null>
+  /** Asks where to save a file, offering `name`; null when cancelled. */
+  pickSaveFile(title: string, name: string): Promise<string | null>
   /** Clicking the notification opens job `jobId`. */
   notify(title: string, body: string, jobId: string): void
   openFolder(path: string): Promise<void>
@@ -117,6 +121,8 @@ export class LoomServices {
   private readonly machines: MachineRegistry
   private readonly coder: CoderCli
   private readonly host: ServiceHost
+  /** Jobs whose last message's files are being read to send it again. */
+  private readonly retrying = new Set<string>()
   private readonly titles: Pick<SessionTitles, 'read' | 'rename'>
   private readonly now: () => number
   private readonly standupFolder: string
@@ -263,6 +269,7 @@ export class LoomServices {
       'jobs.create': (input) => this.createJob(input),
       'jobs.send': (jobId, text, attachments) => this.sendMessage(jobId, text, attachments ?? []),
       'jobs.image': (jobId, attachmentId) => this.attachments.image(this.requireJob(jobId).id, attachmentId),
+      'jobs.retry': (jobId) => this.retry(jobId),
       'jobs.stop': (jobId) => this.manager.stop(jobId),
       'jobs.remove': (jobId) => this.removeJob(jobId),
       'jobs.setChoices': (jobId, patch) => this.setChoices(jobId, patch),
@@ -272,6 +279,7 @@ export class LoomServices {
       'jobs.search': (query, projectId) => Promise.resolve(this.jobs.search(query, projectId)),
       'jobs.changes': (jobId) => this.changes(jobId),
       'jobs.openFolder': (jobId) => this.openFolder(jobId),
+      'jobs.saveConversation': (jobId) => this.saveConversation(jobId),
       'files.list': async (scope) => {
         const { tools, root } = await this.filesRoot(scope)
         return tools.files.list(root)
@@ -440,6 +448,31 @@ export class LoomServices {
       throw new Error('Job not found')
     }
     this.manager.send(jobId, text, files)
+  }
+
+  /** Sends the job's last message again, files included. Does nothing while it works, so two clicks send it once. */
+  private async retry(jobId: string): Promise<void> {
+    const working = () => isWorking(this.requireJob(jobId).status)
+    const last = this.jobs.lastUserMessage(jobId)
+    if (!last || working() || this.retrying.has(jobId)) return
+    if (!last.attachments?.length) return this.manager.send(jobId, last.text)
+    const project = this.requireProject(this.requireJob(jobId).projectId)
+    this.retrying.add(jobId)
+    try {
+      const files = await this.attachments.load(jobId, last.attachments, await this.remoteOf(project))
+      // You may have sent something else meanwhile.
+      if (!working()) this.manager.send(jobId, last.text, files)
+    } finally {
+      this.retrying.delete(jobId)
+    }
+  }
+
+  private async saveConversation(jobId: string): Promise<void> {
+    const job = this.requireJob(jobId)
+    const path = await this.host.pickSaveFile('Save conversation', conversationFileName(job.title))
+    if (!path) return
+    const project = this.projects.get(job.projectId)
+    await writeFile(path, conversationMarkdown(job, project?.name ?? '', this.jobs.transcript(jobId)), 'utf8')
   }
 
   /** The workspace a project is on, connecting to it if needed; null for this computer. */

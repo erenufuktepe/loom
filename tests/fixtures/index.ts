@@ -256,6 +256,13 @@ export class FakeHost implements ServiceHost {
   pickFile(): Promise<string | null> {
     return Promise.resolve(null)
   }
+  /** Where the save dialog is answered; null cancels it. */
+  savePath: string | null = null
+  readonly offeredNames: string[] = []
+  pickSaveFile(_title: string, name: string): Promise<string | null> {
+    this.offeredNames.push(name)
+    return Promise.resolve(this.savePath)
+  }
   notify(_title: string, body: string, jobId: string): void {
     this.notified.push([body, jobId])
   }

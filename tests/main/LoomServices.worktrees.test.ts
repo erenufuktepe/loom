@@ -117,6 +117,36 @@ describe('LoomServices with worktrees', () => {
     await vi.waitFor(() => expect(existsSync(folder!)).toBe(false))
   })
 
+  it('sends the last message again with its files, once however often you ask', async () => {
+    const attachments = [{ name: 'shot.png', data: Buffer.from([0x89, 0x50, 0x4e, 0x47]) }, { name: 'a.log', data: Buffer.from('x') }]
+    const job = await handlers['jobs.create']({ projectId: projectId(), kind: 'chat', prompt: 'Why?', attachments })
+    const said = () => services.jobs.transcript(job.id).filter(({ item }) => item.kind === 'user')
+    // The fake session ends at once, failing the turn.
+    await vi.waitFor(() => expect(services.jobs.get(job.id)!.lastOutcome).toBe('failed'))
+    services.jobs.update(job.id, { status: 'running' })
+    await handlers['jobs.retry'](job.id)
+    expect(said()).toHaveLength(1)
+
+    services.jobs.update(job.id, { status: 'failed' })
+    await Promise.all([handlers['jobs.retry'](job.id), handlers['jobs.retry'](job.id)])
+    expect(said()).toHaveLength(2)
+    expect(said()[1]!.item).toEqual(said()[0]!.item)
+    const { content } = (await firstMessage(query.calls.at(-1)!)).message
+    expect(content).toEqual([
+      expect.objectContaining({ type: 'image' }),
+      { type: 'text', text: expect.stringMatching(/^Why\?\n\nAttached files:\n- .*a\.log$/) },
+    ])
+  })
+
+  it('saves a conversation where you say, and nowhere when you cancel', async () => {
+    const job = await start()
+    await handlers['jobs.saveConversation'](job.id)
+    host.savePath = join(baseDir, 'saved.md')
+    await handlers['jobs.saveConversation'](job.id)
+    expect(host.offeredNames).toEqual(['Fix it.md', 'Fix it.md'])
+    expect(readFileSync(host.savePath, 'utf8')).toMatch(/^# Fix it\n[^]*## You\n\nFix it\n$/)
+  })
+
   it('creates no job when its attachments are refused', async () => {
     const attachments = [{ name: 'huge.bin', data: new Uint8Array(MAX_FILE_BYTES + 1) }]
     await expect(
