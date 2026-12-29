@@ -10,6 +10,7 @@ export default defineConfig({
   resolve: { alias: { '@shared': resolve(import.meta.dirname, 'src/shared') } },
   test: {
     include: smoke ? ['tests/smoke/**/*.smoke.ts'] : ui ? ['tests/ui/**/*.ui.ts'] : ['tests/**/*.test.ts'],
+    globalSetup: ui ? ['tests/ui/globalSetup.ts'] : [],
     environment: 'node',
     execArgv: ['--disable-warning=ExperimentalWarning'],
     testTimeout: smoke ? 180_000 : ui ? 40_000 : 5_000,
