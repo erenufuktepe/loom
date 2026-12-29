@@ -58,6 +58,9 @@ describe('GeneralChatTools', () => {
     expect(started).toEqual([
       expect.objectContaining({ projectId: 'p1', kind: 'chat', prompt: 'Fix the flaky test', branch: 'fix-flaky-test' }),
     ])
+    // Left out, so the job starts with the last choices and doesn't replace them.
+    expect(started[0]).not.toHaveProperty('model')
+    expect(started[0]).not.toHaveProperty('effort')
     expect(result.isError).toBeUndefined()
     expect(textOf(result)).toContain('Started job new')
   })

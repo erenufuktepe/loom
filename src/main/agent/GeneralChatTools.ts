@@ -113,8 +113,6 @@ export class GeneralChatTools {
         title,
         branch,
         jiraKey: args.jiraKey?.trim() || undefined,
-        model: null,
-        effort: null,
       })
       return text(`Started job ${job.id} "${job.title}" in ${repo.name} on branch ${branch}. It shows in Loom's sidebar.`)
     } catch (error) {
