@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
-import { MessageNormalizer } from '../../../src/main/agent/MessageNormalizer'
+import { MAX_RESULT_CHARS, MessageNormalizer, toolResultText } from '../../../src/main/agent/MessageNormalizer'
 
 const normalizer = new MessageNormalizer()
 const sdk = (message: object) => message as SDKMessage
@@ -167,5 +167,14 @@ describe('MessageNormalizer', () => {
       { type: 'item', item: { kind: 'agent-end', parentId: 'agent-1', status: 'failed', toolUses: null, durationMs: null } },
     ])
     expect(normalizer.normalize(sdk({ type: 'system', subtype: 'task_notification', task_id: 'k', status: 'completed' }))).toEqual([])
+  })
+
+  it('keeps the start and end of a huge tool result', () => {
+    const text = toolResultText(`first${'x'.repeat(MAX_RESULT_CHARS * 3)}last`)
+    expect(text.length).toBeLessThan(MAX_RESULT_CHARS + 100)
+    expect(text.startsWith('first')).toBe(true)
+    expect(text.endsWith('last')).toBe(true)
+    expect(text).toContain('characters left out')
+    expect(toolResultText('short')).toBe('short')
   })
 })

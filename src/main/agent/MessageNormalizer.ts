@@ -136,7 +136,18 @@ export class MessageNormalizer {
 
 const THINKING_BLOCKS = new Set(['thinking', 'redacted_thinking'])
 
+/** Longer tool results keep their start and end: each one is stored, sent to the window and rendered whole. */
+export const MAX_RESULT_CHARS = 100_000
+
 export function toolResultText(content: unknown): string {
+  const text = joinedText(content)
+  if (text.length <= MAX_RESULT_CHARS) return text
+  const end = MAX_RESULT_CHARS / 5
+  const start = MAX_RESULT_CHARS - end
+  return `${text.slice(0, start)}\n\n… ${text.length - MAX_RESULT_CHARS} characters left out …\n\n${text.slice(-end)}`
+}
+
+function joinedText(content: unknown): string {
   if (typeof content === 'string') return content
   if (!Array.isArray(content)) return ''
   return content

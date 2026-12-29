@@ -61,13 +61,14 @@ export class AttachmentStore {
     }
     const saved: SavedAttachments = { attachments: [], images: [], paths: [] }
     const local = this.localFolder(jobId)
+    const remoteFolder = remote && files.some((file) => !file.type) ? await this.remoteFolder(remote, jobId) : null
     for (const { name, data, type } of files) {
       const id = `${randomUUID().slice(0, 8)}-${safeName(name)}`
       if (type) {
         await writeFile(join(local, id), data, { mode: 0o600 })
         saved.images.push({ mediaType: type, data: data.toString('base64') })
-      } else if (remote) {
-        const path = remote.path.join(await this.remoteFolder(remote, jobId), id)
+      } else if (remote && remoteFolder) {
+        const path = remote.path.join(remoteFolder, id)
         await remote.writeFile(path, data)
         saved.paths.push(path)
       } else {
