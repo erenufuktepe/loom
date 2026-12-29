@@ -109,7 +109,7 @@ const MIGRATIONS: readonly string[] = [
   ALTER TABLE jobs ADD COLUMN title_source TEXT NOT NULL DEFAULT 'auto';
   UPDATE jobs SET title_source = 'jira' WHERE jira_key IS NOT NULL;
   `,
-  // 'general': the hidden project a general chat runs in (a linked folder's top, or Loom's own folder).
+  // 'general': the hidden project a general chat runs in (a workspace's top, or Loom's own folder).
   `
   ALTER TABLE projects ADD COLUMN role TEXT;
   `,
@@ -150,6 +150,12 @@ const MIGRATIONS: readonly string[] = [
   // A turn that finished or failed and that you haven't looked at since.
   `
   ALTER TABLE jobs ADD COLUMN unread INTEGER NOT NULL DEFAULT 0;
+  `,
+  // Your own servers beside Coder workspaces: any machine has an address, a server its key file and trusted host key.
+  `
+  ALTER TABLE hosts RENAME COLUMN workspace TO address;
+  ALTER TABLE hosts ADD COLUMN identity_file TEXT;
+  ALTER TABLE hosts ADD COLUMN host_key TEXT;
   `,
 ]
 

@@ -155,7 +155,7 @@ describe('checkRemoteClaude', () => {
     const { machine } = fakeMachine(notFound)
     const error = await checkRemoteClaude(machine, 'alice/dev').catch((e: Error) => e)
     expect((error as Error).message).toBe(
-      "Claude Code isn't installed in alice/dev. Tried: claude on the login shell's PATH, " +
+      "Claude Code isn't installed on alice/dev. Tried: claude on the login shell's PATH, " +
         '/home/alice/.claude/local/claude, /home/alice/.local/bin/claude.',
     )
   })
@@ -165,7 +165,7 @@ describe('checkRemoteClaude', () => {
       versionOf(command, args) ? Promise.resolve('2.1.300 (Claude Code)') : Promise.resolve('/usr/bin/claude\n'),
     )
     await expect(checkRemoteClaude(machine, 'alice/dev')).rejects.toThrow(
-      'Claude Code 2.1.300 in alice/dev is too old for Loom; update it there to 2.1.326 or newer.',
+      'Claude Code 2.1.300 on alice/dev is too old for Loom; update it there to 2.1.326 or newer.',
     )
   })
 

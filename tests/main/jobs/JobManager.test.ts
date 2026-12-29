@@ -25,7 +25,7 @@ describe('JobManager', () => {
 
   beforeEach(() => {
     database = memoryDatabase()
-    hostId = new HostStore(database).add({ workspace: 'alice/dev', agent: null }).id
+    hostId = new HostStore(database).add({ address: 'alice/dev', agent: null }).id
     jobs = new JobStore(database)
     projects = new ProjectStore(database)
     sessions = new FakeSessions()
@@ -1059,13 +1059,13 @@ describe('JobManager', () => {
 
     it('fails the job with the message when the context cannot be made', async () => {
       const job = remoteChat('go')
-      contexts[0]!.reject(new Error("Claude Code isn't installed in alice/dev."))
+      contexts[0]!.reject(new Error("Claude Code isn't installed on alice/dev."))
       await flush()
       expect(sessions.all).toHaveLength(0)
       expect(jobs.get(job.id)).toMatchObject({ status: 'failed', lastOutcome: 'failed' })
       expect(jobs.transcript(job.id).at(-1)?.item).toEqual({
         kind: 'error',
-        message: "Claude Code isn't installed in alice/dev.",
+        message: "Claude Code isn't installed on alice/dev.",
       })
     })
 

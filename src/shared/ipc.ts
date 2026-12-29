@@ -30,6 +30,8 @@ import type {
   ProjectLists,
   ProjectRoot,
   RemoteFolder,
+  ServerInput,
+  ServerResult,
   RepoInfo,
   SaveResult,
   SkillInfo,
@@ -38,19 +40,19 @@ import type {
 
 export interface LoomApi {
   auth: {
-    /** On this computer, or with a host id inside that Coder workspace. */
+    /** On this computer, or with a host id on that machine. */
     check(hostId?: string | null): Promise<AuthState>
   }
   projects: {
     list(): Promise<ProjectLists>
-    /** Adds a folder in a workspace, or, with no target, one picked on this computer. */
+    /** Adds a folder on another machine, or, with no target, one picked on this computer. */
     add(target?: RemoteFolder): Promise<Project | null>
-    /** Deletes a project added on its own; hides a repo of a linked folder. */
+    /** Deletes a project added on its own; hides a repo of a workspace. */
     remove(projectId: string): Promise<void>
     /** Picks a folder and makes each git repo directly inside it a project. */
     linkRoot(target?: RemoteFolder): Promise<ProjectRoot | null>
     unlinkRoot(rootId: string): Promise<void>
-    /** Looks for new or deleted repos in every linked folder now. */
+    /** Looks for new or deleted repos in every workspace now. */
     rescan(): Promise<void>
     showHidden(rootId: string): Promise<void>
     /** Null when the folder isn't in a git repository. */
@@ -66,7 +68,7 @@ export interface LoomApi {
     list(projectId: string): Promise<ModelOption[]>
   }
   kerberos: {
-    /** `readTicket` false: no klist (and no connection is needed on a workspace not connected yet). */
+    /** `readTicket` false: no klist (and no connection is needed on another machine not connected yet). */
     status(hostId: string | null, readTicket?: boolean): Promise<KerberosStatus>
     /** Stores the principal and the password (encrypted) once kinit accepts them. */
     setup(hostId: string | null, principal: string, password: string): Promise<KerberosStatus>
@@ -75,9 +77,9 @@ export interface LoomApi {
     forget(hostId: string | null): Promise<void>
   }
   kube: {
-    /** The kubeconfigs in a machine's watched folders; a workspace not connected lists only the folders. */
+    /** The kubeconfigs in a machine's watched folders; a machine not connected lists only the folders. */
     list(hostId: string | null): Promise<KubeFolder[]>
-    /** Watches a folder: `path` on a workspace; null on this computer asks in a dialog. */
+    /** Watches a folder: `path` on another machine; null on this computer asks in a dialog. */
     addFolder(hostId: string | null, path: string | null): Promise<KubeFolder[]>
     removeFolder(hostId: string | null, path: string): Promise<KubeFolder[]>
     /** Writes a kubeconfig into a watched folder (readable by you only); replace and merge keep a `.bak`. */
@@ -92,13 +94,21 @@ export interface LoomApi {
   }
   hosts: {
     list(): Promise<{ hosts: Host[]; states: HostState[] }>
-    /** Adding a workspace already in Loom returns it. */
-    add(input: { workspace: string; agent: string | null }): Promise<Host>
-    /** Refused while projects or linked folders still live on it. */
+    /** Adding a Coder workspace already in Loom returns it. */
+    add(input: { address: string; agent: string | null }): Promise<Host>
+    /** Connects to a server over SSH, and adds or changes it once that works. */
+    connect(input: ServerInput): Promise<ServerResult>
+    /** The servers named in ~/.ssh/config. */
+    configured(): Promise<string[]>
+    /** A private key file picked in a dialog on this computer: its path, null when cancelled. */
+    pickKeyFile(): Promise<string | null>
+    /** Connects again to a machine that couldn't be reached; how it went comes as its state. */
+    reconnect(hostId: string): Promise<void>
+    /** Refused while projects or workspaces still live on it; closes its connection and forgets its password. */
     remove(hostId: string): Promise<void>
-    /** Starts a stopped workspace and waits until it runs. */
+    /** Starts a stopped Coder workspace and waits until it runs. */
     start(hostId: string): Promise<void>
-    /** The folders in `path` (null = the workspace's home), sorted, without dot folders. */
+    /** The folders in `path` (null = the home folder there), sorted, without dot folders. */
     browse(hostId: string, path: string | null, showHidden?: boolean): Promise<FolderListing>
   }
   jobs: {
@@ -162,7 +172,7 @@ export interface LoomApi {
     project(): Promise<string>
   }
   general: {
-    /** The hidden project a general chat runs in: linked folder `rootId`'s top, or with null Loom's own folder; its id. */
+    /** The hidden project a general chat runs in: workspace `rootId`'s top, or with null Loom's own folder; its id. */
     project(rootId: string | null): Promise<string>
   }
   jira: {
@@ -213,6 +223,10 @@ export const INVOKE_CHANNELS: readonly InvokeChannel[] = [
   'coder.workspaces',
   'hosts.list',
   'hosts.add',
+  'hosts.connect',
+  'hosts.configured',
+  'hosts.pickKeyFile',
+  'hosts.reconnect',
   'hosts.remove',
   'hosts.start',
   'hosts.browse',

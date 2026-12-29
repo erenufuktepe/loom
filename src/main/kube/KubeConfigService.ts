@@ -27,7 +27,7 @@ export interface KubeConfigDeps {
 }
 
 /**
- * Kubeconfigs in folders you pick per machine (this computer or a workspace): lists their contexts without any
+ * Kubeconfigs in folders you pick per machine (this computer or another machine): lists their contexts without any
  * credential, and adds or updates files, written readable by you only. Claude never sees or writes them through Loom.
  */
 export class KubeConfigService {
@@ -37,7 +37,7 @@ export class KubeConfigService {
     return this.deps.settings.get<string[]>(foldersKey(hostId)) ?? []
   }
 
-  /** Every folder's kubeconfigs; with `read` false only the folders (a workspace Loom isn't connected to). */
+  /** Every folder's kubeconfigs; with `read` false only the folders (a machine Loom isn't connected to). */
   async list(hostId: string | null, read = true): Promise<KubeFolder[]> {
     const folders = this.folders(hostId)
     if (!read) return folders.map((path) => ({ path, files: null, error: null }))
@@ -45,7 +45,7 @@ export class KubeConfigService {
     return Promise.all(folders.map((path) => readFolder(machine, path)))
   }
 
-  /** Adds a folder to watch: `path` on a workspace, or one picked in a dialog on this computer when null. */
+  /** Adds a folder to watch: `path` on another machine, or one picked in a dialog on this computer when null. */
   async addFolder(hostId: string | null, path: string | null): Promise<KubeFolder[]> {
     const chosen = path ?? (hostId === null ? await this.deps.pickFolder() : null)
     if (!chosen) return this.list(hostId)

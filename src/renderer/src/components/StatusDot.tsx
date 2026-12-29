@@ -14,7 +14,7 @@ export function StatusDot({ status, title }: { status: JobStatus; title?: string
   return <span className={`dot dot-${status}`} title={text} aria-label={text} />
 }
 
-/** A workspace's connection: green connected, blue pulse on the way, grey stopped, red unreachable, a ring idle. */
+/** A machine's connection: green connected, blue pulse on the way, grey stopped, red unreachable, a ring idle. */
 export function HostDot({ connection, title }: { connection: HostConnection; title?: string }) {
   return <span className={`dot host-${connection}`} title={title} aria-hidden={!title} />
 }

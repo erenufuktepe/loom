@@ -24,7 +24,7 @@ describe('Loom', () => {
   it('opens on an empty database, logged out', async () => {
     await loom.page.getByRole('button', { name: 'Continue anyway' }).click()
     await heading('Set up Loom').waitFor()
-    await loom.page.locator('.home-step').getByRole('button', { name: 'Link a folder of repos' }).waitFor()
+    await loom.page.locator('.home-step').getByRole('button', { name: 'Add a workspace' }).waitFor()
     // No scrum plugin here: Home says nothing about a standup.
     expect(await loom.page.locator('.standup').count()).toBe(0)
     await loom.stop()

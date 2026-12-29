@@ -261,14 +261,14 @@ function RepoList() {
       <h2 className="app-group-title">
         Repos
         <span className="spacer" />
-        <button className="icon-button" onClick={() => showLocationPicker('root')} title="Link a folder of repos">
+        <button className="icon-button" onClick={() => showLocationPicker('root')} title="Add a workspace">
           <LinkFolderIcon size={14} />
         </button>
         <button className="icon-button" onClick={() => showLocationPicker('project')} title="Add a repo">
           <PlusIcon size={14} />
         </button>
       </h2>
-      {projects.length === 0 && !homeOpen && <p className="app-note">Link a folder of repos or add one to start.</p>}
+      {projects.length === 0 && !homeOpen && <p className="app-note">Add a workspace or a repo to start.</p>}
       {projects.map((project) => (
         <div key={project.id} className="app-repo-row" style={{ '--repo-colour': projectColour(project.id) } as CSSProperties}>
           <button
@@ -317,7 +317,7 @@ function Machines() {
         const state = hostStates[host.id]
         const connection = state?.connection ?? 'idle'
         return (
-          <span key={host.id} className="app-machine" title={state?.message ?? host.workspace}>
+          <span key={host.id} className="app-machine" title={state?.message ?? host.address}>
             <HostDot connection={connection} />
             {host.label}
             <span className="spacer" />

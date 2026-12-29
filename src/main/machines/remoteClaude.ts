@@ -15,7 +15,7 @@ export type ClaudeSpawner = (options: SpawnOptions) => SpawnedProcess
 
 /**
  * The variables the SDK itself sets for the Claude Code it starts (see where `query` builds the child's env in
- * `@anthropic-ai/claude-agent-sdk/sdk.mjs`). Nothing else from this computer goes to a workspace: not API keys or
+ * `@anthropic-ai/claude-agent-sdk/sdk.mjs`). Nothing else from this computer goes to another machine: not API keys or
  * login tokens (`CLAUDE_CODE_OAUTH_TOKEN`), not provider switches (`CLAUDE_CODE_USE_BEDROCK`), not PATH or HOME.
  */
 const SDK_SET_ENV = new Set([
@@ -92,13 +92,13 @@ export async function checkRemoteClaude(machine: Machine, label: string): Promis
     if (!version) continue
     if (!isSupportedVersion(version)) {
       throw new Error(
-        `Claude Code ${version} in ${label} is too old for Loom; update it there to ${MINIMUM_CLAUDE_VERSION} or newer.`,
+        `Claude Code ${version} on ${label} is too old for Loom; update it there to ${MINIMUM_CLAUDE_VERSION} or newer.`,
       )
     }
     return { path, version }
   }
   const tried = [fromShell ?? "claude on the login shell's PATH", ...fixed.filter((path) => path !== fromShell)]
-  throw new Error(`Claude Code isn't installed in ${label}. Tried: ${tried.join(', ')}.`)
+  throw new Error(`Claude Code isn't installed on ${label}. Tried: ${tried.join(', ')}.`)
 }
 
 /** `"$HOME/.loom/run/"'<jobId>.pid'`: the job's pid file, for a bash script on the workspace. */
@@ -168,7 +168,7 @@ export async function killStale(machine: Machine, jobId: string): Promise<void> 
 }
 
 /**
- * The SDK's `spawnClaudeCodeProcess` for a job on a workspace. `options.command` (this computer's CLI) is
+ * The SDK's `spawnClaudeCodeProcess` for a job on another machine. `options.command` (this computer's CLI) is
  * ignored: the launcher runs the workspace's own `claudePath` in `options.cwd`, with only the allowed variables.
  * The SDK's signal only aborts after its stdin-EOF grace window; then the channel is closed and anything the job
  * left running is killed.

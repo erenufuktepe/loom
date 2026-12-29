@@ -2,7 +2,7 @@ import { once } from 'node:events'
 import { connect, type AddressInfo } from 'node:net'
 import { Server, utils, type Connection } from 'ssh2'
 import { describe, expect, it, vi } from 'vitest'
-import { connectSsh, reuseChannel } from '../../../src/main/machines/SshSession'
+import { coderTunnel, connectSsh, reuseChannel } from '../../../src/main/machines/SshSession'
 
 describe('reuseChannel', () => {
   it('opens once and reuses the open channel', async () => {
@@ -49,7 +49,7 @@ describe('connectSsh', () => {
     server.listen(0, '127.0.0.1')
     await once(server, 'listening')
     const socket = connect((server.address() as AddressInfo).port, '127.0.0.1')
-    const session = await connectSsh(socket)
+    const session = await connectSsh(coderTunnel(socket))
     return { session, stop: () => (session.close(), socket.destroy(), server.close()) }
   }
 

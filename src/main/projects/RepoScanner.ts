@@ -1,10 +1,10 @@
 import { isUnreadable, type Machine } from '../machines/Machine'
 import { mapLimit } from '../platform/mapLimit'
 
-/** Folders checked at once: on a workspace each check is a command of its own. */
+/** Folders checked at once: on another machine each check is a command of its own. */
 const MAX_CHECKS = 16
 
-/** Finds the git repositories directly inside a folder, for linked project folders. */
+/** Finds the git repositories directly inside a folder, for workspaces. */
 export class RepoScanner {
   constructor(private readonly machine: Machine) {}
 

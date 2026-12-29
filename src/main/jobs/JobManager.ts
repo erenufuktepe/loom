@@ -364,7 +364,7 @@ export class JobManager {
   }
 
   /**
-   * A workspace's connection dropped: every open session on it fails with that message and closes. The next
+   * A machine's connection dropped: every open session on it fails with that message and closes. The next
    * message opens a new session, which resumes the conversation.
    */
   connectionLost(hostId: string, label: string): void {

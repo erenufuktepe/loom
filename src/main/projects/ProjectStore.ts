@@ -30,7 +30,7 @@ export class ProjectStore {
     private readonly now: () => number = Date.now,
   ) {}
 
-  /** Visible projects; hidden repos of linked folders are left out. */
+  /** Visible projects; hidden repos of workspaces are left out. */
   list(): Project[] {
     return this.rows('SELECT * FROM projects WHERE hidden = 0 ORDER BY name COLLATE NOCASE').map(toProject)
   }
@@ -61,7 +61,7 @@ export class ProjectStore {
   }
 
   /**
-   * The hidden project a general chat runs in at `path` (a linked folder's top, or Loom's own folder). A folder that is
+   * The hidden project a general chat runs in at `path` (a workspace's top, or Loom's own folder). A folder that is
    * already one of your projects stays as it is, so its jobs keep showing under it.
    */
   generalProject(path: string, hostId: string | null): Project {

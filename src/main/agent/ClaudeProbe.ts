@@ -31,7 +31,7 @@ export class ClaudeProbe {
     private readonly timeoutMs = PROBE_TIMEOUT_MS,
   ) {}
 
-  /** Results are cached per machine and folder; `on` runs it on a workspace, else on this computer. */
+  /** Results are cached per machine and folder; `on` runs it on another machine, else on this computer. */
   probe(cwd: string, { fresh = false, on }: { fresh?: boolean; on?: ProbeHost } = {}): Promise<ProbeResult> {
     const key = `${on?.hostId ?? 'local'}:${cwd}`
     const cached = this.cache.get(key)
@@ -61,7 +61,7 @@ export class ClaudeProbe {
       .sort((a, b) => a.name.localeCompare(b.name))
   }
 
-  /** The models Claude Code offers there, in its order; `on` runs it on a workspace, else on this computer. */
+  /** The models Claude Code offers there, in its order; `on` runs it on another machine, else on this computer. */
   async models(cwd: string, { on }: { on?: ProbeHost } = {}): Promise<ModelOption[]> {
     const { models } = await this.probe(cwd, { on })
     return models.map((model) => ({

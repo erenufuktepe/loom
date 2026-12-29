@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { Host, HostState } from '@shared/models'
 import { billedCost, connectionText, costVisibleFor, errorText, hostLabel, needsStart } from '../../src/renderer/src/state/hosts'
 
-const hosts: Host[] = [{ id: 'h1', kind: 'coder', workspace: 'alice/dev', agent: null, label: 'alice/dev' }]
+const hosts: Host[] = [{ id: 'h1', kind: 'coder', address: 'alice/dev', agent: null, label: 'alice/dev' }]
 
 describe('billedCost', () => {
   const project = (id: string, hostId: string | null) => ({ id, name: id, path: id, createdAt: 0, rootId: null, hostId })
@@ -74,8 +74,8 @@ describe('connectionText', () => {
 
 describe('errorText', () => {
   it("drops Electron's IPC wrapper from a main-process error", () => {
-    const error = new Error("Error invoking remote method 'hosts.remove': Error: This workspace still has projects")
-    expect(errorText(error)).toBe('This workspace still has projects')
+    const error = new Error("Error invoking remote method 'hosts.remove': Error: This machine still has repos or workspaces")
+    expect(errorText(error)).toBe('This machine still has repos or workspaces')
   })
 
   it('keeps any other message as it is', () => {

@@ -28,7 +28,7 @@ describe('ProjectStore', () => {
 
   it('makes one hidden general project per folder and machine, listed apart from the repos', () => {
     const database = memoryDatabase()
-    const host = new HostStore(database).add({ workspace: 'alice/dev', agent: null })
+    const host = new HostStore(database).add({ address: 'alice/dev', agent: null })
     const store = new ProjectStore(database)
     const local = store.generalProject('/work', null)
     expect(local).toMatchObject({ name: 'General · work', path: '/work', hostId: null })
@@ -66,7 +66,7 @@ describe('ProjectStore', () => {
   describe('hosts', () => {
     it('keeps the same path on different hosts as separate projects', () => {
       const database = memoryDatabase()
-      const host = new HostStore(database).add({ workspace: 'alice/dev', agent: null })
+      const host = new HostStore(database).add({ address: 'alice/dev', agent: null })
       const store = new ProjectStore(database)
       const local = store.add('/home/coder/app', null)
       const remote = store.add('/home/coder/app', host.id)
@@ -80,7 +80,7 @@ describe('ProjectStore', () => {
 
     it('keeps the same root path on different hosts as separate roots', () => {
       const database = memoryDatabase()
-      const host = new HostStore(database).add({ workspace: 'alice/dev', agent: null })
+      const host = new HostStore(database).add({ address: 'alice/dev', agent: null })
       const store = new ProjectStore(database)
       const local = store.addRoot('/home/coder')
       const remote = store.addRoot('/home/coder', host.id)
@@ -93,7 +93,7 @@ describe('ProjectStore', () => {
 
     it('syncs a remote root without touching a local project at the same path', () => {
       const database = memoryDatabase()
-      const host = new HostStore(database).add({ workspace: 'alice/dev', agent: null })
+      const host = new HostStore(database).add({ address: 'alice/dev', agent: null })
       const store = new ProjectStore(database)
       const local = store.add('/home/coder/app')
       const root = store.addRoot('/home/coder', host.id)

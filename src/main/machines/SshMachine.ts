@@ -2,7 +2,6 @@ import { EventEmitter } from 'node:events'
 import path from 'node:path'
 import { PassThrough } from 'node:stream'
 import type { SpawnedProcess } from '@anthropic-ai/claude-agent-sdk'
-import type { Host } from '../../shared/models'
 import { CommandError, MAX_OUTPUT_BYTES } from '../platform/runCommand'
 import type { DirEntry, FileInfo, FileMachine, MachineSpawnOptions, ProcessMachine } from './Machine'
 import { shellQuote } from './shellQuote'
@@ -102,20 +101,16 @@ class ChannelProcess extends EventEmitter implements SpawnedProcess {
   }
 }
 
-/** A Coder workspace reached over one SSH connection: commands through exec, files through SFTP. */
-export class CoderMachine implements ProcessMachine, FileMachine {
+/** A Coder workspace or a server reached over one SSH connection: commands through exec, files through SFTP. */
+export class SshMachine implements ProcessMachine, FileMachine {
   readonly path = path.posix
   private home: Promise<string> | null = null
 
   constructor(
-    private readonly host: Host,
+    readonly hostId: string,
     private readonly session: SshSession,
     private readonly maxOutput = MAX_OUTPUT_BYTES,
   ) {}
-
-  get hostId(): string {
-    return this.host.id
-  }
 
   async exec(command: string, args: string[], cwd?: string): Promise<string> {
     const running = await this.session.exec(commandLine(command, args, cwd))

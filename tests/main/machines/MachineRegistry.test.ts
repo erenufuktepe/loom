@@ -16,7 +16,7 @@ import { WorktreeManager } from '../../../src/main/git/WorktreeManager'
 import { RepoScanner } from '../../../src/main/projects/RepoScanner'
 import type { CoderWorkspace, Host, HostState } from '../../../src/shared/models'
 
-const host: Host = { id: 'h1', kind: 'coder', workspace: 'alice/dev', agent: null, label: 'dev' }
+const host: Host = { id: 'h1', kind: 'coder', address: 'alice/dev', agent: null, label: 'dev' }
 
 class FakeCli extends CoderCli {
   statuses: CoderWorkspace['status'][] = ['running']
@@ -32,7 +32,7 @@ class FakeCli extends CoderCli {
     this.listCalls++
     if (this.failure) throw this.failure
     const status = this.statuses.length > 1 ? this.statuses.shift()! : this.statuses[0]!
-    return [{ workspace: host.workspace, status, agents: ['main'] }]
+    return [{ workspace: host.address, status, agents: ['main'] }]
   }
 
   startFailure: Error | null = null
@@ -334,5 +334,44 @@ describe('connectThroughCli', () => {
     await expect(connectThroughCli(new ExitingCli(vi.fn()), host)).rejects.toThrow(
       "Can't reach Coder. Are you connected to the VPN? dial tcp: i/o timeout",
     )
+  })
+})
+
+describe('MachineRegistry with a server of yours', () => {
+  const server: Host = { id: 's1', kind: 'ssh', address: 'ada@box', agent: null, label: 'lab box' }
+  const setupServer = () => {
+    const cli = new FakeCli()
+    const session = fakeSession()
+    const states: HostState[] = []
+    const open = vi.fn(() => Promise.resolve(session))
+    const registry = new MachineRegistry({
+      hosts: { get: () => server } as unknown as HostStore,
+      cli,
+      local: localTools(),
+      servers: { open },
+      emit: (state) => states.push(state),
+    })
+    return { cli, session, states, open, registry }
+  }
+
+  it('connects once, without asking Coder, and says its name when the connection drops', async () => {
+    const { cli, session, states, open, registry } = setupServer()
+    await Promise.all([registry.tools('s1'), registry.tools('s1')])
+    expect(open).toHaveBeenCalledTimes(1)
+    expect(cli.listCalls).toBe(0)
+    session.close()
+    expect(states.at(-1)).toEqual({ hostId: 's1', connection: 'unreachable', message: 'Lost the connection to lab box' })
+  })
+
+  it('disconnects without calling it lost, and never starts a server', async () => {
+    const { session, registry } = setupServer()
+    const lost = vi.fn()
+    registry.onConnectionLost(lost)
+    await registry.tools('s1')
+    registry.disconnect('s1')
+    expect(session.close).toHaveBeenCalled()
+    expect(lost).not.toHaveBeenCalled()
+    expect(registry.states()).toEqual([])
+    await expect(registry.start('s1')).rejects.toThrow("can't start lab box")
   })
 })

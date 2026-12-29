@@ -6,7 +6,7 @@ const workspace = (agents: string[]): CoderWorkspace => ({ workspace: 'alice/dev
 const host = (id: string, workspace: string, agent: string | null = null): Host => ({
   id,
   kind: 'coder',
-  workspace,
+  address: workspace,
   agent,
   label: id,
 })

@@ -37,7 +37,7 @@
   margin: 8px 18px 0;
 }
 
-/* Location picker: this computer or a Coder workspace */
+/* Location picker: this computer, a server or a Coder machine */
 .location-picker {
   flex: 1;
   min-height: 0;
@@ -145,6 +145,12 @@ li.picker-note {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.picker-address {
+  margin-left: 10px;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 12px;
+}
 .picker-state {
   display: flex;
   align-items: center;
@@ -178,4 +184,61 @@ li.picker-note {
   white-space: nowrap;
   font-family: var(--mono);
   font-size: 12px;
+}
+
+/* Adding or changing a server */
+.server-form {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: center;
+  gap: 10px 14px;
+  max-width: 620px;
+}
+.server-form label {
+  color: var(--muted);
+}
+.server-form input {
+  width: 100%;
+  min-width: 0;
+}
+.server-form input.mono {
+  font-family: var(--mono);
+  font-size: 12px;
+}
+.server-suggestions {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.server-key {
+  display: flex;
+  gap: 8px;
+}
+.server-key button {
+  flex: none;
+}
+.server-outcome {
+  grid-column: 2;
+}
+.server-outcome:empty {
+  display: none;
+}
+.server-outcome p {
+  margin: 0;
+  max-width: 65ch;
+}
+.server-outcome .error-text {
+  color: var(--failed);
+}
+.server-outcome .server-fingerprint {
+  margin-top: 6px;
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--text-strong);
+  overflow-wrap: anywhere;
+}
+.server-actions {
+  grid-column: 2;
 }

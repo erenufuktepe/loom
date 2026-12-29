@@ -62,7 +62,7 @@ describe.runIf(Boolean(workspace && folder))('Coder workspace', () => {
   let job: Job | null = null
 
   beforeAll(async () => {
-    temporaryHost = hosts.add({ workspace: workspace!, agent })
+    temporaryHost = hosts.add({ address: workspace!, agent })
     tools = await machines.tools(temporaryHost.id)
   }, 60_000)
 

@@ -15,7 +15,7 @@ export const IMPORT_LIMIT = 8 * 1024 * 1024
 const SESSION_ID = /^[A-Za-z0-9-]+$/
 
 /**
- * On a workspace, one command gathers every session's row instead of a file read per session: the newest files'
+ * On another machine, one command gathers every session's row instead of a file read per session: the newest files'
  * modified times, their first prompts and their title lines (tool results, the bulk of a transcript, are left out).
  */
 const LIST_SCRIPT = `cd "$1" 2>/dev/null || exit 0
@@ -38,7 +38,7 @@ export interface ExternalSessionsDeps {
 type Where = Pick<Project, 'path' | 'hostId'>
 
 /**
- * Claude Code sessions a repo has that Loom didn't start (in a terminal or an IDE), on this computer or a workspace:
+ * Claude Code sessions a repo has that Loom didn't start (in a terminal or an IDE), on this computer or another machine:
  * the files in `~/.claude/projects/<repo folder>`, the folder Claude Code uses for sessions started in the repo.
  */
 export class ExternalSessions {

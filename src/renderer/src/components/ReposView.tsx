@@ -23,9 +23,10 @@ import { KubeSection } from './KubeSection'
 import { OutsideSessions } from './OutsideSessions'
 import { EmptyState, PageHead } from './Page'
 import { MenuItem, MoreMenu } from './Menu'
+import { ServerForm } from './ServerForm'
 import { HostDot } from './StatusDot'
 
-/** Your repos by machine and folder, with their branch, uncommitted files and jobs; each machine's tools under them. */
+/** Your repos by machine and workspace, with their branch, uncommitted files and jobs; each machine's tools under them. */
 export function ReposView() {
   const projects = useLoom((s) => s.projects)
   const roots = useLoom((s) => s.roots)
@@ -40,7 +41,7 @@ export function ReposView() {
     <>
       <button onClick={() => showLocationPicker('project')}>Add a repo</button>
       <button className={none ? 'primary' : undefined} onClick={() => showLocationPicker('root')}>
-        Link a folder of repos
+        Add a workspace
       </button>
     </>
   )
@@ -64,7 +65,8 @@ export function ReposView() {
       </PageHead>
       {none && (
         <EmptyState title="No repos yet" action={add}>
-          Link the folder that holds your repos and each one shows up here, new ones too. Or add a single repo.
+          A workspace is a folder that holds your repos, on this computer or a server. Each repo in it shows up here, new
+          ones too. Or add a single repo.
         </EmptyState>
       )}
       {sections.map((section) => (
@@ -79,12 +81,20 @@ function Machine({ section, counts, bare }: { section: MachineSection; counts: M
   const hostStates = useLoom((s) => s.hostStates)
   const startHost = useLoom((s) => s.startHost)
   const removeHost = useLoom((s) => s.removeHost)
+  const host = useLoom((s) => s.hosts.find((known) => known.id === section.hostId) ?? null)
+  const message = useLoom((s) => (section.hostId ? s.hostStates[section.hostId]?.message : null))
+  const linkRoot = useLoom((s) => s.linkRoot)
+  const showLocationPicker = useLoom((s) => s.showLocationPicker)
+  const [changing, setChanging] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const { hostId, name } = section
   const connection = hostId === null ? 'connected' : (hostStates[hostId]?.connection ?? 'idle')
   const stopped = connection === 'stopped'
   const groups = repoGroups(section)
-  const fail = (reason: unknown) => setError(errorText(reason))
+  const run = (action: () => Promise<unknown>) => {
+    setError(null)
+    action().catch((reason: unknown) => setError(errorText(reason)))
+  }
 
   return (
     <section className="repos-machine" aria-label={name}>
@@ -96,34 +106,42 @@ function Machine({ section, counts, bare }: { section: MachineSection; counts: M
           <span className="spacer" />
           {stopped && hostId && (
             <button className="primary" onClick={() => void startHost(hostId)}>
-              Start workspace
+              Start
             </button>
           )}
-          {hostId && (
-            <MoreMenu label={`More for ${name}`}>
+          {connection === 'unreachable' && hostId && (
+            <button onClick={() => run(() => window.loom.hosts.reconnect(hostId))}>Try again</button>
+          )}
+          <MoreMenu label={`More for ${name}`}>
+            <MenuItem onPick={() => (host ? showLocationPicker('root', host) : run(() => linkRoot()))}>Add a workspace here</MenuItem>
+            {host?.kind === 'ssh' && <MenuItem onPick={() => setChanging(true)}>Change server…</MenuItem>}
+            {hostId && (
               <MenuItem
                 confirm="Click again to remove"
-                title="Remove this workspace from Loom (remove its repos and linked folders first)"
-                onPick={() => {
-                  setError(null)
-                  removeHost(hostId).catch(fail)
-                }}
+                title="Remove this machine from Loom (remove its workspaces and repos first)"
+                onPick={() => run(() => removeHost(hostId))}
               >
-                Remove workspace
+                Remove machine
               </MenuItem>
-            </MoreMenu>
-          )}
+            )}
+          </MoreMenu>
         </header>
       )}
+      {changing && host && (
+        <div className="repos-server">
+          <ServerForm host={host} onDone={() => setChanging(false)} onCancel={() => setChanging(false)} />
+        </div>
+      )}
+      {connection === 'unreachable' && message && !changing && <p className="repos-note">{message}</p>}
       {error && (
         <p className="repos-note error-text" role="alert">
           {error}
         </p>
       )}
-      {stopped && <p className="repos-note">Stopped. Loom never starts a workspace without you.</p>}
-      {!bare && groups.length === 0 && !stopped && <p className="repos-note">No repos here yet.</p>}
+      {stopped && <p className="repos-note">Stopped. Loom never starts a Coder machine without you.</p>}
+      {!bare && groups.length === 0 && !stopped && <p className="repos-note">No workspaces here yet.</p>}
       {groups.map((group) => (
-        <Folder
+        <Workspace
           key={group.root?.id ?? 'alone'}
           group={group}
           titled={groups.length > 1}
@@ -136,8 +154,8 @@ function Machine({ section, counts, bare }: { section: MachineSection; counts: M
   )
 }
 
-/** A linked folder and its repos, or the repos added one by one (`titled` when there are folders beside them). */
-function Folder(props: { group: RepoGroup; titled: boolean; counts: Map<string, JobCount>; readable: boolean }) {
+/** A workspace and its repos, or the repos added one by one (`titled` when there are workspaces beside them). */
+function Workspace(props: { group: RepoGroup; titled: boolean; counts: Map<string, JobCount>; readable: boolean }) {
   const { root, projects } = props.group
   const showHiddenProjects = useLoom((s) => s.showHiddenProjects)
   const unlinkRoot = useLoom((s) => s.unlinkRoot)
@@ -145,6 +163,7 @@ function Folder(props: { group: RepoGroup; titled: boolean; counts: Map<string, 
     <div className="repos-folder">
       {root ? (
         <div className="repos-folder-head">
+          <h3>{root.name}</h3>
           <span className="repos-path" title={root.path}>
             {root.path}
           </span>
@@ -154,20 +173,20 @@ function Folder(props: { group: RepoGroup; titled: boolean; counts: Map<string, 
               Show {root.hiddenCount} hidden
             </button>
           )}
-          <MoreMenu label={`More for ${root.path}`}>
+          <MoreMenu label={`More for ${root.name}`}>
             <MenuItem
-              confirm="Click again to unlink"
-              title="Stop showing the repos in it (repos with jobs stay)"
+              confirm="Click again to remove"
+              title="Stop showing its repos in Loom (ones with jobs stay; nothing is deleted)"
               onPick={() => void unlinkRoot(root.id)}
             >
-              Unlink folder
+              Remove workspace
             </MenuItem>
           </MoreMenu>
         </div>
       ) : (
         props.titled && <div className="repos-folder-head">Added one by one</div>
       )}
-      {projects.length === 0 && <p className="repos-note">No repos in this folder{root?.hiddenCount ? ' but the hidden ones' : ''}.</p>}
+      {projects.length === 0 && <p className="repos-note">No repos in this workspace{root?.hiddenCount ? ' but the hidden ones' : ''}.</p>}
       <ul className="repos-list">
         {projects.map((project) => (
           <RepoRow key={project.id} project={project} count={props.counts.get(project.id)} readable={props.readable} />

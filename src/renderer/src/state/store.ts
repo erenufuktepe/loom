@@ -14,6 +14,8 @@ import type {
   FileList,
   GitHubPullRequests,
   Host,
+  ServerInput,
+  ServerResult,
   HostState,
   Job,
   JobActivity,
@@ -39,7 +41,7 @@ import { STARTING_CHOICES } from '@shared/models'
 import { costVisibleFor, errorText, type AuthView } from './hosts'
 import { compareKey, isDirty, toCompareFile, type ChangeRef, type CompareFile } from './compare'
 import { closeTabs, closesWithProject, latestJobId, newChatProjectId, openTab, sameScope, tabKey, tabScope, type EditorTab } from './editors'
-import { hostsToDropOnLeave } from './picker'
+import { hostsToDropOnLeave, withHost, type Picking } from './picker'
 import { defaultGeneralRoot } from './general'
 import { dropAction, seenStatuses, withCardIn, type BoardColumn, type SeenStatus } from './board'
 import { isViewed, NO_MARKS, useViewed } from './viewed'
@@ -154,8 +156,10 @@ export interface LoomState {
   coderWorkspaces: CoderWorkspacesView
   /** Hosts the location picker added during this visit; the ones left without projects go when it's left. */
   pickerHosts: string[]
+  /** The other machine whose folders the location picker shows; null while it asks which machine. */
+  picking: Picking | null
   projects: Project[]
-  /** Linked folders: every git repo directly inside is a project. */
+  /** Workspaces: every git repo directly inside is a project. */
   roots: ProjectRoot[]
   /** Hidden projects general chats run in; their jobs show like any other. */
   generalProjects: Project[]
@@ -163,7 +167,7 @@ export interface LoomState {
   historyFilter: HistoryFilter
   /** Bumped each time Chats is asked for, so its search box takes focus again. */
   historyFocus: number
-  /** Where the next general chat runs: a linked folder's id, null for Loom's own folder, undefined to pick for you. */
+  /** Where the next general chat runs: a workspace's id, null for Loom's own folder, undefined to pick for you. */
   generalRootId: string | null | undefined
   jobs: Record<string, Job>
   transcripts: Record<string, TranscriptEntry[]>
@@ -261,6 +265,8 @@ export interface LoomState {
   checkHostAuth(hostId: string): Promise<void>
   startHost(hostId: string): Promise<void>
   removeHost(hostId: string): Promise<void>
+  /** Tries a server, and adds or changes it when that worked; else what it needs from you. */
+  connectServer(input: ServerInput): Promise<ServerResult>
   /** Adds a Coder workspace to Loom (or returns the one already there). */
   addHost(workspace: string, agent: string | null): Promise<Host>
   /** `addHost` for the location picker, which removes the host again if it's left without adding anything there. */
@@ -269,12 +275,14 @@ export interface LoomState {
   keepPickerHost(hostId: string): void
   /** Back, close or switch away: removes the hosts this visit added that still hold nothing. */
   leavePicker(): void
-  /** Opens the tab that asks where to add a project or link a folder: this computer or a Coder workspace. */
-  showLocationPicker(mode: 'project' | 'root'): void
+  /** Opens the tab that asks where to add a repo or a workspace; with `host`, straight at that machine's folders. */
+  showLocationPicker(mode: 'project' | 'root', host?: Host): void
+  /** Shows a machine's home folder in the location picker. */
+  pickOn(host: Host): Promise<void>
   /** Re-reads the Coder CLI's login state and, when logged in, its workspaces. */
   loadCoderWorkspaces(): Promise<void>
   bypassAuth(): void
-  /** Adds a folder on a workspace, or with no target one picked on this computer; false when nothing was added. */
+  /** Adds a folder on another machine, or with no target one picked on this computer; false when nothing was added. */
   addProject(target?: RemoteFolder): Promise<boolean>
   removeProject(projectId: string): Promise<void>
   /** Makes each git repo in a folder a project, now and as repos are added; false when nothing was linked. */
@@ -331,9 +339,9 @@ export interface LoomState {
   /** Opens Chats with its search focused; a `projectId` (null = all) sets its repo and clears the search. */
   showHistory(projectId?: string | null): void
   setHistoryFilter(patch: Partial<HistoryFilter>): void
-  /** Reads the branch and changed files of every repo Loom can read now (never connecting to a workspace). */
+  /** Reads the branch and changed files of every repo Loom can read now (never connecting to another machine). */
   refreshRepos(): void
-  /** `loadKerberos` for this computer and every workspace. */
+  /** `loadKerberos` for this computer and every other machine. */
   loadAllKerberos(): void
   /** Reads a machine's Kerberos setup; its ticket only where Loom is connected. */
   loadKerberos(hostId: string | null): Promise<void>
@@ -424,6 +432,7 @@ export const useLoom = create<LoomState>()((set, get) => ({
   coder: null,
   coderWorkspaces: { status: 'idle' },
   pickerHosts: [],
+  picking: null,
   projects: [],
   roots: [],
   generalProjects: [],
@@ -581,12 +590,15 @@ export const useLoom = create<LoomState>()((set, get) => ({
   },
 
   async addHost(workspace, agent) {
-    const host = await api().hosts.add({ workspace, agent })
-    set((state) => {
-      if (state.hosts.some((known) => known.id === host.id)) return {}
-      return { hosts: [...state.hosts, host].sort((a, b) => a.label.localeCompare(b.label)) }
-    })
+    const host = await api().hosts.add({ address: workspace, agent })
+    set((state) => ({ hosts: withHost(state.hosts, host) }))
     return host
+  },
+
+  async connectServer(input) {
+    const result = await api().hosts.connect(input)
+    if (result.ok) set((state) => ({ hosts: withHost(state.hosts, result.host) }))
+    return result
   },
 
   async addPickerHost(workspace, agent) {
@@ -604,15 +616,30 @@ export const useLoom = create<LoomState>()((set, get) => ({
 
   leavePicker() {
     const { pickerHosts, projects, roots } = get()
-    if (pickerHosts.length === 0) return
-    set({ pickerHosts: [] })
+    set({ pickerHosts: [], picking: null })
     // Main refuses a host that holds projects, so a race with a late add can't remove a used one.
     for (const hostId of hostsToDropOnLeave(pickerHosts, projects, roots)) void get().removeHost(hostId).catch(() => undefined)
   },
 
-  showLocationPicker(mode) {
+  showLocationPicker(mode, host) {
     showTab(set, get, { kind: 'location-picker', mode })
+    if (host) void get().pickOn(host)
+    else get().leavePicker()
     if (get().coderWorkspaces.status !== 'loading') void get().loadCoderWorkspaces()
+  },
+
+  async pickOn(host) {
+    const opening: Picking = { host, status: 'opening' }
+    set({ picking: opening })
+    const picking = await api()
+      .hosts.browse(host.id, null)
+      .then(
+        (listing): Picking => ({ host, status: 'ready', listing, error: null }),
+        // The browser shows the Start banner when the machine turned out to be stopped.
+        (error: unknown): Picking => ({ host, status: 'ready', listing: null, error: errorText(error) }),
+      )
+    // Left, or another machine picked, meanwhile.
+    if (get().picking === opening) set({ picking })
   },
 
   async loadCoderWorkspaces() {
@@ -1285,7 +1312,7 @@ export const useLoom = create<LoomState>()((set, get) => ({
         const before = get().hostStates[hostId]?.connection
         set((state) => ({ hostStates: { ...state.hostStates, [hostId]: event.state } }))
         if (!get().hosts.some((host) => host.id === hostId)) void get().loadHosts()
-        // A workspace just reached: learn its Claude login (for cost display) unless it's known or on its way.
+        // A machine just reached: learn its Claude login (for cost display) unless it's known or on its way.
         const auth = get().auths[hostId]?.status
         if (connection === 'connected' && before !== 'connected' && auth !== 'ok' && auth !== 'checking') {
           void get().checkHostAuth(hostId)
@@ -1297,7 +1324,7 @@ export const useLoom = create<LoomState>()((set, get) => ({
         }
         // Its Kerberos ticket can be read now.
         if (connection === 'connected' && before !== 'connected') void get().loadKerberos(hostId)
-        // Repos shows this workspace's branches and changes once it can be read.
+        // Repos shows this machine's branches and changes once it can be read.
         if (connection === 'connected' && before !== 'connected' && get().tabs.some((tab) => tab.kind === 'repos')) {
           for (const project of get().projects) if (project.hostId === hostId) void get().loadRepo(project.id, true)
         }
@@ -1727,7 +1754,7 @@ function showTab(set: Setter, get: () => LoomState, tab: EditorTab): void {
   if (tab.kind === 'chat') loadStarts(get, tab.projectId)
 }
 
-/** What an empty chat offers to start from. The skills come with the models; outside chats never connect to a workspace. */
+/** What an empty chat offers to start from. The skills come with the models; outside chats never connect to another machine. */
 function loadStarts(get: () => LoomState, projectId: string): void {
   const { hostStates, outsideSessions, loadSkills, loadOutsideSessions } = get()
   void loadSkills(projectId)
@@ -1765,7 +1792,7 @@ function openFirstChange(get: () => LoomState, jobId: string): void {
   if (first) void selectWorkFile(jobId, first.path, first.oldPath)
 }
 
-/** The Coder workspace a job's or project's folder lives on; null on this computer. */
+/** The machine a job's or project's folder lives on; null on this computer. */
 export function scopeHostId(
   state: Pick<LoomState, 'jobs' | 'projects' | 'generalProjects'>,
   scope: CompareScope,
@@ -1786,12 +1813,12 @@ export function projectById(
   )
 }
 
-/** The linked folder the next general chat runs in (null: Loom's own folder). */
+/** The workspace the next general chat runs in (null: Loom's own folder). */
 function generalRootOf(state: LoomState): string | null {
-  return state.generalRootId === undefined ? defaultGeneralRoot(state.roots, state.hostStates) : state.generalRootId
+  return state.generalRootId === undefined ? defaultGeneralRoot(state.roots, state.hosts, state.hostStates) : state.generalRootId
 }
 
-/** Checks the Claude login of the workspace a scope lives on, the first time one of its jobs or projects opens. */
+/** Checks the Claude login of the machine a scope lives on, the first time one of its jobs or projects opens. */
 function checkHostAuthOnce(get: () => LoomState, scope: CompareScope | null): void {
   const hostId = scope ? scopeHostId(get(), scope) : null
   if (hostId && !get().auths[hostId]) void get().checkHostAuth(hostId)

@@ -18,7 +18,7 @@ export function GeneralChat() {
   const setDraftChoices = useLoom((s) => s.setDraftChoices)
   const showLocationPicker = useLoom((s) => s.showLocationPicker)
   const { fill, focusKey } = useStart('general')
-  const rootId = chosen === undefined ? defaultGeneralRoot(roots, hostStates) : chosen
+  const rootId = chosen === undefined ? defaultGeneralRoot(roots, hosts, hostStates) : chosen
   const hostLabel = (hostId: string) => hosts.find((host) => host.id === hostId)?.label
 
   return (
@@ -29,7 +29,7 @@ export function GeneralChat() {
           <span>
             Claude can't see your repos yet.{' '}
             <button className="link" onClick={() => showLocationPicker('root')}>
-              Link the folder that holds them
+              Add the workspace that holds them
             </button>
           </span>
         ) : (

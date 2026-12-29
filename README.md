@@ -41,7 +41,8 @@ Works with [Claude Code](https://code.claude.com); not an Anthropic product.
 
 - **Jira**: your cards on Home and on a board; drag a card to move it, or start working on it in one click. You sign in to Atlassian in your browser, and the tokens are encrypted by the OS. Your Atlassian admin may have to allow the Atlassian MCP connector first.
 - **GitHub**: your open pull requests and the ones to review, through the [`gh`](https://cli.github.com) CLI and its login.
-- **Coder workspaces**: add repos that live in a [Coder](https://coder.com) workspace; their jobs run there.
+- **Other machines**: add your own Linux servers over SSH, or [Coder](https://coder.com) workspaces; the jobs of repos there run there.
+- **Workspaces**: add a folder that holds your repos and Loom lists every one in it. A machine can have several.
 - **Kerberos and kubeconfigs** per machine: renew a ticket; see the kubeconfigs in folders you pick, and add or merge new ones.
 
 Four themes: Dark Modern, Hyperspace, Spellbook and Ancient Realm.

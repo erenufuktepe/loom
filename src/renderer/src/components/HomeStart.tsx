@@ -4,7 +4,7 @@ import { useLoom } from '../state/store'
 import { readStored, writeStored } from '../state/storage'
 import { CheckIcon } from './Icons'
 
-/** Home before the first job: link repos, start something, connect what you use. Done steps say so. */
+/** Home before the first job: add repos, start something, connect what you use. Done steps say so. */
 export function HomeStart() {
   const projects = useLoom((s) => s.projects)
   const showLocationPicker = useLoom((s) => s.showLocationPicker)
@@ -17,11 +17,11 @@ export function HomeStart() {
         <p>
           {linked
             ? startRepos(projects.map((project) => project.name))
-            : 'Pick the folder that holds your repos and Loom lists every one inside. New ones show up by themselves.'}
+            : 'A workspace is a folder that holds your repos, on this computer or a server. Loom lists every one inside, new ones too.'}
         </p>
         <div className="row">
           <button className={linked ? undefined : 'primary'} onClick={() => showLocationPicker('root')}>
-            {linked ? 'Link another folder' : 'Link a folder of repos'}
+            {linked ? 'Add another workspace' : 'Add a workspace'}
           </button>
           <button className={linked ? 'ghost' : undefined} onClick={() => showLocationPicker('project')}>
             Add one repo

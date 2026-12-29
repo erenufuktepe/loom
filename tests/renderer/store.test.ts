@@ -631,6 +631,7 @@ describe('store general chat', () => {
         { id: 'local', name: 'repos', path: '/work', hiddenCount: 0, hostId: null },
         { id: 'remote', name: 'src', path: '/home/me/src', hiddenCount: 0, hostId: 'h1' },
       ],
+      hosts: [{ id: 'h1', kind: 'coder', address: 'alice/dev', agent: null, label: 'dev' }],
       hostStates: { h1: { hostId: 'h1', connection: 'connected', message: null } },
       chatChoices: { model: null, effort: null, mode: 'auto' },
       generalRootId: 'local',

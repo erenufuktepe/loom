@@ -7,12 +7,12 @@ import { StoppedBanner } from './StoppedBanner'
 
 interface Props {
   host: Host
-  /** The workspace's home folder, read when it was chosen; null when that failed with `initialError`. */
+  /** The machine's home folder, read when it was chosen; null when that failed with `initialError`. */
   initial: FolderListing | null
   initialError: string | null
   onBack: () => void
-  /** What the breadcrumb's first link goes back to. */
-  backLabel?: string
+  /** What the link back goes to. */
+  backLabel: string
   /** Also lists folders whose names start with a dot (like `.kube`). */
   showHidden?: boolean
   /** Does something with the chosen folder; false (or an error) keeps the browser open. */
@@ -21,7 +21,7 @@ interface Props {
   onDone: () => void
 }
 
-/** A workspace's folders, one level at a time: a breadcrumb of the path, its subfolders, and "Use this folder". */
+/** Another machine's folders, one level at a time: a breadcrumb of the path, its subfolders, and "Use this folder". */
 export function RemoteFolderBrowser(props: Props) {
   const { host, initial, initialError, onBack, onUse, onDone, showHidden = false } = props
   const [listing, setListing] = useState(initial)
@@ -61,7 +61,7 @@ export function RemoteFolderBrowser(props: Props) {
       <h2 className="picker-head">
         {host.label}
         <button className="link" onClick={onBack}>
-          Back to {props.backLabel ?? 'Coder workspaces'}
+          Back to {props.backLabel}
         </button>
       </h2>
       <StoppedBanner hostId={host.id} onStarted={() => void open(listing?.path ?? null)} />
@@ -110,7 +110,7 @@ export function RemoteFolderBrowser(props: Props) {
   )
 }
 
-/** Workspace paths are POSIX; the dev stand-in for a workspace (`LOOM_FAKE_CODER_ROOT`) can use Windows ones. */
+/** Other machines' paths are POSIX; the dev stand-in for a Coder workspace (`LOOM_FAKE_CODER_ROOT`) can use Windows ones. */
 function separatorOf(path: string): string {
   return path.includes('/') || !path.includes('\\') ? '/' : '\\'
 }

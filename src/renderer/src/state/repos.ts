@@ -1,7 +1,7 @@
 import type { Host, HostState, Job, KerberosStatus, KubeFolder, Project, ProjectRoot } from '@shared/models'
 import { showsKerberos, ticketLabel, type TicketLabel } from './kerberos'
 
-/** One machine on the Repos screen: its linked folders and its repos. */
+/** One machine on the Repos screen: its workspaces and its repos. */
 export interface MachineSection {
   hostId: string | null
   name: string
@@ -9,7 +9,7 @@ export interface MachineSection {
   projects: Project[]
 }
 
-/** This computer first, then each workspace in the order it was added; a workspace shows even with no repos yet. */
+/** This computer first, then the other machines; one shows even with no repos yet. */
 export function machineSections(projects: Project[], roots: ProjectRoot[], hosts: Host[]): MachineSection[] {
   const section = (hostId: string | null, name: string): MachineSection => ({
     hostId,
@@ -20,7 +20,7 @@ export function machineSections(projects: Project[], roots: ProjectRoot[], hosts
   return [section(null, 'This computer'), ...hosts.map((host) => section(host.id, host.label))]
 }
 
-/** A linked folder with the repos found in it; `root` null: the repos added one by one. */
+/** A workspace with the repos found in it; `root` null: the repos added one by one. */
 export interface RepoGroup {
   root: ProjectRoot | null
   projects: Project[]
@@ -76,14 +76,18 @@ export function jobCounts(jobs: Job[]): Map<string, JobCount> {
   return counts
 }
 
-/** Whether Loom may read a machine's repos now: this computer, or a workspace it is already connected to. */
+/** Whether Loom may read a machine's repos now: this computer, or a machine it is already connected to. */
 export function readable(hostId: string | null, states: Record<string, HostState>): boolean {
   return hostId === null || states[hostId]?.connection === 'connected'
 }
 
 /** The state a machine's header shows. */
 export function machineState(section: MachineSection, states: Record<string, HostState>): string {
-  const repos = `${section.projects.length} ${section.projects.length === 1 ? 'repo' : 'repos'}`
+  const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`
+  const repos = [
+    ...(section.roots.length > 1 ? [count(section.roots.length, 'workspace')] : []),
+    count(section.projects.length, 'repo'),
+  ].join(' · ')
   if (section.hostId === null) return repos
   switch (states[section.hostId]?.connection) {
     case 'connected':

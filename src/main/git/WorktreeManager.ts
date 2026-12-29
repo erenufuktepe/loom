@@ -6,7 +6,7 @@ import type { Git } from './Git'
 
 const MAX_UNTRACKED_FILES = 300
 const MAX_UNTRACKED_BYTES = 1024 * 1024
-/** Files read at once: on a workspace each is a command of its own. */
+/** Files read at once: on another machine each is a command of its own. */
 const MAX_READS = 16
 /** git's empty tree: the base for a repository with no commits yet. */
 const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904'

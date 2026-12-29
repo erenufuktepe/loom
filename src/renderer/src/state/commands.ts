@@ -174,7 +174,9 @@ function actionItems(state: LoomState, theme: ThemeId, now: number): PaletteItem
   }
   items.push(
     action('add-project', 'Add a repo…', () => store().showLocationPicker('project'), { keywords: 'project folder' }),
-    action('link-root', 'Link a folder of repos…', () => store().showLocationPicker('root'), { keywords: 'projects' }),
+    action('link-root', 'Add a workspace…', () => store().showLocationPicker('root'), {
+      keywords: 'link folder of repos projects server ssh coder machine',
+    }),
   )
   for (const option of THEMES) {
     if (option.id === theme) continue

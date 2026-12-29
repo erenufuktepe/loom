@@ -29,7 +29,7 @@ export interface SessionConfig {
   /** Left out: the model's default effort. */
   effort?: EffortLevel
   claudeExecutable?: string
-  /** Starts Claude Code somewhere else (a Coder workspace) instead of the local CLI. */
+  /** Starts Claude Code somewhere else (on another machine) instead of the local CLI. */
   spawn?: (options: SpawnOptions) => SpawnedProcess
   extras?: SessionExtras
   /** Folders outside `cwd` Claude can read without asking (the job's attachments). */

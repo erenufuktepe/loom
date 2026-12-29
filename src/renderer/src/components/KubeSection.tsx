@@ -226,7 +226,7 @@ function Folder(props: { folder: KubeFolder; onRemove: () => Promise<void>; onUp
         />
       </div>
       {folder.error && <p className="repos-note error-text">{folder.error}</p>}
-      {folder.files === null && <p className="repos-note">Connect to the workspace to read its kubeconfigs.</p>}
+      {folder.files === null && <p className="repos-note">Connect to this machine to read its kubeconfigs.</p>}
       {folder.files?.length === 0 && !folder.error && <p className="repos-note">No kubeconfigs in this folder.</p>}
       {folder.files?.map((file) => (
         <KubeFileRow key={file.path} file={file} onUpdate={() => props.onUpdate(file)} />

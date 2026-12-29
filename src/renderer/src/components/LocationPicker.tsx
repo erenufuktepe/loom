@@ -1,22 +1,16 @@
 import { useState } from 'react'
-import type { CoderStatus, CoderWorkspace, FolderListing, Host, HostConnection } from '@shared/models'
+import type { CoderStatus, CoderWorkspace, HostConnection } from '@shared/models'
 import { pickerTitle, tabKey } from '../state/editors'
-import { errorText } from '../state/hosts'
+import { connectionText, errorText } from '../state/hosts'
 import { agentChoice, hostOfWorkspace } from '../state/picker'
 import { useLoom } from '../state/store'
-import { FolderOpenIcon, RefreshIcon, RemoteIcon } from './Icons'
+import { FolderOpenIcon, PlusIcon, RefreshIcon, RemoteIcon } from './Icons'
 import { PageHead } from './Page'
 import { RemoteFolderBrowser } from './RemoteFolderBrowser'
+import { ServerForm } from './ServerForm'
 import { HostDot } from './StatusDot'
 
 type Mode = 'project' | 'root'
-
-/** The workspace being browsed, with its first listing (or why it couldn't be read). */
-interface Browsing {
-  host: Host
-  listing: FolderListing | null
-  error: string | null
-}
 
 const WORKSPACE_DOT: Record<CoderWorkspace['status'], HostConnection> = {
   running: 'connected',
@@ -37,12 +31,12 @@ const WORKSPACE_TEXT: Record<CoderWorkspace['status'], string> = {
 }
 
 /**
- * Where a new project (or linked folder of repos) lives: a folder on this computer, picked with the system dialog,
- * or a folder in one of your Coder workspaces, browsed here.
+ * Where a new repo or workspace (a folder of repos) lives: a folder on this computer, picked with the system dialog,
+ * or one on a server of yours or a Coder machine, browsed here.
  */
 export function LocationPicker({ mode }: { mode: Mode }) {
-  const [browsing, setBrowsing] = useState<Browsing | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const picking = useLoom((s) => s.picking)
   const addProject = useLoom((s) => s.addProject)
   const linkRoot = useLoom((s) => s.linkRoot)
   const closeTab = useLoom((s) => s.closeTab)
@@ -65,20 +59,25 @@ export function LocationPicker({ mode }: { mode: Mode }) {
       <p className="picker-intro">
         {mode === 'project'
           ? 'Pick the folder of one git repo.'
-          : 'Pick the folder that holds your repos. Every git repo directly inside it shows up, new ones too.'}
+          : 'A workspace is a folder that holds your repos. Every git repo directly inside it shows up, new ones too. A machine can have several.'}
       </p>
-      {browsing ? (
+      {picking?.status === 'opening' ? (
+        <p className="picker-note" role="status">
+          Connecting to {picking.host.label}…{' '}
+          <button className="link" onClick={leavePicker}>
+            Cancel
+          </button>
+        </p>
+      ) : picking ? (
         <RemoteFolderBrowser
-          key={browsing.host.id}
-          host={browsing.host}
-          initial={browsing.listing}
-          initialError={browsing.error}
-          onBack={() => {
-            leavePicker()
-            setBrowsing(null)
-          }}
+          key={picking.host.id}
+          host={picking.host}
+          initial={picking.listing}
+          initialError={picking.error}
+          backLabel="all machines"
+          onBack={leavePicker}
           onUse={async (path) => {
-            const hostId = browsing.host.id
+            const hostId = picking.host.id
             const added = await (mode === 'project' ? addProject({ hostId, path }) : linkRoot({ hostId, path }))
             if (added) keepPickerHost(hostId)
             return added
@@ -95,14 +94,79 @@ export function LocationPicker({ mode }: { mode: Mode }) {
             </button>
             {error && <p className="picker-note error-text">{error}</p>}
           </section>
-          <CoderWorkspaces onBrowse={setBrowsing} />
+          <Servers />
+          <CoderMachines />
         </>
       )}
     </div>
   )
 }
 
-function CoderWorkspaces({ onBrowse }: { onBrowse: (browsing: Browsing) => void }) {
+/** Your servers over SSH: choosing one browses its folders, and a new one is added here. */
+function Servers() {
+  const hosts = useLoom((s) => s.hosts)
+  const hostStates = useLoom((s) => s.hostStates)
+  const pickOn = useLoom((s) => s.pickOn)
+  const [adding, setAdding] = useState(false)
+  const [configured, setConfigured] = useState<string[]>([])
+  const servers = hosts.filter((host) => host.kind === 'ssh')
+
+  const add = () => {
+    setAdding(true)
+    // Only a help: without it the server is typed.
+    window.loom.hosts.configured().then(setConfigured, () => undefined)
+  }
+
+  return (
+    <section className="picker-group">
+      <h2 className="picker-head">Your servers</h2>
+      {servers.length > 0 && (
+        <ul className="picker-list">
+          {servers.map((server) => {
+            const connection = hostStates[server.id]?.connection ?? 'idle'
+            return (
+              <li key={server.id}>
+                <button className="picker-row" onClick={() => void pickOn(server)}>
+                  <RemoteIcon />
+                  <span className="picker-name">
+                    {server.label}
+                    {server.label !== server.address && <span className="picker-address">{server.address}</span>}
+                  </span>
+                  <span className="picker-state">
+                    <HostDot connection={connection} />
+                    {connectionText(connection) || 'Not connected'}
+                  </span>
+                </button>
+              </li>
+            )
+          })}
+        </ul>
+      )}
+      {adding ? (
+        <ServerForm
+          host={null}
+          suggestions={configured.filter((name) => !servers.some((server) => server.address === name))}
+          onDone={(server) => {
+            setAdding(false)
+            void pickOn(server)
+          }}
+          onCancel={() => setAdding(false)}
+        />
+      ) : (
+        <>
+          {servers.length === 0 && <p className="picker-note">Any Linux machine you can reach over SSH.</p>}
+          <button className="picker-choose" onClick={add}>
+            <PlusIcon />
+            Add a server…
+          </button>
+        </>
+      )}
+    </section>
+  )
+}
+
+/** Your Coder workspaces, called machines here: in Loom a workspace is a folder of repos. */
+function CoderMachines() {
   const coder = useLoom((s) => s.coder)
   const view = useLoom((s) => s.coderWorkspaces)
   const loadCoderWorkspaces = useLoom((s) => s.loadCoderWorkspaces)
@@ -111,7 +175,7 @@ function CoderWorkspaces({ onBrowse }: { onBrowse: (browsing: Browsing) => void 
   return (
     <section className="picker-group">
       <h2 className="picker-head">
-        Coder workspaces
+        Coder machines
         <button
           className="icon-button"
           title="Look again"
@@ -129,13 +193,13 @@ function CoderWorkspaces({ onBrowse }: { onBrowse: (browsing: Browsing) => void 
       ) : coder && coder.state !== 'ready' ? (
         <p className="picker-note">{coderProblem(coder)}</p>
       ) : !workspaces ? (
-        <p className="picker-note">Looking for your workspaces…</p>
+        <p className="picker-note">Looking for your Coder machines…</p>
       ) : workspaces.length === 0 ? (
-        <p className="picker-note">You have no Coder workspaces.</p>
+        <p className="picker-note">You have no Coder machines.</p>
       ) : (
         <ul className="picker-list">
           {workspaces.map((workspace) => (
-            <WorkspaceRow key={workspace.workspace} workspace={workspace} onBrowse={onBrowse} />
+            <WorkspaceRow key={workspace.workspace} workspace={workspace} />
           ))}
         </ul>
       )}
@@ -146,7 +210,7 @@ function CoderWorkspaces({ onBrowse }: { onBrowse: (browsing: Browsing) => void 
 function coderProblem(coder: Exclude<CoderStatus, { state: 'ready' }>): string {
   switch (coder.state) {
     case 'missing':
-      return "The Coder CLI isn't installed. Install `coder` and log in to add folders from a workspace."
+      return "The Coder CLI isn't installed. Install `coder` and log in to use your Coder machines."
     case 'logged-out':
       return 'Run `coder login <your Coder URL>` in a terminal, then try again.'
     case 'unreachable':
@@ -155,15 +219,16 @@ function coderProblem(coder: Exclude<CoderStatus, { state: 'ready' }>): string {
 }
 
 /**
- * A workspace: choosing a running one browses its folders; a stopped one offers Start. A workspace with several
+ * A Coder workspace: choosing a running one browses its folders; a stopped one offers Start. A workspace with several
  * agents asks which one first, so no host is added for the wrong agent.
  */
-function WorkspaceRow({ workspace, onBrowse }: { workspace: CoderWorkspace; onBrowse: (browsing: Browsing) => void }) {
+function WorkspaceRow({ workspace }: { workspace: CoderWorkspace }) {
   const [busy, setBusy] = useState<'opening' | 'starting' | null>(null)
   const [asking, setAsking] = useState<'open' | 'start' | null>(null)
   const [error, setError] = useState<string | null>(null)
   const hosts = useLoom((s) => s.hosts)
   const addPickerHost = useLoom((s) => s.addPickerHost)
+  const pickOn = useLoom((s) => s.pickOn)
   const startHost = useLoom((s) => s.startHost)
   const loadCoderWorkspaces = useLoom((s) => s.loadCoderWorkspaces)
   const { status, agents } = workspace
@@ -173,13 +238,7 @@ function WorkspaceRow({ workspace, onBrowse }: { workspace: CoderWorkspace; onBr
     setBusy('opening')
     setError(null)
     try {
-      const host = await addPickerHost(workspace.workspace, agent)
-      try {
-        onBrowse({ host, listing: await window.loom.hosts.browse(host.id, null), error: null })
-      } catch (reason) {
-        // The browser shows the Start banner when the workspace turned out to be stopped.
-        onBrowse({ host, listing: null, error: errorText(reason) })
-      }
+      await pickOn(await addPickerHost(workspace.workspace, agent))
     } catch (reason) {
       setError(errorText(reason))
       setBusy(null)

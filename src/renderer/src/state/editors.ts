@@ -16,7 +16,7 @@ export type EditorTab =
   | { kind: 'repos' }
   /** Every job, newest first, with search and a repo filter (`state/history.ts`). */
   | { kind: 'history' }
-  /** Where to add a project (`project`) or link a folder of repos (`root`): this computer or a Coder workspace. */
+  /** Where to add a repo (`project`) or a workspace, a folder of repos (`root`): this computer or another machine. */
   | { kind: 'location-picker'; mode: 'project' | 'root' }
 
 export function tabKey(tab: EditorTab): string {
@@ -44,7 +44,7 @@ export function tabKey(tab: EditorTab): string {
 
 /** The location picker's heading and tab name. */
 export function pickerTitle(mode: 'project' | 'root'): string {
-  return mode === 'project' ? 'Add a repo' : 'Link a folder of repos'
+  return mode === 'project' ? 'Add a repo' : 'Add a workspace'
 }
 
 export function tabScope(tab: EditorTab): CompareScope | null {

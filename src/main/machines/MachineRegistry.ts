@@ -5,11 +5,11 @@ import { Git } from '../git/Git'
 import { WorktreeManager } from '../git/WorktreeManager'
 import { CommandError } from '../platform/runCommand'
 import { RepoScanner } from '../projects/RepoScanner'
-import { CoderMachine } from './CoderMachine'
+import { SshMachine } from './SshMachine'
 import { explainCliFailure, type CoderCli } from './CoderCli'
 import type { HostStore } from './HostStore'
 import type { FileMachine, Machine } from './Machine'
-import { connectSsh, type SshSession } from './SshSession'
+import { coderTunnel, connectSsh, type SshSession } from './SshSession'
 
 const IDLE_MS = 10 * 60 * 1000
 const START_POLL_MS = 3000
@@ -70,9 +70,11 @@ export interface MachineRegistryDeps {
   hosts: Pick<HostStore, 'get'>
   cli: CoderCli
   local: MachineTools
-  /** Opens the SSH session; defaults to SSH over `coder ssh --stdio`. */
+  /** Opens the SSH session of a server that isn't a Coder workspace. */
+  servers?: { open(host: Host): Promise<SshSession> }
+  /** Opens a Coder workspace's SSH session; defaults to SSH over `coder ssh --stdio`. */
   connect?: (host: Host) => Promise<SshSession>
-  /** Replaces the whole connection step (status checks still run): a local folder standing in for a workspace. */
+  /** Replaces the whole connection step (status checks still run): a local folder standing in for a Coder workspace. */
   connectTools?: (host: Host) => Promise<MachineTools>
   emit: (state: HostState) => void
   now?: () => number
@@ -106,7 +108,7 @@ export async function connectThroughCli(cli: CoderCli, host: Host): Promise<SshS
     })
   })
   exited.catch(() => {})
-  const connecting = connectSsh(Duplex.from({ readable: child.stdout!, writable: child.stdin! }))
+  const connecting = connectSsh(coderTunnel(Duplex.from({ readable: child.stdout!, writable: child.stdin! })))
   connecting.catch(() => {})
   let session: SshSession
   try {
@@ -127,7 +129,7 @@ export async function connectThroughCli(cli: CoderCli, host: Host): Promise<SshS
   return session
 }
 
-/** Hands out the tools for each machine and keeps one SSH connection per Coder workspace, opened on demand. */
+/** Hands out the tools for each machine and keeps one SSH connection per Coder workspace or server, opened on demand. */
 export class MachineRegistry {
   private readonly connections = new Map<string, Connection>()
   private readonly holds = new Map<string, number>()
@@ -143,7 +145,7 @@ export class MachineRegistry {
     this.timers = deps.timers ?? realTimers
   }
 
-  /** Local tools for null; for a workspace, checks it is running, then connects once and reuses the connection. */
+  /** Local tools for null; for another machine, connects once (to a Coder workspace only while it runs) and reuses the connection. */
   tools(hostId: string | null): Promise<MachineTools> {
     if (hostId === null) return Promise.resolve(this.deps.local)
     const existing = this.connections.get(hostId)
@@ -178,15 +180,16 @@ export class MachineRegistry {
   /** Starts a stopped workspace and waits until Coder reports it running. */
   async start(hostId: string): Promise<void> {
     const host = this.host(hostId)
+    if (host.kind !== 'coder') throw new Error(`Loom can't start ${host.label}. Turn it on, then try again.`)
     this.setState(hostId, 'starting', null)
     try {
-      await this.deps.cli.start(host.workspace)
+      await this.deps.cli.start(host.address)
       const deadline = this.now() + START_TIMEOUT_MS
       for (;;) {
         const status = await this.statusOf(host)
         if (status === 'running') break
-        if (status === 'failed') throw new Error(`${host.workspace} failed to start.`)
-        if (this.now() >= deadline) throw new Error(`${host.workspace} didn't start within 5 minutes.`)
+        if (status === 'failed') throw new Error(`${host.address} failed to start.`)
+        if (this.now() >= deadline) throw new Error(`${host.address} didn't start within 5 minutes.`)
         await new Promise<void>((resolve) => this.timers.setTimeout(resolve, START_POLL_MS))
       }
       this.setState(hostId, 'idle', null)
@@ -200,7 +203,7 @@ export class MachineRegistry {
   }
 
   private async statusOf(host: Host): Promise<CoderWorkspace['status'] | undefined> {
-    return (await this.deps.cli.workspaces()).find((item) => item.workspace === host.workspace)?.status
+    return (await this.deps.cli.workspaces()).find((item) => item.workspace === host.address)?.status
   }
 
   /** A job session keeps the host's connection open until the returned release is called. */
@@ -221,7 +224,22 @@ export class MachineRegistry {
     }
   }
 
-  /** Called when a workspace's connection drops on its own (not when Loom closes it). */
+  /** Whether a job session holds the machine's connection. */
+  inUse(hostId: string): boolean {
+    return this.holds.has(hostId)
+  }
+
+  /** Closes a machine's connection, if it has one, and forgets its state. */
+  disconnect(hostId: string): void {
+    const connection = this.connections.get(hostId)
+    this.connections.delete(hostId)
+    this.current.delete(hostId)
+    if (!connection) return
+    this.timers.clearTimeout(connection.idleTimer)
+    connection.session?.close()
+  }
+
+  /** Called when a machine's connection drops on its own (not when Loom closes it). */
   onConnectionLost(listener: (hostId: string) => void): void {
     this.lostListeners.push(listener)
   }
@@ -241,7 +259,7 @@ export class MachineRegistry {
 
   private host(hostId: string): Host {
     const host = this.deps.hosts.get(hostId)
-    if (!host) throw new Error('This workspace is no longer in Loom.')
+    if (!host) throw new Error('This machine is no longer in Loom.')
     return host
   }
 
@@ -249,15 +267,9 @@ export class MachineRegistry {
     const { host } = connection
     this.setState(host.id, 'connecting', null)
     try {
-      const status = await this.statusOf(host)
-      if (status === undefined) throw new Error(`${host.workspace} isn't one of your Coder workspaces.`)
-      if (status === 'stopped' || status === 'stopping') throw new WorkspaceStoppedError(host.id, host.workspace)
-      // Only a running workspace is connected to: a tunnel to any other could start or wake it without a click.
-      if (status === 'starting') throw new WorkspaceStartingError(host.workspace)
-      if (status === 'failed') throw new Error(`${host.workspace} failed in Coder. Check it there, then try again.`)
-      if (status !== 'running') throw new Error(`${host.workspace} isn't running. Check it in Coder, then try again.`)
-      const tools = this.deps.connectTools ? await this.deps.connectTools(host) : await this.openSession(connection)
-      if (!this.isCurrent(connection)) throw new Error(`The connection to ${host.workspace} was closed.`)
+      if (host.kind === 'coder') await this.requireRunning(host)
+      const tools = this.deps.connectTools && host.kind === 'coder' ? await this.deps.connectTools(host) : await this.openSession(connection)
+      if (!this.isCurrent(connection)) throw new Error(`The connection to ${nameOf(host)} was closed.`)
       connection.ready = true
       this.setState(host.id, 'connected', null)
       this.armIdle(connection)
@@ -274,12 +286,29 @@ export class MachineRegistry {
     }
   }
 
+  /** Only a running workspace is connected to. */
+  private async requireRunning(host: Host): Promise<void> {
+    const status = await this.statusOf(host)
+    if (status === undefined) throw new Error(`${host.address} isn't one of your Coder workspaces.`)
+    if (status === 'stopped' || status === 'stopping') throw new WorkspaceStoppedError(host.id, host.address)
+    // Only a running workspace is connected to: a tunnel to any other could start or wake it without a click.
+    if (status === 'starting') throw new WorkspaceStartingError(host.address)
+    if (status === 'failed') throw new Error(`${host.address} failed in Coder. Check it there, then try again.`)
+    if (status !== 'running') throw new Error(`${host.address} isn't running. Check it in Coder, then try again.`)
+  }
+
+  private connect(host: Host): Promise<SshSession> {
+    if (host.kind === 'coder') return this.deps.connect ? this.deps.connect(host) : connectThroughCli(this.deps.cli, host)
+    if (!this.deps.servers) return Promise.reject(new Error("Loom can't connect to servers here."))
+    return this.deps.servers.open(host)
+  }
+
   private async openSession(connection: Connection): Promise<MachineTools> {
     const { host } = connection
-    const session = await (this.deps.connect ?? ((target: Host) => connectThroughCli(this.deps.cli, target)))(host)
+    const session = await this.connect(host)
     connection.session = session
     session.onClose(() => this.lost(connection))
-    const machine = new CoderMachine(host, session)
+    const machine = new SshMachine(host.id, session)
     const home = await machine.homeDir()
     return machineTools(machine, machine.path.join(home, '.loom', 'worktrees'))
   }
@@ -289,7 +318,7 @@ export class MachineRegistry {
     if (!this.isCurrent(connection)) return
     this.connections.delete(connection.host.id)
     this.timers.clearTimeout(connection.idleTimer)
-    this.setState(connection.host.id, 'unreachable', `Lost the connection to ${connection.host.workspace}`)
+    this.setState(connection.host.id, 'unreachable', `Lost the connection to ${nameOf(connection.host)}`)
     for (const listener of this.lostListeners) listener(connection.host.id)
   }
 
@@ -315,6 +344,11 @@ export class MachineRegistry {
     this.current.set(hostId, state)
     this.deps.emit(state)
   }
+}
+
+/** A machine in a message: a Coder workspace in full, a server by the name you gave it. */
+export function nameOf(host: Host): string {
+  return host.kind === 'coder' ? host.address : host.label
 }
 
 function messageOf(error: unknown): string {

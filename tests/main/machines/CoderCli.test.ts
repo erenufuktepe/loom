@@ -81,7 +81,7 @@ describe('CoderCli other calls', () => {
 
   it('builds the stdio target with and without an agent', () => {
     const cli = new CoderCli(vi.fn())
-    const host = { id: 'h', kind: 'coder' as const, workspace: 'alice/dev', agent: null, label: 'dev' }
+    const host = { id: 'h', kind: 'coder' as const, address: 'alice/dev', agent: null, label: 'dev' }
     expect(cli.stdioTarget(host)).toBe('alice/dev')
     expect(cli.stdioTarget({ ...host, agent: 'gpu' })).toBe('alice/dev.gpu')
   })

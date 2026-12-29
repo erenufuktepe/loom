@@ -5,6 +5,10 @@ import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
 import { LoomDatabase } from '../../../src/main/db/LoomDatabase'
 
+/** The hosts table as it was before servers: Coder workspaces only. */
+const HOSTS = `CREATE TABLE hosts (id TEXT PRIMARY KEY, kind TEXT NOT NULL, workspace TEXT NOT NULL, agent TEXT,
+  label TEXT NOT NULL, created_at INTEGER NOT NULL, UNIQUE (kind, workspace, agent));`
+
 describe('LoomDatabase', () => {
   it('upgrades a version 1 database and keeps its jobs', () => {
     const file = join(mkdtempSync(join(tmpdir(), 'loom-db-')), 'loom.db')
@@ -23,7 +27,7 @@ describe('LoomDatabase', () => {
     const database = new LoomDatabase(file)
     const job = database.db.prepare('SELECT title, jira_key, turn_started_at, last_outcome FROM jobs').get()
     expect({ ...job }).toEqual({ title: 'Old job', jira_key: null, turn_started_at: null, last_outcome: null })
-    expect({ ...database.db.prepare('PRAGMA user_version').get() }).toEqual({ user_version: 13 })
+    expect({ ...database.db.prepare('PRAGMA user_version').get() }).toEqual({ user_version: 14 })
     database.close()
   })
 
@@ -50,7 +54,7 @@ describe('LoomDatabase', () => {
 
     const database = new LoomDatabase(file)
     const one = (sql: string) => ({ ...database.db.prepare(sql).get() })
-    expect(one('PRAGMA user_version')).toEqual({ user_version: 13 })
+    expect(one('PRAGMA user_version')).toEqual({ user_version: 14 })
     expect(one('SELECT id, root_id, hidden, host_id FROM projects')).toEqual({ id: 'p', root_id: 'r', hidden: 1, host_id: null })
     expect(one('SELECT id, host_id FROM project_roots')).toEqual({ id: 'r', host_id: null })
     expect(one('SELECT id, project_id FROM jobs')).toEqual({ id: 'j', project_id: 'p' })
@@ -71,12 +75,13 @@ describe('LoomDatabase', () => {
         created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, jira_key TEXT, worktree TEXT, turn_started_at INTEGER, last_outcome TEXT);
       INSERT INTO projects VALUES ('p', 'app', '/app', 1);
       INSERT INTO jobs (id, project_id, title, kind, status, created_at, updated_at) VALUES ('j', 'p', 'Old job', 'chat', 'idle', 1, 1);
+      ${HOSTS}
       PRAGMA user_version = 6;
     `)
     old.close()
 
     const database = new LoomDatabase(file)
-    expect({ ...database.db.prepare('PRAGMA user_version').get() }).toEqual({ user_version: 13 })
+    expect({ ...database.db.prepare('PRAGMA user_version').get() }).toEqual({ user_version: 14 })
     expect({ ...database.db.prepare('SELECT title, model, effort, mode FROM jobs').get() }).toEqual({
       title: 'Old job',
       model: 'opus',
@@ -102,6 +107,7 @@ describe('LoomDatabase', () => {
       INSERT INTO jobs (id, project_id, title, kind, status, created_at, updated_at, mode)
         VALUES ('new', 'p', 'New', 'chat', 'idle', 1, 1, 'acceptEdits');
       ${settings}
+      ${HOSTS}
       PRAGMA user_version = 7;
     `)
     old.close()
@@ -142,11 +148,12 @@ describe('LoomDatabase', () => {
       INSERT INTO jobs (id, project_id, title, kind, status, created_at, updated_at) VALUES ('chat', 'p', 'Fix it', 'chat', 'idle', 1, 1);
       INSERT INTO jobs (id, project_id, title, kind, status, created_at, updated_at, jira_key)
         VALUES ('card', 'p', 'APP-1 Login', 'chat', 'idle', 1, 1, 'APP-1');
+      ${HOSTS}
       PRAGMA user_version = 8;
     `)
     old.close()
     const database = new LoomDatabase(file)
-    expect({ ...database.db.prepare('PRAGMA user_version').get() }).toEqual({ user_version: 13 })
+    expect({ ...database.db.prepare('PRAGMA user_version').get() }).toEqual({ user_version: 14 })
     const rows = database.db.prepare('SELECT id, title, title_source FROM jobs ORDER BY id').all().map((row) => ({ ...row }))
     expect(rows).toEqual([
       { id: 'card', title: 'APP-1 Login', title_source: 'jira' },
@@ -167,6 +174,7 @@ describe('LoomDatabase', () => {
         ('plain', 'p', 'a', 'chat', 'idle', 1, 1, NULL, NULL),
         ('high', 'p', 'b', 'chat', 'idle', 1, 1, NULL, 'high'),
         ('haiku', 'p', 'c', 'chat', 'idle', 1, 1, 'haiku', NULL);
+      ${HOSTS}
       PRAGMA user_version = 10;
     `)
     old.close()
@@ -189,6 +197,9 @@ describe('LoomDatabase', () => {
       DROP TABLE chat_search;
       DROP TABLE chat_messages;
       ALTER TABLE jobs DROP COLUMN unread;
+      ALTER TABLE hosts DROP COLUMN identity_file;
+      ALTER TABLE hosts DROP COLUMN host_key;
+      ALTER TABLE hosts RENAME COLUMN address TO workspace;
       PRAGMA user_version = 11;
       INSERT INTO projects (id, name, path, created_at) VALUES ('p', 'app', '/app', 1);
       INSERT INTO jobs (id, project_id, title, kind, status, created_at, updated_at) VALUES ('j', 'p', 'Old', 'chat', 'idle', 1, 1);

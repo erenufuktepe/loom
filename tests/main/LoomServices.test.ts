@@ -87,7 +87,7 @@ describe('LoomServices general chat', () => {
     const root = services.projects.addRoot(base)
     const rootProject = await handlers['general.project'](root.id)
     expect(services.projects.get(rootProject)).toMatchObject({ path: base, name: `General · ${basename(base)}` })
-    await expect(handlers['general.project']('gone')).rejects.toThrow('no longer linked')
+    await expect(handlers['general.project']('gone')).rejects.toThrow('no longer in Loom')
 
     await handlers['jobs.create']({ projectId: id, kind: 'chat', prompt: 'Which repo has the cart code?' })
     await vi.waitFor(() => expect(calls).toHaveLength(1))
@@ -114,7 +114,7 @@ describe('LoomServices when a workspace connection drops', () => {
       onClose: (listener: () => void) => void closeListeners.push(listener),
     } satisfies SshSession
     const built = machinesFor(database, machineTools(machine, tmpdir()), { connect: () => Promise.resolve(session) })
-    const remote = built.hosts.add({ workspace: 'alice/dev', agent: null })
+    const remote = built.hosts.add({ address: 'alice/dev', agent: null })
     const services = new LoomServices({
       database,
       queryFn: fakeQuery().queryFn,

@@ -40,7 +40,7 @@ describe('LoomServices with a remote host', () => {
     const built = machinesFor(database, machineTools(machine, tmpdir()), { connectTools })
     coder = built.coder
     machines = built.machines
-    remote = built.hosts.add({ workspace: 'alice/dev', agent: 'main' })
+    remote = built.hosts.add({ address: 'alice/dev', agent: 'main' })
     services = new LoomServices({
       database,
       queryFn: query.queryFn,
@@ -143,7 +143,7 @@ describe('LoomServices with a remote host', () => {
     machines.closeAll()
     const added = join(home, 'new-repo')
     mkdirSync(join(added, '.git'), { recursive: true })
-    await services.connectWorkspaces(true)
+    await services.connectMachines(true)
     expect(machines.connected(remote.id)).toBe(true)
     expect((await handlers['projects.list']()).projects.map((p) => p.path)).toContain(added)
   })
@@ -153,11 +153,11 @@ describe('LoomServices with a remote host', () => {
     machines.closeAll()
     coder.workspaceStatus = 'stopped'
     const start = vi.spyOn(coder, 'start')
-    await services.connectWorkspaces(true)
+    await services.connectMachines(true)
     expect(machines.connected(remote.id)).toBe(false)
     expect(machines.states()).toContainEqual(expect.objectContaining({ hostId: remote.id, connection: 'stopped' }))
     const lists = coder.listCalls
-    await services.connectWorkspaces()
+    await services.connectMachines()
     expect(coder.listCalls).toBe(lists)
     expect(start).not.toHaveBeenCalled()
   })
@@ -166,13 +166,13 @@ describe('LoomServices with a remote host', () => {
     await addProject()
     machines.closeAll()
     connectTools.mockRejectedValue(new Error('no route'))
-    await services.connectWorkspaces()
-    await services.connectWorkspaces()
+    await services.connectMachines()
+    await services.connectMachines()
     expect(connectTools).toHaveBeenCalledTimes(2)
   })
 
   it('leaves workspaces without repos alone', async () => {
-    await services.connectWorkspaces(true)
+    await services.connectMachines(true)
     expect(coder.listCalls).toBe(0)
   })
 
@@ -266,7 +266,7 @@ describe('LoomServices with a remote host', () => {
     )
     expect(services.jobs.transcript(job.id).at(-1)?.item).toMatchObject({
       kind: 'error',
-      message: expect.stringContaining("Claude Code isn't installed in alice/dev."),
+      message: expect.stringContaining("Claude Code isn't installed on alice/dev."),
     })
   })
 
@@ -320,10 +320,10 @@ describe('LoomServices with a remote host', () => {
     await expect(handlers['coder.workspaces']()).resolves.toEqual([
       { workspace: 'alice/dev', status: 'running', agents: ['main'] },
     ])
-    const added = await handlers['hosts.add']({ workspace: 'alice/other', agent: null })
+    const added = await handlers['hosts.add']({ address: 'alice/other', agent: null })
     await addProject()
     const { hosts, states } = await handlers['hosts.list']()
-    expect(hosts.map((h) => h.workspace).sort()).toEqual(['alice/dev', 'alice/other'])
+    expect(hosts.map((h) => h.address).sort()).toEqual(['alice/dev', 'alice/other'])
     expect(states).toEqual([{ hostId: remote.id, connection: 'connected', message: null }])
     await handlers['hosts.remove'](added.id)
     expect((await handlers['hosts.list']()).hosts.map((h) => h.id)).toEqual([remote.id])

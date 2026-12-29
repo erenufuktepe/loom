@@ -28,7 +28,7 @@ const TAIL_BYTES = 1024 * 1024
 const MAX_FOLDER_NAME = 200
 
 /**
- * Reads Claude Code's title for a job's session, on this computer through the SDK and on a workspace from the
+ * Reads Claude Code's title for a job's session, on this computer through the SDK and on another machine from the
  * session's transcript file there. Any failure reads as no title: titles are a nicety, never an error.
  */
 export class SessionTitles {

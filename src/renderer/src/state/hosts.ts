@@ -29,7 +29,7 @@ export function hostLabel(hosts: Host[], hostId: string | null): string {
   return hosts.find((host) => host.id === hostId)?.label ?? hostId
 }
 
-/** Whether a view on this host shows the Start banner: the workspace is stopped, or starting after a click. */
+/** Whether a view on this host shows the Start banner: a Coder machine is stopped, or starting after a click. */
 export function needsStart(states: Record<string, HostState>, hostId: string | null): boolean {
   const connection = hostId === null ? undefined : states[hostId]?.connection
   return connection === 'stopped' || connection === 'starting'
@@ -44,7 +44,7 @@ const CONNECTION_TEXT: Record<HostConnection, string> = {
   unreachable: 'Unreachable',
 }
 
-/** A workspace connection's state in words; empty while idle (no connection open, nothing wrong). */
+/** A machine connection's state in words; empty while idle (no connection open, nothing wrong). */
 export function connectionText(connection: HostConnection): string {
   return CONNECTION_TEXT[connection]
 }

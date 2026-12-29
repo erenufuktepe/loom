@@ -33,13 +33,13 @@ export interface Project {
   name: string
   path: string
   createdAt: number
-  /** The linked folder this repo was found in; null for a project added on its own. */
+  /** The workspace this repo was found in; null for a project added on its own. */
   rootId: string | null
-  /** The Coder workspace the folder lives in; null for a folder on this machine. */
+  /** The machine the folder is on; null for this computer. */
   hostId: string | null
 }
 
-/** A folder whose git repos are all projects, rescanned at startup and on window focus. */
+/** A workspace: a folder whose git repos are all projects, rescanned at startup and on window focus. */
 export interface ProjectRoot {
   id: string
   name: string
@@ -49,14 +49,47 @@ export interface ProjectRoot {
   hostId: string | null
 }
 
-/** A Coder workspace that projects and linked folders can live on. */
+/** Another machine that projects and workspaces can live on: a Coder workspace, or a server of yours over SSH. */
 export interface Host {
   id: string
-  kind: 'coder'
-  workspace: string
+  kind: 'coder' | 'ssh'
+  /** Coder: `owner/name`. SSH: `name`, `user@name` or `user@name:port`, where a name can be one from ~/.ssh/config. */
+  address: string
+  /** Coder only: the agent to reach it through. */
   agent: string | null
   label: string
+  /** SSH only: the private key file to use; null for the usual ones. */
+  identityFile?: string | null
+  /** SSH only: the server key you trusted in Loom (type and fingerprint); null when known_hosts has it. */
+  hostKey?: string | null
 }
+
+/** A server to connect to. `password` and `passphrase` are stored encrypted once they work. */
+export interface ServerInput {
+  /** Changes this server instead of adding one. */
+  hostId?: string
+  address: string
+  /** Empty: the server's name. */
+  label: string
+  identityFile: string | null
+  password?: string
+  /** Opens the key file. */
+  passphrase?: string
+  /** The server key you just said yes to, as `unknown-key` or `changed-key` gave it. */
+  trust?: string
+}
+
+/** Why a server wasn't connected to, and what it takes. A result, since errors lose their fields over IPC. */
+export type ServerProblem =
+  /** Never connected to before: is this its key? */
+  | { kind: 'unknown-key'; fingerprint: string; message: string }
+  /** It shows another key than the one trusted in Loom. */
+  | { kind: 'changed-key'; fingerprint: string; message: string }
+  /** `password`: it takes one. `keyFile`: this key could work, but needs its passphrase. */
+  | { kind: 'sign-in'; user: string; password: boolean; keyFile: string | null; message: string }
+  | { kind: 'failed'; message: string }
+
+export type ServerResult = { ok: true; host: Host } | { ok: false; problem: ServerProblem }
 
 export type CoderStatus =
   | { state: 'ready'; url: string; username: string }
@@ -73,20 +106,19 @@ export interface CoderWorkspace {
 
 export type HostConnection = 'idle' | 'connecting' | 'connected' | 'stopped' | 'starting' | 'unreachable'
 
-/** A folder on a workspace, for adding a project or linking a folder of repos there. */
+/** A folder on another machine, for adding a project or a workspace there. */
 export interface RemoteFolder {
   hostId: string
   path: string
 }
 
-/** One folder's subfolders, for picking a folder on a workspace; `parent` is null at the root. */
+/** One folder's subfolders, for picking a folder on another machine; `parent` is null at the root. */
 export interface FolderListing {
   path: string
   parent: string | null
   folders: string[]
 }
 
-/** Where Loom's connection to a workspace stands; `message` says why for `stopped` and `unreachable`. */
 /** Kerberos on one machine: who kinit signs in as, whether a password is stored, and the current ticket. */
 export interface KerberosStatus {
   /** Null until set up. */
@@ -94,7 +126,7 @@ export interface KerberosStatus {
   hasPassword: boolean
   /** When Loom last got a ticket (ms). */
   renewedAt: number | null
-  /** The machine's ticket now, from klist; null when not read (a workspace Loom isn't connected to). */
+  /** The machine's ticket now, from klist; null when not read (a machine Loom isn't connected to). */
   ticket: KerberosTicket | null
 }
 
@@ -121,7 +153,7 @@ export interface KubeFile {
   error: string | null
 }
 
-/** A folder Loom lists kubeconfigs from. `files` is null when it wasn't read (a workspace that isn't connected). */
+/** A folder Loom lists kubeconfigs from. `files` is null when it wasn't read (a machine that isn't connected). */
 export interface KubeFolder {
   path: string
   files: KubeFile[] | null
@@ -148,6 +180,7 @@ export interface KerberosTicket {
   expiresAt: number | null
 }
 
+/** Where Loom's connection to a machine stands; `message` says why for `stopped` and `unreachable`. */
 export interface HostState {
   hostId: string
   connection: HostConnection
@@ -157,7 +190,7 @@ export interface HostState {
 export interface ProjectLists {
   projects: Project[]
   roots: ProjectRoot[]
-  /** Hidden projects general chats run in (a linked folder's top, or Loom's own folder); their jobs still show. */
+  /** Hidden projects general chats run in (a workspace's top, or Loom's own folder); their jobs still show. */
   general: Project[]
 }
 

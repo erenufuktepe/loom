@@ -33,7 +33,7 @@ const ID = /^[0-9a-f]{8}-[^\\/]+$/
 /**
  * The files sent with a job's messages, one folder per job outside any repo. Images stay on this computer (for the
  * conversation; Claude gets them in the message). Other files go to the job's machine: here, or
- * `~/.loom/attachments/<jobId>` on a workspace.
+ * `~/.loom/attachments/<jobId>` on another machine.
  */
 export class AttachmentStore {
   constructor(private readonly root: string) {}
@@ -45,7 +45,7 @@ export class AttachmentStore {
     return folder
   }
 
-  /** The job's folder on a workspace, created if needed. */
+  /** The job's folder on another machine, created if needed. */
   async remoteFolder(machine: Machine, jobId: string): Promise<string> {
     const folder = await remotePath(machine, jobId)
     await machine.exec('mkdir', ['-p', '-m', '700', folder])

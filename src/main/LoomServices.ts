@@ -21,6 +21,8 @@ import type {
   ProjectLists,
   ProjectRoot,
   RemoteFolder,
+  ServerInput,
+  ServerResult,
   RepoInfo,
   SaveResult,
   AuthState,
@@ -44,11 +46,13 @@ import { conversationFileName, conversationMarkdown } from './jobs/conversationM
 import { JobManager, type SessionContext } from './jobs/JobManager'
 import { JobStore } from './jobs/JobStore'
 import type { CoderCli } from './machines/CoderCli'
+import { parseAddress } from './machines/sshConfig'
+import { ServerProblemError, SshServers } from './machines/SshServers'
 import type { HostStore } from './machines/HostStore'
 import { KerberosService, type SecretValues } from './kerberos/KerberosService'
 import { KubeConfigService } from './kube/KubeConfigService'
 import type { Machine, ProcessMachine } from './machines/Machine'
-import type { MachineRegistry, MachineTools } from './machines/MachineRegistry'
+import { nameOf, type MachineRegistry, type MachineTools } from './machines/MachineRegistry'
 import { checkRemoteClaude, killStale, remoteSpawner, type RemoteClaude } from './machines/remoteClaude'
 import { mapLimit } from './platform/mapLimit'
 import { ProjectStore } from './projects/ProjectStore'
@@ -56,7 +60,7 @@ import { ChatChoicesSetting } from './settings/ChatChoicesSetting'
 import { SettingsStore } from './settings/SettingsStore'
 
 const RESCAN_INTERVAL_MS = 2000
-/** Linked folders scanned at once; each scan checks several repos at once itself. */
+/** Workspaces scanned at once; each scan checks several repos at once itself. */
 const MAX_SCANS = 4
 /** Window focus retries a workspace it couldn't connect to at most this often. */
 const RECONNECT_INTERVAL_MS = 60_000
@@ -83,10 +87,12 @@ export interface LoomServicesOptions {
   queryFn: QueryFn
   host: ServiceHost
   atlassian: { mcp: ToolCaller; auth: JiraAuth }
-  /** The tools for each project's machine: this computer, or the Coder workspace it lives on. */
+  /** The tools for each project's machine: this computer or another. */
   machines: MachineRegistry
   hosts: HostStore
   coder: CoderCli
+  /** Your own servers, over SSH. */
+  servers?: SshServers
   github?: GitHubService
   /** Claude Code's session titles; tests pass a fake. */
   titles?: Pick<SessionTitles, 'read' | 'rename'>
@@ -120,6 +126,7 @@ export class LoomServices {
   private readonly hosts: HostStore
   private readonly machines: MachineRegistry
   private readonly coder: CoderCli
+  private readonly servers: SshServers
   private readonly host: ServiceHost
   /** Jobs whose last message's files are being read to send it again. */
   private readonly retrying = new Set<string>()
@@ -132,6 +139,7 @@ export class LoomServices {
   private readonly externalSessions: Pick<ExternalSessions, 'list' | 'transcript'>
   private lastScanAt: number | null = null
   private scans = 0
+  /** When each machine was last tried by itself; Infinity: not again until you do something. */
   private readonly connectTriedAt = new Map<string, number>()
   /** Each workspace's Claude Code, checked once per run of Loom (a failed check is tried again). */
   private readonly remoteClaude = new Map<string, Promise<RemoteClaude>>()
@@ -142,6 +150,8 @@ export class LoomServices {
     this.machines = options.machines
     this.hosts = options.hosts
     this.coder = options.coder
+    const secrets = options.secrets ?? memorySecrets()
+    this.servers = options.servers ?? new SshServers({ secrets })
     this.titles = options.titles ?? new SessionTitles()
     this.now = options.now ?? Date.now
     this.standupFolder = options.standupFolder ?? join(tmpdir(), 'loom-standup')
@@ -155,7 +165,7 @@ export class LoomServices {
       })
     this.github = github ?? new GitHubService()
     this.settings = new SettingsStore(database)
-    this.kerberos = new KerberosService(this.settings, options.secrets ?? memorySecrets(), async (hostId) => {
+    this.kerberos = new KerberosService(this.settings, secrets, async (hostId) => {
       const { machine } = await this.machines.tools(hostId)
       if (!canSpawn(machine)) throw new Error("Loom can't run kinit on this machine.")
       return machine
@@ -211,7 +221,7 @@ export class LoomServices {
       ask: (jobId, toolName, input, title) => this.broker.ask(jobId, toolName, input, title),
     })
     this.machines.onConnectionLost((hostId) =>
-      this.manager.connectionLost(hostId, this.hosts.get(hostId)?.workspace ?? 'the workspace'),
+      this.manager.connectionLost(hostId, this.hostName(hostId)),
     )
   }
 
@@ -246,7 +256,7 @@ export class LoomServices {
       'kerberos.setup': (hostId, principal, password) => this.kerberos.setup(hostId, principal, password),
       'kerberos.renew': (hostId) => this.kerberos.renew(hostId),
       'kerberos.forget': (hostId) => Promise.resolve(this.kerberos.forget(hostId)),
-      // Listing never connects to a workspace; adding and saving do, like any other action on it.
+      // Listing never connects to another machine; adding and saving do, like any other action on it.
       'kube.list': (hostId) => this.kubeList(hostId),
       'kube.addFolder': (hostId, path) => this.kube.addFolder(hostId, path),
       'kube.removeFolder': (hostId, path) => {
@@ -259,10 +269,21 @@ export class LoomServices {
       'coder.workspaces': () => this.coder.workspaces(),
       'hosts.list': () => Promise.resolve({ hosts: this.hosts.list(), states: this.machines.states() }),
       'hosts.add': (input) => Promise.resolve(this.hosts.add(input)),
-      'hosts.remove': (hostId) => Promise.resolve(this.hosts.remove(hostId)),
+      'hosts.connect': (input) => this.connectServer(input),
+      'hosts.configured': () => Promise.resolve(this.servers.configured()),
+      'hosts.pickKeyFile': () => this.host.pickFile('Choose a private key'),
+      'hosts.reconnect': (hostId) => this.connectMachine(hostId),
+      'hosts.remove': (hostId) => {
+        this.hosts.remove(hostId)
+        this.machines.disconnect(hostId)
+        this.servers.forget(hostId)
+        this.kerberos.forget(hostId)
+        this.remoteClaude.delete(hostId)
+        return Promise.resolve()
+      },
       'hosts.start': async (hostId) => {
         await this.machines.start(hostId)
-        void this.connectWorkspace(hostId)
+        void this.connectMachine(hostId)
       },
       'hosts.browse': (hostId, path, showHidden = false) => this.browse(hostId, path, showHidden),
       'jobs.list': () => Promise.resolve(this.jobs.list()),
@@ -332,11 +353,11 @@ export class LoomServices {
   }
 
   private machineName(hostId: string | null): string {
-    return hostId === null ? 'this computer' : (this.hosts.get(hostId)?.label ?? 'a Coder workspace')
+    return hostId === null ? 'this computer' : (this.hosts.get(hostId)?.label ?? 'another machine')
   }
 
   /**
-   * The project a general chat runs in: the top of linked folder `rootId` (on its machine), or with null Loom's own
+   * The project a general chat runs in: the top of workspace `rootId` (on its machine), or with null Loom's own
    * folder on this computer.
    */
   private generalProject(rootId: string | null): string {
@@ -346,7 +367,7 @@ export class LoomServices {
       project = this.projects.generalProject(this.generalFolder, null)
     } else {
       const root = this.projects.getRoot(rootId)
-      if (!root) throw new Error('That folder is no longer linked.')
+      if (!root) throw new Error('That workspace is no longer in Loom.')
       project = this.projects.generalProject(root.path, root.hostId)
     }
     this.emitProjects()
@@ -368,9 +389,9 @@ export class LoomServices {
 
   /** The workspace's machine and its checked Claude Code. */
   private async remoteLaunch(hostId: string): Promise<{ machine: ProcessMachine; claude: RemoteClaude }> {
-    const label = this.requireHost(hostId).workspace
+    const label = nameOf(this.requireHost(hostId))
     const { machine } = await this.machines.tools(hostId)
-    if (!canSpawn(machine)) throw new Error(`Loom can't start Claude Code in ${label}.`)
+    if (!canSpawn(machine)) throw new Error(`Loom can't start Claude Code on ${label}.`)
     let claude = this.remoteClaude.get(hostId)
     if (!claude) {
       const checking = checkRemoteClaude(machine, label)
@@ -383,13 +404,13 @@ export class LoomServices {
     return { machine, claude: await claude }
   }
 
-  /** A probe on a workspace; each probe has its own pid file, so it never touches a job's. */
+  /** A probe on another machine; each probe has its own pid file, so it never touches a job's. */
   private async probeHost(hostId: string): Promise<{ on: ProbeHost; machine: ProcessMachine }> {
     const { machine, claude } = await this.remoteLaunch(hostId)
     return { machine, on: { hostId, spawn: remoteSpawner(machine, `probe-${randomUUID()}`, claude.path) } }
   }
 
-  /** Who Claude Code is logged in as, on this computer or in a workspace. */
+  /** Who Claude Code is logged in as, on this computer or on another machine. */
   private async checkAuth(hostId: string | null): Promise<AuthState> {
     if (hostId === null) return this.probe.auth(homedir())
     try {
@@ -485,7 +506,7 @@ export class LoomServices {
     if (project) await this.dropAttachments(job.id, project)
   }
 
-  /** Never connects to a workspace: one whose connection is gone keeps its copies. */
+  /** Never connects to another machine: one whose connection is gone keeps its copies. */
   private async dropAttachments(jobId: string, project: Project): Promise<void> {
     const remote = this.machines.connected(project.hostId) ? await this.remoteOf(project).catch(() => null) : null
     await this.attachments.remove(jobId, remote).catch(() => undefined)
@@ -535,7 +556,7 @@ export class LoomServices {
   }
 
   /**
-   * Deletes the job and its worktree (never its branch); asks first when that would lose edits. On a workspace that
+   * Deletes the job and its worktree (never its branch); asks first when that would lose edits. On another machine that
    * can't be reached (stopped, deleted, offline) only the job goes: its worktree is left there untouched.
    */
   private async removeJob(jobId: string): Promise<void> {
@@ -568,7 +589,7 @@ export class LoomServices {
   /** Clean worktrees go with the project; ones with uncommitted edits are left on disk. */
   private async removeProject(projectId: string): Promise<void> {
     const project = this.requireProject(projectId)
-    // A repo of a linked folder would come back on the next scan, so it's hidden instead, jobs and all.
+    // A repo of a workspace would come back on the next scan, so it's hidden instead, jobs and all.
     if (project.rootId) {
       // A hidden repo's jobs aren't listed, so a running one could wait on an approval nobody can see.
       const live = this.jobs.list().some((job) => job.projectId === projectId && isWorking(job.status))
@@ -578,7 +599,7 @@ export class LoomServices {
       return
     }
     const withWorktrees = this.jobs.list().filter((job) => job.projectId === projectId && job.worktree)
-    // A workspace that can't be reached keeps its worktrees, as if they had unsaved work.
+    // A machine that can't be reached keeps its worktrees, as if they had unsaved work.
     const tools = withWorktrees.length > 0 ? await this.toolsOf(project).catch(() => null) : null
     for (const job of withWorktrees) {
       if (!tools || !job.worktree) continue
@@ -658,13 +679,13 @@ export class LoomServices {
     }
   }
 
-  /** A local job's folder opens in the file manager; a workspace's opens in VS Code through the Coder extension. */
+  /** A local job's folder opens in the file manager; another machine's opens in VS Code through its Coder or Remote - SSH extension. */
   private async openFolder(jobId: string): Promise<void> {
     const job = this.requireJob(jobId)
     const project = this.requireProject(job.projectId)
     const folder = job.worktree?.path ?? project.path
     if (project.hostId === null) return this.host.openFolder(folder)
-    return this.host.openExternal(coderOpenUrl(this.requireHost(project.hostId), folder))
+    return this.host.openExternal(remoteOpenUrl(this.requireHost(project.hostId), folder))
   }
 
   private kubeList(hostId: string | null): Promise<KubeFolder[]> {
@@ -683,9 +704,44 @@ export class LoomServices {
     return { path: dir, parent: parent === dir ? null : parent, folders }
   }
 
+  private hostName(hostId: string): string {
+    const host = this.hosts.get(hostId)
+    return host ? nameOf(host) : 'the machine'
+  }
+
+  /** Adds or changes a server, only once Loom could sign in and work there. */
+  private async connectServer(input: ServerInput): Promise<ServerResult> {
+    const address = input.address.trim()
+    const stored = input.hostId === undefined ? this.hosts.server(address) : this.requireHost(input.hostId)
+    if (stored && stored.kind !== 'ssh') throw new Error(`${stored.label} is a Coder workspace.`)
+    const other = this.hosts.server(address)
+    if (other && other.id !== stored?.id) {
+      return { ok: false, problem: { kind: 'failed', message: `${address} is already in Loom as ${other.label}.` } }
+    }
+    if (stored && stored.address !== address && this.machines.inUse(stored.id)) {
+      const message = `A chat on ${stored.label} is still open. Loom closes it 10 minutes after its last answer.`
+      return { ok: false, problem: { kind: 'failed', message } }
+    }
+    try {
+      const { hostKey, secret } = await this.servers.check({ ...input, address }, stored)
+      const label = input.label.trim() || stored?.label || (parseAddress(address)?.host ?? address)
+      const host = this.hosts.saveServer({ address, label, identityFile: input.identityFile, hostKey }, stored?.id)
+      this.servers.remember(host.id, secret)
+      this.connectTriedAt.delete(host.id)
+      this.remoteClaude.delete(host.id)
+      // A connection jobs are using stays; the next one uses the new details.
+      if (!this.machines.inUse(host.id)) this.machines.disconnect(host.id)
+      void this.connectMachine(host.id)
+      return { ok: true, host }
+    } catch (error) {
+      if (error instanceof ServerProblemError) return { ok: false, problem: error.problem }
+      throw error
+    }
+  }
+
   private requireHost(hostId: string): Host {
     const host = this.hosts.get(hostId)
-    if (!host) throw new Error('This workspace is no longer in Loom.')
+    if (!host) throw new Error('This machine is no longer in Loom.')
     return host
   }
 
@@ -696,7 +752,7 @@ export class LoomServices {
   }
 
   /**
-   * Looks for new and deleted repos in every linked folder, and tells the window when its lists changed. Scans
+   * Looks for new and deleted repos in every workspace, and tells the window when its lists changed. Scans
    * within 2 s of the last one, or while one runs (a slow network folder), are skipped unless `force`, since window
    * focus fires often.
    */
@@ -714,7 +770,7 @@ export class LoomServices {
   }
 
   private async scanRoots(): Promise<void> {
-    // Focus rescans never connect to a workspace, let alone start one: only already open connections are used.
+    // Focus rescans never connect to another machine, let alone start one: only already open connections are used.
     const roots = this.projects.roots().filter((root) => this.machines.connected(root.hostId))
     // A workspace connection lost meanwhile keeps the root's projects, like a missing folder; local errors surface.
     const failure = await this.syncRoots(roots)
@@ -737,11 +793,11 @@ export class LoomServices {
   }
 
   /**
-   * Connects to the Coder workspaces your repos and linked folders are on, so they're ready without a click. Only a
-   * workspace Coder reports running is connected to (`MachineRegistry.tools` checks); a stopped one is never started.
+   * Connects to the machines your repos and workspaces are on, so they're ready without a click. Of Coder's, only one
+   * it reports running is connected to (`MachineRegistry.tools` checks); a stopped one is never started.
    * `retryAll` (app start) also re-checks stopped ones; on window focus they're left until you press Start.
    */
-  connectWorkspaces(retryAll = false): Promise<void> {
+  connectMachines(retryAll = false): Promise<void> {
     const hostIds = new Set<string>()
     for (const item of [...this.projects.list(), ...this.projects.roots()]) if (item.hostId) hostIds.add(item.hostId)
     const states = new Map(this.machines.states().map((state) => [state.hostId, state.connection]))
@@ -753,16 +809,17 @@ export class LoomServices {
       .filter((hostId) => retryAll || (!waiting.includes(states.get(hostId) ?? 'idle') && !recently(hostId)))
       .map((hostId) => {
         this.connectTriedAt.set(hostId, now)
-        return this.connectWorkspace(hostId)
+        return this.connectMachine(hostId)
       })
     return Promise.all(tries).then(() => undefined)
   }
 
-  /** Connects to one workspace, then picks up repos added to its linked folders meanwhile. Failures show as its state. */
-  private async connectWorkspace(hostId: string): Promise<void> {
+  /** Connects to one machine, then picks up repos added to its workspaces meanwhile. Failures show as its state. */
+  private async connectMachine(hostId: string): Promise<void> {
     try {
       await this.machines.tools(hostId)
-    } catch {
+    } catch (error) {
+      if (error instanceof ServerProblemError && error.needsYou) this.connectTriedAt.set(hostId, Infinity)
       return
     }
     await this.syncRoots(this.projects.roots().filter((root) => root.hostId === hostId))
@@ -778,7 +835,7 @@ export class LoomServices {
   }
 
   private async linkRoot(target?: RemoteFolder): Promise<ProjectRoot | null> {
-    const path = target ? await this.requireFolder(target) : await this.host.pickFolder('Link a folder of repos')
+    const path = target ? await this.requireFolder(target) : await this.host.pickFolder('Add a workspace: the folder that holds your repos')
     if (!path) return null
     const root = this.projects.addRoot(path, target?.hostId ?? null)
     await this.syncRoot(root)
@@ -856,12 +913,13 @@ function canSpawn(machine: Machine): machine is ProcessMachine {
   return typeof (machine as Partial<ProcessMachine>).spawn === 'function'
 }
 
-/** The VS Code link that opens `folder` in a Coder workspace through the Coder extension. */
-function coderOpenUrl(host: Host, folder: string): string {
-  const slash = host.workspace.indexOf('/')
+/** The VS Code link that opens `folder` on another machine, through the Coder or the Remote - SSH extension. */
+export function remoteOpenUrl(host: Host, folder: string): string {
+  if (host.kind === 'ssh') return `vscode://vscode-remote/ssh-remote+${encodeURIComponent(host.address)}${folder.split('/').map(encodeURIComponent).join('/')}`
+  const slash = host.address.indexOf('/')
   const params = [
-    `owner=${encodeURIComponent(host.workspace.slice(0, slash))}`,
-    `workspace=${encodeURIComponent(host.workspace.slice(slash + 1))}`,
+    `owner=${encodeURIComponent(host.address.slice(0, slash))}`,
+    `workspace=${encodeURIComponent(host.address.slice(slash + 1))}`,
     `folder=${encodeURIComponent(folder)}`,
   ]
   if (host.agent) params.push(`agent=${encodeURIComponent(host.agent)}`)

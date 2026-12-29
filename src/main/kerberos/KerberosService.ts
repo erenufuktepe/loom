@@ -15,7 +15,7 @@ const KINIT_TIMEOUT_MS = 30_000
 const OUTPUT_GRACE_MS = 500
 
 /**
- * Gets Kerberos tickets with `kinit` on this computer or a Coder workspace, with a password stored once (encrypted).
+ * Gets Kerberos tickets with `kinit` on this computer or another machine, with a password stored once (encrypted).
  * The password only ever goes to kinit's stdin: never an argument, an environment variable, a file or Claude.
  */
 export class KerberosService {
@@ -188,7 +188,7 @@ function missing(error: Error): boolean {
   return (error as { code?: unknown }).code === 'ENOENT'
 }
 
-const where = (hostId: string | null) => (hostId === null ? 'this computer' : 'the workspace')
+const where = (hostId: string | null) => (hostId === null ? 'this computer' : 'that machine')
 const machineKey = (hostId: string | null) => hostId ?? 'local'
 const principalKey = (hostId: string | null) => `kerberos.principal.${machineKey(hostId)}`
 const renewedKey = (hostId: string | null) => `kerberos.renewedAt.${machineKey(hostId)}`

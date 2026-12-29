@@ -39,6 +39,10 @@ const api: LoomApi = {
   hosts: {
     list: invoke('hosts.list'),
     add: invoke('hosts.add'),
+    connect: invoke('hosts.connect'),
+    configured: invoke('hosts.configured'),
+    pickKeyFile: invoke('hosts.pickKeyFile'),
+    reconnect: invoke('hosts.reconnect'),
     remove: invoke('hosts.remove'),
     start: invoke('hosts.start'),
     browse: invoke('hosts.browse'),

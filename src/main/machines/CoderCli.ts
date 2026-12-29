@@ -81,7 +81,7 @@ export class CoderCli {
   }
 
   stdioTarget(host: Host): string {
-    return host.agent ? `${host.workspace}.${host.agent}` : host.workspace
+    return host.agent ? `${host.address}.${host.agent}` : host.address
   }
 
   /**

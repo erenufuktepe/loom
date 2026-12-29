@@ -1,6 +1,6 @@
 import type { Duplex, Readable, Writable } from 'node:stream'
 import { promisify } from 'node:util'
-import { Client, type SFTPWrapper } from 'ssh2'
+import { Client, type ConnectConfig, type SFTPWrapper } from 'ssh2'
 
 /** One command running on the remote side. */
 export interface SshExec {
@@ -80,17 +80,25 @@ export function reuseChannel<T>(open: (onClosed: () => void) => Promise<T>): () 
   }
 }
 
-/** Adapts an ssh2 `Client` running over `sock` (the stdio of `coder ssh --stdio`). */
-export function connectSsh(sock: Duplex): Promise<SshSession> {
+/** SSH over the stdio of `coder ssh --stdio`, whose server is Coder's own: its key says nothing. */
+export function coderTunnel(sock: Duplex): ConnectConfig {
+  return { sock, username: 'coder', authHandler: SSH_AUTH, hostVerifier: () => true, keepaliveInterval: 15000 }
+}
+
+/** Connects an ssh2 `Client`, resolving once it is signed in. */
+export function connectSsh(config: ConnectConfig): Promise<SshSession> {
   return new Promise((resolve, reject) => {
     const client = new Client()
     const closeListeners: (() => void)[] = []
     let ready = false
     client.on('close', () => {
+      // Closed before it was signed in, without an error of its own.
+      reject(new Error('The connection was closed.'))
       closeListeners.forEach((listener) => listener())
     })
     client.on('error', (error) => {
-      if (!ready) reject(error)
+      // An agent that isn't running is only one way to sign in; the next one is tried.
+      if (!ready && error.level !== 'agent') reject(error)
     })
     client.on('ready', () => {
       ready = true
@@ -133,12 +141,6 @@ export function connectSsh(sock: Duplex): Promise<SshSession> {
         },
       })
     })
-    client.connect({
-      sock,
-      username: 'coder',
-      authHandler: SSH_AUTH,
-      hostVerifier: () => true,
-      keepaliveInterval: 15000,
-    })
+    client.connect(config)
   })
 }

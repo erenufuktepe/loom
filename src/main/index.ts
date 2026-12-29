@@ -24,6 +24,7 @@ import { HostStore } from './machines/HostStore'
 import { LocalMachine } from './machines/LocalMachine'
 import { MachineRegistry, machineTools } from './machines/MachineRegistry'
 import { fakeCoder } from './machines/fakeCoder'
+import { SshServers } from './machines/SshServers'
 import { registerHandlers } from './ipc/registerHandlers'
 import { AtlassianMcpClient } from './jira/AtlassianMcpClient'
 import { AtlassianOAuthProvider } from './jira/AtlassianOAuthProvider'
@@ -45,8 +46,8 @@ import icon from '../../resources/icon.png?asset'
 const OAUTH_CALLBACK_PORT = 47615
 // Same as appId in electron-builder.yml, so Windows groups the window and its notifications under Loom.
 const APP_ID = 'dev.loom.desktop'
-// The only external links main opens on its own: a workspace folder in VS Code's Coder extension.
-const CODER_VSCODE_PREFIX = 'vscode://coder.coder-remote/'
+// The only external links main opens on its own: a folder on another machine, in VS Code's Coder or Remote - SSH extension.
+const VSCODE_PREFIXES = ['vscode://coder.coder-remote/', 'vscode://vscode-remote/ssh-remote+']
 /** Quitting waits at most this long for sign-in tokens to reach the disk. */
 const SAVE_ON_QUIT_MS = 3000
 /** A page that crashes again within this time isn't reloaded: it would only crash in a loop. */
@@ -163,19 +164,21 @@ class LoomApp {
   private async createServices(database: LoomDatabase): Promise<LoomServices> {
     const userData = app.getPath('userData')
     const hosts = new HostStore(database)
+    const secrets = await SecretStore.open(join(userData, 'secrets.bin'), safeStorage)
+    this.secrets = secrets
+    const servers = new SshServers({ secrets })
     // Development only: a local folder stands in for a Coder workspace.
     const fake = !app.isPackaged && process.env.LOOM_FAKE_CODER_ROOT ? fakeCoder(process.env.LOOM_FAKE_CODER_ROOT) : null
     const coder = fake?.cli ?? new CoderCli()
     const machines = new MachineRegistry({
       hosts,
       cli: coder,
+      servers,
       local: machineTools(new LocalMachine(), join(userData, 'worktrees')),
       connectTools: fake?.connectTools,
       emit: (state) => this.emit({ type: 'host', state }),
     })
     this.machines = machines
-    const secrets = await SecretStore.open(join(userData, 'secrets.bin'), safeStorage)
-    this.secrets = secrets
     const callback = new OAuthCallbackServer(OAUTH_CALLBACK_PORT)
     const oauth = new AtlassianOAuthProvider(secrets, callback.redirectUrl, (url) => void shell.openExternal(url))
     const services = new LoomServices({
@@ -198,6 +201,7 @@ class LoomApp {
       machines,
       hosts,
       coder,
+      servers,
       claudeExecutable: claudeExecutable(app.isPackaged),
       secrets,
     })
@@ -205,11 +209,11 @@ class LoomApp {
     return services
   }
 
-  /** Linked folders pick up repos cloned since, and workspaces get connected: at start, then on every focus. */
+  /** Workspaces pick up repos cloned since, and other machines get connected: at start, then on every focus. */
   private refresh(atStart = false): void {
     const failed = (error: unknown) => this.log('Refreshing projects failed', error)
     this.services?.rescan(atStart).catch(failed)
-    void this.programs.then(() => this.services?.connectWorkspaces(atStart)).catch(failed)
+    void this.programs.then(() => this.services?.connectMachines(atStart)).catch(failed)
   }
 
   private createWindow(): BrowserWindow {
@@ -337,7 +341,7 @@ class LoomApp {
     return join(app.getPath('userData'), 'logs', 'main.log')
   }
 
-  private async pickFolder(title = 'Add a project folder'): Promise<string | null> {
+  private async pickFolder(title = 'Add a repo'): Promise<string | null> {
     const options = { title, properties: ['openDirectory' as const] }
     const result = this.window
       ? await dialog.showOpenDialog(this.window, options)
@@ -368,7 +372,7 @@ class LoomApp {
   }
 
   private async openExternal(url: string): Promise<void> {
-    if (!url.startsWith(CODER_VSCODE_PREFIX)) throw new Error('Loom only opens workspace folders in VS Code.')
+    if (!VSCODE_PREFIXES.some((prefix) => url.startsWith(prefix))) throw new Error('Loom only opens folders in VS Code.')
     await shell.openExternal(url)
   }
 
