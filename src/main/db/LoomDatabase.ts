@@ -1,4 +1,4 @@
-import { DatabaseSync } from 'node:sqlite'
+import { DatabaseSync, type StatementSync } from 'node:sqlite'
 
 const MIGRATIONS: readonly string[] = [
   `
@@ -121,11 +121,25 @@ const MIGRATIONS: readonly string[] = [
 
 export class LoomDatabase {
   readonly db: DatabaseSync
+  private readonly statements = new Map<string, StatementSync>()
 
   constructor(filename: string) {
     this.db = new DatabaseSync(filename)
-    this.db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;')
+    // NORMAL is safe with WAL: a power cut can lose the last writes but never corrupts, and commits don't wait for the disk.
+    this.db.exec(
+      'PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON;',
+    )
     this.migrate()
+  }
+
+  /** A prepared statement, kept for the next call with the same SQL. */
+  prepare(sql: string): StatementSync {
+    let statement = this.statements.get(sql)
+    if (!statement) {
+      statement = this.db.prepare(sql)
+      this.statements.set(sql, statement)
+    }
+    return statement
   }
 
   transaction<T>(work: () => T): T {

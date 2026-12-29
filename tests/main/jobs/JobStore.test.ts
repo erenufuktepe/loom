@@ -139,4 +139,17 @@ describe('JobStore', () => {
     new ProjectStore(database).remove(projectId)
     expect(store.get(job.id)).toBeNull()
   })
+
+  it('stores a list of items in order, or none when one cannot be stored', () => {
+    const job = newJob()
+    store.appendItems(job.id, [{ kind: 'user', text: 'a' }, { kind: 'assistant', text: 'b' }])
+    expect(store.transcript(job.id).map((entry) => entry.seq)).toEqual([1, 2])
+    const broken = { kind: 'user', text: 1n } as never
+    expect(() => store.appendItems(job.id, [{ kind: 'user', text: 'c' }, broken])).toThrow()
+    expect(store.transcript(job.id)).toHaveLength(2)
+  })
+
+  it('refuses to update a job that is gone', () => {
+    expect(() => store.update('nope', { title: 'x' })).toThrow('not found')
+  })
 })

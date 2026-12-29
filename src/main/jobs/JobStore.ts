@@ -108,7 +108,7 @@ export class JobStore {
       createdAt: at,
       updatedAt: at,
     }
-    this.database.db
+    this.database
       .prepare(
         `INSERT INTO jobs (id, project_id, title, title_source, kind, skill, jira_key, worktree, session_id, status, cost_usd,
            model, effort, mode, created_at, updated_at)
@@ -136,12 +136,12 @@ export class JobStore {
   }
 
   get(id: string): Job | null {
-    const row = this.database.db.prepare('SELECT * FROM jobs WHERE id = ?').get(id)
+    const row = this.database.prepare('SELECT * FROM jobs WHERE id = ?').get(id)
     return row ? toJob(row as unknown as JobRow) : null
   }
 
   list(): Job[] {
-    const rows = this.database.db.prepare('SELECT * FROM jobs ORDER BY updated_at DESC').all()
+    const rows = this.database.prepare('SELECT * FROM jobs ORDER BY updated_at DESC').all()
     return (rows as unknown as JobRow[]).map(toJob)
   }
 
@@ -149,19 +149,18 @@ export class JobStore {
     const keys = Object.keys(patch) as (keyof JobPatch)[]
     const assignments = [...keys.map((key) => `${COLUMNS[key]} = ?`), 'updated_at = ?']
     const values = [...keys.map((key) => patch[key] ?? null), this.now(), id]
-    this.database.db.prepare(`UPDATE jobs SET ${assignments.join(', ')} WHERE id = ?`).run(...values)
-    const job = this.get(id)
-    if (!job) throw new Error(`Job ${id} not found`)
-    return job
+    const row = this.database.prepare(`UPDATE jobs SET ${assignments.join(', ')} WHERE id = ? RETURNING *`).get(...values)
+    if (!row) throw new Error(`Job ${id} not found`)
+    return toJob(row as unknown as JobRow)
   }
 
   remove(id: string): void {
-    this.database.db.prepare('DELETE FROM jobs WHERE id = ?').run(id)
+    this.database.prepare('DELETE FROM jobs WHERE id = ?').run(id)
   }
 
   /** Jobs that were mid-turn when the app last quit have no live process any more: their turn counts as stopped. */
   resetInterrupted(): void {
-    this.database.db
+    this.database
       .prepare(
         `UPDATE jobs SET status = 'idle', last_outcome = 'stopped' WHERE status IN ('queued', 'running', 'needs-approval')`,
       )
@@ -169,7 +168,7 @@ export class JobStore {
   }
 
   appendItem(jobId: string, item: TranscriptItem): TranscriptEntry {
-    const row = this.database.db
+    const row = this.database
       .prepare(
         `INSERT INTO transcript_items (job_id, seq, json)
          VALUES (?, (SELECT COALESCE(MAX(seq), 0) + 1 FROM transcript_items WHERE job_id = ?), ?)
@@ -179,8 +178,15 @@ export class JobStore {
     return { seq: row.seq, item }
   }
 
+  /** All or none, in one commit. */
+  appendItems(jobId: string, items: TranscriptItem[]): void {
+    this.database.transaction(() => {
+      for (const item of items) this.appendItem(jobId, item)
+    })
+  }
+
   transcript(jobId: string): TranscriptEntry[] {
-    const rows = this.database.db
+    const rows = this.database
       .prepare('SELECT seq, json FROM transcript_items WHERE job_id = ? ORDER BY seq')
       .all(jobId) as unknown as { seq: number; json: string }[]
     return rows.map((row) => ({ seq: row.seq, item: JSON.parse(row.json) as TranscriptItem }))
