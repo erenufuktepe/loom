@@ -433,6 +433,27 @@ pre.msg.error-text {
 .tool-raw[open] summary {
   margin-bottom: 6px;
 }
+/* An approval on Home or in a Watch tile: each part scrolls by itself, so a long command never hides its options. */
+.ask-details {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+  overflow-y: auto;
+}
+.ask-details > * {
+  flex: none;
+  margin: 0;
+  background: var(--bg);
+}
+.ask-details > .tool-code,
+.ask-details > .tool-fields,
+.ask-details > .tool-plan,
+.ask-details .tool-file pre {
+  max-height: 150px;
+  overflow: auto;
+}
+
 /* What needs your answer. */
 .permission {
   display: flex;

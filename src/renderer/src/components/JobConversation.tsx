@@ -7,6 +7,7 @@ import { pendingToolIds } from '../state/pendingToolIds'
 import { useFind } from '../state/find'
 import { followsAfterScroll } from '../state/scroll'
 import { projectById, useLoom } from '../state/store'
+import { jobFolder } from '../state/toolView'
 import { conversationRows, toStep, type ConversationRow, type ToolResult } from '../state/toolSteps'
 import { AgentCard } from './AgentCard'
 import { SentAttachments } from './Attachments'
@@ -94,7 +95,7 @@ export function JobConversation({ jobId }: { jobId: string }) {
   const loading = useLoom((s) => s.loadingTranscripts[jobId] ?? false)
   const jobFocus = useLoom((s) => s.jobFocus)
   const finding = useFind((s) => s.jobId === jobId)
-  const root = job?.worktree?.root ?? project?.path ?? null
+  const root = jobFolder(job, project)
   const scroller = useRef<HTMLDivElement>(null)
 
   const count = entries?.length ?? 0

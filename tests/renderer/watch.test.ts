@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { PermissionRequest, TranscriptEntry } from '@shared/models'
+import type { TranscriptEntry } from '@shared/models'
 import {
-  askDetails,
   keepPlaces,
   swapWatched,
   tileLines,
@@ -68,19 +67,6 @@ describe('keepPlaces', () => {
     expect(keepPlaces(['a'], ['b', 'a'])).toEqual(['a', 'b'])
     expect(keepPlaces([], ['b', 'a'])).toEqual(['b', 'a'])
     expect(keepPlaces(['a'], [])).toEqual([])
-  })
-})
-
-describe('askDetails', () => {
-  const ask = (input: Record<string, unknown>) => ({ id: 'q', jobId: 'a', toolName: 'Bash', input }) as PermissionRequest
-
-  it('gives the whole command, then every other field but the description', () => {
-    const input = { command: 'npm ci\nnpm test', description: 'Run the tests', dangerouslyDisableSandbox: true, timeout: null }
-    expect(askDetails(ask(input))).toEqual({ main: 'npm ci\nnpm test', rest: 'dangerouslyDisableSandbox: true' })
-  })
-
-  it('lists the fields of a tool without a command, file or address', () => {
-    expect(askDetails(ask({ channel: 'general', tags: ['a'] }))).toEqual({ main: '', rest: 'channel: general\ntags: ["a"]' })
   })
 })
 

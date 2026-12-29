@@ -10,6 +10,7 @@ export const BoardView = lazyView(() => import('./BoardView').then((m) => m.Boar
 export const ReposView = lazyView(() => import('./ReposView').then((m) => m.ReposView))
 export const HistoryView = lazyView(() => import('./HistoryView').then((m) => m.HistoryView))
 export const LocationPicker = lazyView(() => import('./LocationPicker').then((m) => m.LocationPicker))
+export const Markdown = lazyView(() => import('./Markdown').then((m) => m.Markdown))
 export const CodeEditor = lazyView(() => import('./CodeEditor').then((m) => m.CodeEditor))
 export const DiffEditor = lazyView(() => import('./DiffEditor').then((m) => m.DiffEditor))
 

@@ -301,31 +301,9 @@ button.watch-tile-title:hover:not(:disabled) {
   color: var(--muted);
 }
 
-.watch-ask-details {
-  flex: 0 1 auto;
-  min-height: 34px;
-  max-height: 200px;
-  margin: 0;
-  padding: 7px 10px;
-  overflow-y: auto;
-  border-radius: var(--radius);
-  background: var(--warn-bg);
-  color: var(--warn-strong);
-  line-height: 1.5;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-.watch-ask-details:focus-visible {
-  outline: 1px solid var(--focus);
-}
-
-.watch-ask-details + .watch-ask-details {
-  color: var(--warn-text);
-}
-
-.watch-ask:has(.watch-ask-details + .watch-ask-details) {
-  min-height: 160px;
+.watch-ask .ask-details > :is(.tool-code, .tool-fields, .tool-plan),
+.watch-ask .tool-file pre {
+  max-height: 96px;
 }
 
 .watch-ask-actions {

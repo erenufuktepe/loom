@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { ToolBody as Body, ToolField, ToolView } from '../state/toolView'
 import type { DiffLine } from '../state/lineDiff'
-import { Markdown } from './Markdown'
+import { Markdown } from './views'
 
 /** Lines of a new file shown before you ask for the rest. */
 const FILE_LINES = 12

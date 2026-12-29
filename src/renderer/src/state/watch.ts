@@ -50,19 +50,6 @@ export function keepPlaces(places: string[], ids: string[]): string[] {
   return kept.length === places.length && kept.every((id, at) => id === places[at]) ? places : kept
 }
 
-/** All of what a permission request would do: the command, file or address itself, then its other fields. */
-export function askDetails(request: PermissionRequest): { main: string; rest: string } {
-  const { description: _shownAbove, ...input } = request.input
-  const key = ['command', 'file_path', 'path', 'url', 'pattern'].find((name) => {
-    const value = input[name]
-    return typeof value === 'string' && value.trim() !== ''
-  })
-  const rest = Object.entries(input)
-    .filter(([name, value]) => name !== key && value !== null && value !== undefined)
-    .map(([name, value]) => `${name}: ${typeof value === 'string' ? value : JSON.stringify(value)}`)
-  return { main: key ? (input[key] as string).trim() : '', rest: rest.join('\n') }
-}
-
 /** The lines without the tool steps that wait for your answer: the question below them says the same. */
 export function withoutAsked(lines: TileLine[], asks: PermissionRequest[]): TileLine[] {
   const asked = new Set(asks.map((request) => `${request.toolName} ${toolSummary(request.input)}`))

@@ -10,6 +10,7 @@ const loom = testApp('jobs', (app) => {
 const { sidebar, nav, jobRow, openJob, newChat, send, status } = actions(loom)
 
 const button = (name: string) => loom.page.getByRole('button', { name, exact: true })
+const item = (name: string) => loom.page.getByRole('menuitem', { name, exact: true })
 const said = (text: string) => loom.page.locator('.msg.assistant', { hasText: text })
 const unread = (title: string) => jobRow(title).getByRole('img', { name: 'Not opened yet' })
 
@@ -42,7 +43,7 @@ describe('jobs', () => {
     await send(title)
     await status('Waiting for your approval')
     await nav('Home').click()
-    const ask = loom.page.getByRole('alertdialog', { name: `${title}: allow Edit?` })
+    const ask = loom.page.getByRole('alertdialog', { name: `${title}: Edit index.ts?` })
     await ask.getByRole('button', { name: 'Allow', exact: true }).click()
     await unread(title).waitFor()
     await loom.stop()
@@ -61,8 +62,8 @@ describe('jobs', () => {
     await openJob('Subtract helper')
     const savePath = join(loom.folder, 'saved.md')
     await loom.answerDialogs({ savePath })
-    await button('More').click()
-    await button('Save conversation…').click()
+    await button('More for this job').click()
+    await item('Save conversation…').click()
     await expect.poll(() => existsSync(savePath) && readFileSync(savePath, 'utf8')).toContain('const x = add(1, 1)')
     const saved = readFileSync(savePath, 'utf8')
     expect(saved).toMatch(/^# Subtract helper\n\ndemo-app · /)
@@ -91,9 +92,9 @@ describe('jobs', () => {
     await expect.poll(() => changes.allTextContents()).toEqual([expect.stringContaining('NOTES.md')])
 
     const remove = async () => {
-      await button('More').click()
-      await button('Delete job').click()
-      await button('Click again to delete').click()
+      await button('More for this job').click()
+      await item('Delete job').click()
+      await item('Click again to delete').click()
     }
     await loom.answerDialogs({ yes: false })
     await remove()

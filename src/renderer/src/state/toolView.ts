@@ -1,4 +1,4 @@
-import type { PermissionRequest } from '@shared/models'
+import type { Job, PermissionRequest, Project } from '@shared/models'
 import { toolSummary } from '@shared/toolSummary'
 import { lineDiff, type DiffLine } from './lineDiff'
 
@@ -126,6 +126,11 @@ function questionOf(name: string, { body }: ToolView, title: string | undefined)
   if (title?.trim()) return title.trim()
   const { label, server } = toolName(name)
   return server ? `Use “${label}” from ${server}?` : `Allow ${label}?`
+}
+
+/** The folder Claude works in, for shorter paths. */
+export function jobFolder(job: Job | undefined, project: Project | null | undefined): string | null {
+  return job?.worktree?.root ?? project?.path ?? null
 }
 
 /** One line for a tool call's row: what it works on, with paths from the job's folder. */

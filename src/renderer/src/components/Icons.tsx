@@ -139,14 +139,6 @@ export const CheckIcon = (p: Props) => (
   </Icon>
 )
 
-export const MoreIcon = (p: Props) => (
-  <Icon {...p}>
-    <circle cx="5" cy="12" r="1" />
-    <circle cx="12" cy="12" r="1" />
-    <circle cx="19" cy="12" r="1" />
-  </Icon>
-)
-
 export const ExternalIcon = (p: Props) => (
   <Icon {...p}>
     <path d="M8 16L17 7M9 7h8v8" />

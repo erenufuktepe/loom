@@ -9,8 +9,8 @@ import { agentsLabel, crewFigures } from '../state/agents'
 import { canRetry, jobLabel } from '../state/jobLabel'
 import { projectColour } from '../state/projectColour'
 import { projectById, useLoom, visibleIds } from '../state/store'
+import { approvalView, jobFolder } from '../state/toolView'
 import {
-  askDetails,
   keepPlaces,
   tileLines,
   watchCandidates,
@@ -24,6 +24,7 @@ import { ChevronIcon, CloseIcon, PlusIcon } from './Icons'
 import { Menu, MenuItem } from './Menu'
 import { EmptyState, PageHead } from './Page'
 import { StatusDot } from './StatusDot'
+import { ToolDetails } from './ToolBody'
 import { AgentCrew } from './theme/AgentCrew'
 import { WorkingIndicator } from './theme/WorkingIndicator'
 
@@ -172,7 +173,7 @@ function WatchTile({ job, others, alone, roomy }: { job: Job; others: Job[]; alo
         )}
       </div>
       {asks.map((request) => (
-        <TileAsk key={request.id} request={request} />
+        <TileAsk key={request.id} job={job} request={request} />
       ))}
       <TileReply job={job} />
     </section>
@@ -332,32 +333,24 @@ function TileReply({ job }: { job: Job }) {
   )
 }
 
-function TileAsk({ request }: { request: PermissionRequest }) {
+function TileAsk({ job, request }: { job: Job; request: PermissionRequest }) {
   const respond = useLoom((s) => s.respond)
-  const { main, rest } = askDetails(request)
-  const about = request.description ?? (typeof request.input.description === 'string' ? request.input.description : null)
+  const project = useLoom((s) => projectById(s, job.projectId))
+  const view = approvalView(request, jobFolder(job, project))
   return (
-    <div className="watch-ask" role="group" aria-label={`Allow ${request.toolName}?`}>
+    <div className="watch-ask" role="group" aria-label={view.question}>
       <p className="watch-ask-head">
-        <strong>{request.title ?? `Allow ${request.toolName}?`}</strong>
-        {about && <span>{about}</span>}
+        <strong>{view.question}</strong>
+        {view.note && <span>{view.note}</span>}
       </p>
-      {/* Focusable, so a long one can be scrolled by keyboard; apart, so a long command never hides its options. */}
-      {[main, rest].map(
-        (text, at) =>
-          text && (
-            <pre key={at} className="watch-ask-details" tabIndex={0} aria-label={at === 0 ? 'What it would do' : 'With'}>
-              {text}
-            </pre>
-          ),
-      )}
+      <div className="ask-details">
+        <ToolDetails view={view} input={request.input} />
+      </div>
       <div className="watch-ask-actions">
         <button className="primary" onClick={() => void respond(request.id, 'allow')}>
           Allow
         </button>
-        <button onClick={() => void respond(request.id, 'allow-session')} title={`Allow ${request.toolName} for the rest of this job`}>
-          For this job
-        </button>
+        {view.allowAll && <button onClick={() => void respond(request.id, 'allow-session')}>{view.allowAll}</button>}
         <button className="ghost" onClick={() => void respond(request.id, 'deny')}>
           Deny
         </button>

@@ -1,13 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import type { JiraCard, Job, PermissionRequest } from '@shared/models'
+import type { JiraCard, Job } from '@shared/models'
 import {
-  approvalText,
   homeHeadline,
   homeJiraCards,
   homeSections,
   jobForCard,
   nextNeedingYou,
-  permissionSummary,
   RECENT_MS,
   sidebarGroups,
   startRepos,
@@ -84,53 +82,6 @@ describe('sidebarGroups', () => {
   it('keeps Recent to the limit', () => {
     const jobs = Array.from({ length: 5 }, (_, i) => fakeJob(`j${i}`, { updatedAt: i }))
     expect(sidebarGroups(jobs, visible, NOW, 3).recent.map((job) => job.id)).toEqual(['j4', 'j3', 'j2'])
-  })
-})
-
-describe('permissionSummary', () => {
-  const request = (input: Record<string, unknown>, description?: string): PermissionRequest => ({
-    id: 'r',
-    jobId: 'j',
-    toolName: 'Bash',
-    input,
-    description,
-  })
-
-  it('shows the command, file or path first', () => {
-    expect(permissionSummary(request({ description: 'Run tests', command: 'npm test\nmore' }))).toBe('npm test')
-    expect(permissionSummary(request({ file_path: '/repo/a.ts', content: 'x' }))).toBe('/repo/a.ts')
-  })
-
-  it('falls back to the first text, then the description', () => {
-    expect(permissionSummary(request({ query: '  find it ' }))).toBe('find it')
-    expect(permissionSummary(request({ count: 3 }, 'Something'))).toBe('Something')
-    expect(permissionSummary(request({}))).toBe('')
-  })
-})
-
-describe('approvalText', () => {
-  const ask = (toolName: string, input: Record<string, unknown>, extra: Partial<PermissionRequest> = {}) =>
-    approvalText({ id: 'r', jobId: 'j', toolName, input, ...extra })
-
-  it('shows the whole command and why Claude wants it', () => {
-    expect(ask('Bash', { command: 'set -e\nnpm test\n', description: 'Run tests' })).toEqual({
-      what: 'Run a command',
-      detail: 'set -e\nnpm test',
-      reason: 'Run tests',
-    })
-    expect(ask('Bash', { command: 'ls', dangerouslyDisableSandbox: true }).what).toBe('Run a command outside the sandbox')
-  })
-
-  it('names the file an edit is for', () => {
-    expect(ask('Edit', { file_path: 'src/a.ts', old_string: 'x' })).toEqual({ what: 'Edit a file', detail: 'src/a.ts', reason: null })
-  })
-
-  it("lists everything another tool was given, and prefers Claude Code's own title", () => {
-    expect(ask('mcp__x__remove', { path: '/a', recursive: true })).toMatchObject({
-      what: 'Use mcp__x__remove',
-      detail: 'path: /a\nrecursive: true',
-    })
-    expect(ask('constructor', {}, { title: 'Do it?' })).toEqual({ what: 'Do it?', detail: '', reason: null })
   })
 })
 

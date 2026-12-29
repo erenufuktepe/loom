@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
 import type { JiraCard, Job, PermissionRequest } from '@shared/models'
-import { approvalText, homeHeadline, homeJiraCards, homeSections, jobForCard, whenText } from '../state/home'
+import { homeHeadline, homeJiraCards, homeSections, jobForCard, whenText } from '../state/home'
 import { projectDisplayName } from '../state/history'
 import { hostLabel } from '../state/hosts'
 import { withAgents } from '../state/agents'
@@ -8,6 +8,7 @@ import { jobLabel } from '../state/jobLabel'
 import { homePullRequests } from '../state/prBadges'
 import { projectColour } from '../state/projectColour'
 import { projectById, useLoom } from '../state/store'
+import { approvalView, jobFolder } from '../state/toolView'
 import { useNow } from '../state/useNow'
 import { ConfirmButton } from './ConfirmButton'
 import { Elapsed } from './Elapsed'
@@ -16,6 +17,7 @@ import { CheckIcon, PlayIcon } from './Icons'
 import { PageHead } from './Page'
 import { StandupPanel } from './StandupPanel'
 import { StatusDot } from './StatusDot'
+import { ToolDetails } from './ToolBody'
 import { WorkingIndicator } from './theme/WorkingIndicator'
 import { WorkingBar } from './theme/WorkingBar'
 import { rowDelay } from '../state/theme'
@@ -163,9 +165,10 @@ function AskCard({ job, request }: { job: Job; request: PermissionRequest | null
   const respond = useLoom((s) => s.respond)
   const openJob = useLoom((s) => s.openJob)
   const repo = useRepo(job)
-  const ask = request && approvalText(request)
+  const project = useLoom((s) => projectById(s, job.projectId))
+  const ask = request && approvalView(request, jobFolder(job, project))
   return (
-    <div className="home-ask" role="alertdialog" aria-label={`${job.title}: allow ${request?.toolName ?? 'tool'}?`}>
+    <div className="home-ask" role="alertdialog" aria-label={ask ? `${job.title}: ${ask.question}` : job.title}>
       <div className="home-ask-text">
         <span className="home-ask-job">
           <strong>{job.title}</strong>
@@ -176,15 +179,12 @@ function AskCard({ job, request }: { job: Job; request: PermissionRequest | null
         {ask && (
           <>
             <span className="home-ask-what">
-              {ask.what}
-              {ask.reason && <span className="home-meta"> · {ask.reason}</span>}
+              {ask.question}
+              {ask.note && <span className="home-meta"> {ask.note}</span>}
             </span>
-            {ask.detail && (
-              // Focusable, so a long command scrolls from the keyboard.
-              <pre className="home-command" tabIndex={0} aria-label={ask.what}>
-                {ask.detail}
-              </pre>
-            )}
+            <div className="ask-details">
+              <ToolDetails view={ask} input={request.input} />
+            </div>
           </>
         )}
       </div>
@@ -194,9 +194,7 @@ function AskCard({ job, request }: { job: Job; request: PermissionRequest | null
             <button className="primary" onClick={() => void respond(request.id, 'allow')}>
               Allow
             </button>
-            <button onClick={() => void respond(request.id, 'allow-session')} title={`Allow ${request.toolName} for the rest of this job`}>
-              Allow for this job
-            </button>
+            {ask?.allowAll && <button onClick={() => void respond(request.id, 'allow-session')}>{ask.allowAll}</button>}
             <button onClick={() => void respond(request.id, 'deny')}>Deny</button>
           </>
         )}

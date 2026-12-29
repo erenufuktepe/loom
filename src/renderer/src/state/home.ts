@@ -1,4 +1,4 @@
-import type { JiraCard, Job, PermissionRequest } from '@shared/models'
+import type { JiraCard, Job } from '@shared/models'
 
 /** Finished and failed jobs stay on Home and in the sidebar's Recent this long after their last turn. */
 export const RECENT_MS = 24 * 60 * 60_000
@@ -47,47 +47,6 @@ export function sidebarGroups(jobs: Job[], visibleProjectIds: Set<string>, now: 
 export function nextNeedingYou(needsYou: Job[], currentId: string | null): Job | null {
   const at = needsYou.findIndex((job) => job.id === currentId)
   return needsYou[(at + 1) % needsYou.length] ?? null
-}
-
-/** One line saying what a permission request would do: the command, the file, or the first text it was given. */
-export function permissionSummary(request: PermissionRequest): string {
-  const input = request.input
-  for (const key of ['command', 'file_path', 'path', 'url', 'pattern']) {
-    const value = input[key]
-    if (typeof value === 'string' && value.trim()) return value.trim().split('\n')[0] ?? ''
-  }
-  const first = Object.values(input).find((value): value is string => typeof value === 'string' && value.trim() !== '')
-  return first?.trim().split('\n')[0] ?? request.description ?? ''
-}
-
-/** An approval in full, for Home: what Claude wants to do, everything it would act on, and Claude's own reason. */
-export interface ApprovalText {
-  what: string
-  detail: string
-  reason: string | null
-}
-
-/** Claude Code's own tools: what they do, and the one input that says to what. */
-const KNOWN_TOOLS: Record<string, [what: string, key: string]> = {
-  Bash: ['Run a command', 'command'],
-  PowerShell: ['Run a command', 'command'],
-  Read: ['Read a file', 'file_path'],
-  Write: ['Write a file', 'file_path'],
-  Edit: ['Edit a file', 'file_path'],
-  MultiEdit: ['Edit a file', 'file_path'],
-  NotebookEdit: ['Edit a notebook', 'notebook_path'],
-  WebFetch: ['Open a web page', 'url'],
-  WebSearch: ['Search the web', 'query'],
-}
-
-/** Any other tool lists all its input: nothing it was given stays out of sight before you allow it. */
-export function approvalText({ toolName, title, description, input }: PermissionRequest): ApprovalText {
-  const [what, key] = (Object.hasOwn(KNOWN_TOOLS, toolName) ? KNOWN_TOOLS[toolName] : undefined) ?? [`Use ${toolName}`, '']
-  const value = input[key]
-  const reason = description ?? (key === 'command' && typeof input.description === 'string' ? input.description : null)
-  const all = Object.entries(input).map(([name, given]) => `${name}: ${typeof given === 'string' ? given : JSON.stringify(given)}`)
-  const outside = input.dangerouslyDisableSandbox === true ? ' outside the sandbox' : ''
-  return { what: `${title ?? what}${outside}`, detail: typeof value === 'string' && value.trim() ? value.trim() : all.join('\n'), reason }
 }
 
 /** Home's heading: what waits on you first, then what runs; a queued job isn't working yet. */

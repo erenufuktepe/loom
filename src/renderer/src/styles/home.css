@@ -151,18 +151,6 @@
   font-weight: 600;
   color: var(--text-strong);
 }
-.home-command {
-  margin: 0;
-  max-height: 30vh;
-  overflow: auto;
-  padding: 7px 10px;
-  border-radius: var(--radius);
-  background: var(--bg);
-  color: var(--text-strong);
-  line-height: 1.5;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
 .home-ask-actions {
   display: flex;
   flex-wrap: wrap;
