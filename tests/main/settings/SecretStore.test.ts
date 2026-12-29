@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -28,6 +28,16 @@ describe('SecretStore', () => {
     await store.flush()
     const reopened = await SecretStore.open(file, xorEncryptor())
     expect([reopened.get('a'), reopened.get('b')]).toEqual([2, undefined])
+  })
+
+  it('replaces the file whole, and says while a change is on its way', async () => {
+    const store = await SecretStore.open(file, xorEncryptor())
+    expect(store.saving).toBe(false)
+    store.set('a', 1)
+    expect(store.saving).toBe(true)
+    await store.flush()
+    expect(store.saving).toBe(false)
+    expect(readdirSync(dir)).toEqual(['secrets.bin'])
   })
 
   it('treats an unreadable file as empty', async () => {

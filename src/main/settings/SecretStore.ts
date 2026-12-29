@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
-import { writeFile } from 'node:fs/promises'
+import { rename, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 
 /** Electron's safeStorage in production (Keychain / DPAPI); a fake in tests. */
@@ -16,6 +16,7 @@ export interface Encryptor {
  */
 export class SecretStore {
   private writing: Promise<void> = Promise.resolve()
+  private pending = 0
 
   private constructor(
     private readonly file: string,
@@ -64,6 +65,11 @@ export class SecretStore {
     rmSync(this.file, { force: true })
   }
 
+  /** A change is still on its way to disk. */
+  get saving(): boolean {
+    return this.pending > 0
+  }
+
   /** Resolves once every change so far is on disk. */
   flush(): Promise<void> {
     return this.writing
@@ -71,11 +77,18 @@ export class SecretStore {
 
   private persist(): void {
     const snapshot = JSON.stringify(this.values)
+    this.pending++
     this.writing = this.writing
       .then(async () => {
         mkdirSync(dirname(this.file), { recursive: true })
-        await writeFile(this.file, await this.encryptor.encryptStringAsync(snapshot), { mode: 0o600 })
+        // Renamed into place: a half-written file can't be decrypted, and would lose every sign-in.
+        const partial = `${this.file}.tmp`
+        const encrypted = await this.encryptor.encryptStringAsync(snapshot)
+        await writeFile(partial, encrypted, { mode: 0o600 })
+        // Windows refuses to replace a file another program (a virus scanner) has open; writing it still works.
+        await rename(partial, this.file).catch(() => writeFile(this.file, encrypted, { mode: 0o600 }))
       })
       .catch((error: unknown) => console.error('Could not save sign-in tokens:', error))
+      .finally(() => this.pending--)
   }
 }
