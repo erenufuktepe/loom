@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest'
 import type { JiraCard } from '@shared/models'
-import { boardColumns, boardGroups, dropAction, withCardIn, type BoardColumn } from '../../src/renderer/src/state/board'
+import {
+  boardColumns,
+  boardGroups,
+  dropAction,
+  priorityMark,
+  seenStatuses,
+  typeMark,
+  withCardIn,
+  type BoardColumn,
+} from '../../src/renderer/src/state/board'
 
 const card = (key: string, status: string, stage: JiraCard['stage']) => ({ key, status, stage }) as JiraCard
 
@@ -116,6 +125,47 @@ describe('withCardIn', () => {
     expect(withCardIn(cards, 'A-1', { status: 'Done', stage: 'done' })).toEqual([
       card('A-1', 'Done', 'done'),
       card('A-2', 'To Do', 'todo'),
+    ])
+  })
+})
+
+describe('seenStatuses', () => {
+  it('keeps the column of a status whose last card left, empty', () => {
+    const seen = seenStatuses([], [card('A-1', 'To Do', 'todo'), card('A-2', 'Blocked', 'in-progress')])
+    const columns = boardColumns([card('A-1', 'To Do', 'todo'), card('A-2', 'Done', 'done')], seenStatuses(seen, []))
+    expect(columns.map(({ name, status, cards }) => [name, status, cards.length])).toEqual([
+      ['Ready', 'To Do', 1],
+      ['Blocked', 'Blocked', 0],
+      ['Done', 'Done', 1],
+    ])
+  })
+
+  it('still sends a dropped card to the status most cards of the column are in', () => {
+    const seen = seenStatuses([], [card('A-1', 'Closed', 'done')])
+    expect(boardColumns([card('A-2', 'Done', 'done')], seen)[0]).toMatchObject({ status: 'Done', statuses: ['Done', 'Closed'] })
+  })
+})
+
+describe('card marks', () => {
+  it('tells types by name', () => {
+    expect(['Bug', 'User Story', 'Epic', 'Sub-task', 'Spike', null].map(typeMark)).toEqual([
+      'bug',
+      'story',
+      'epic',
+      'subtask',
+      'task',
+      'task',
+    ])
+  })
+
+  it('knows the common priorities, and none for a name of the team\'s own', () => {
+    expect(['Blocker', 'High', 'Medium', 'Lowest', 'P7', null].map(priorityMark)).toEqual([
+      'highest',
+      'high',
+      'medium',
+      'low',
+      null,
+      null,
     ])
   })
 })

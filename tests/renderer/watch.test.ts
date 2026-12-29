@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest'
-import type { TranscriptEntry } from '@shared/models'
-import { tileLines, toggleWatched, watchCandidates, watchedJobs } from '../../src/renderer/src/state/watch'
+import type { PermissionRequest, TranscriptEntry } from '@shared/models'
+import {
+  askDetails,
+  keepPlaces,
+  swapWatched,
+  tileLines,
+  toggleWatched,
+  watchCandidates,
+  watchedJobs,
+  withoutAsked,
+} from '../../src/renderer/src/state/watch'
 import { fakeJob } from '../fixtures'
 
 describe('watchCandidates', () => {
@@ -37,6 +46,56 @@ describe('toggleWatched', () => {
   })
 })
 
+describe('swapWatched', () => {
+  it('puts the job in the other one\'s place, once', () => {
+    expect(swapWatched(['a', 'b', 'c'], 'b', 'd')).toEqual(['a', 'd', 'c'])
+    expect(swapWatched(['a', 'b', 'c'], 'b', 'a')).toEqual(['a', 'c'])
+  })
+})
+
+describe('keepPlaces', () => {
+  it('leaves tiles where they are when the jobs change order', () => {
+    const places = ['a', 'b', 'c']
+    expect(keepPlaces(places, ['c', 'a', 'b'])).toBe(places)
+  })
+
+  it('puts a new job in the place that came free', () => {
+    expect(keepPlaces(['a', 'b', 'c', 'd'], ['e', 'a', 'c', 'd'])).toEqual(['a', 'e', 'c', 'd'])
+  })
+
+  it('closes the gap when there are fewer, and adds at the end when there are more', () => {
+    expect(keepPlaces(['a', 'b', 'c'], ['a', 'c'])).toEqual(['a', 'c'])
+    expect(keepPlaces(['a'], ['b', 'a'])).toEqual(['a', 'b'])
+    expect(keepPlaces([], ['b', 'a'])).toEqual(['b', 'a'])
+    expect(keepPlaces(['a'], [])).toEqual([])
+  })
+})
+
+describe('askDetails', () => {
+  const ask = (input: Record<string, unknown>) => ({ id: 'q', jobId: 'a', toolName: 'Bash', input }) as PermissionRequest
+
+  it('gives the whole command, then every other field but the description', () => {
+    const input = { command: 'npm ci\nnpm test', description: 'Run the tests', dangerouslyDisableSandbox: true, timeout: null }
+    expect(askDetails(ask(input))).toEqual({ main: 'npm ci\nnpm test', rest: 'dangerouslyDisableSandbox: true' })
+  })
+
+  it('lists the fields of a tool without a command, file or address', () => {
+    expect(askDetails(ask({ channel: 'general', tags: ['a'] }))).toEqual({ main: '', rest: 'channel: general\ntags: ["a"]' })
+  })
+})
+
+describe('withoutAsked', () => {
+  it('leaves out the step that waits for your answer', () => {
+    const lines = [
+      { key: '1', kind: 'tool' as const, tool: 'Bash', text: 'ls' },
+      { key: '2', kind: 'tool' as const, tool: 'Bash', text: 'npm test' },
+    ]
+    const ask = { id: 'q', jobId: 'a', toolName: 'Bash', input: { command: 'npm test' } }
+    expect(withoutAsked(lines, [ask])).toEqual([lines[0]])
+    expect(withoutAsked(lines, [])).toEqual(lines)
+  })
+})
+
 describe('tileLines', () => {
   const entry = (seq: number, item: TranscriptEntry['item']): TranscriptEntry => ({ seq, item })
 
@@ -63,9 +122,9 @@ describe('tileLines', () => {
     ]
     expect(tileLines(entries)).toEqual([
       { key: '1', kind: 'you', text: 'Fix the test' },
-      { key: '2', kind: 'tool', text: 'Bash npm test' },
+      { key: '2', kind: 'tool', tool: 'Bash', text: 'npm test' },
       { key: '4', kind: 'say', text: 'All green now.' },
-      { key: '5', kind: 'tool', text: 'TodoWrite' },
+      { key: '5', kind: 'tool', tool: 'TodoWrite', text: '' },
       { key: '6', kind: 'error', text: 'Connection lost' },
     ])
     expect(tileLines(entries, 2).map((line) => line.key)).toEqual(['5', '6'])

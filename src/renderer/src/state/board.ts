@@ -18,6 +18,9 @@ export interface BoardGroup {
   columns: BoardColumn[]
 }
 
+/** A status your cards have been in since Loom started; its column stays when its last card leaves. */
+export type SeenStatus = Pick<JiraCard, 'status' | 'stage'>
+
 const STAGES: { stage: JiraCard['stage']; label: string }[] = [
   { stage: 'todo', label: 'To do' },
   { stage: 'in-progress', label: 'In progress' },
@@ -90,11 +93,12 @@ function compareCards(a: JiraCard, b: JiraCard): number {
 
 /**
  * The board's columns: To do first, then In progress, then Done; within a stage the merged columns of `COLUMNS` in
- * their order, then a column per other status in the order it first appears. Cards by `compareCards`.
+ * their order, then a column per other status in the order it first appears. Cards by `compareCards`. A
+ * `seen` status without cards keeps its column, so a card can still be moved there.
  */
-export function boardColumns(cards: JiraCard[]): BoardColumn[] {
+export function boardColumns(cards: JiraCard[], seen: SeenStatus[] = []): BoardColumn[] {
   const columns = new Map<string, BoardColumn & { rank: number; counts: Map<string, number> }>()
-  for (const card of cards) {
+  const columnOf = (card: SeenStatus) => {
     const merged = columnFor(card.status, card.stage)
     const name = merged?.name ?? card.status
     const id = `${card.stage}\u0000${name}`
@@ -107,9 +111,17 @@ export function boardColumns(cards: JiraCard[]): BoardColumn[] {
       rank: merged?.rank ?? Number.MAX_SAFE_INTEGER,
       counts: new Map<string, number>(),
     }
+    columns.set(id, column)
+    return column
+  }
+  for (const card of cards) {
+    const column = columnOf(card)
     column.cards.push(card)
     column.counts.set(card.status, (column.counts.get(card.status) ?? 0) + 1)
-    columns.set(id, column)
+  }
+  for (const status of seen) {
+    const { counts } = columnOf(status)
+    if (!counts.has(status.status)) counts.set(status.status, 0)
   }
   return STAGES.flatMap(({ stage }) =>
     [...columns.values()]
@@ -123,7 +135,7 @@ export function boardColumns(cards: JiraCard[]): BoardColumn[] {
   )
 }
 
-/** The columns under a heading per stage (To do, In progress, Done), leaving out stages without cards. */
+/** The columns under a heading per stage (To do, In progress, Done), leaving out stages without columns. */
 export function boardGroups(columns: BoardColumn[]): BoardGroup[] {
   return STAGES.flatMap(({ stage, label }) => {
     const own = columns.filter((column) => column.stage === stage)
@@ -143,6 +155,31 @@ export function dropAction(card: JiraCard, column: BoardColumn, hasJob: boolean)
   if (column.statuses.includes(card.status)) return 'none'
   if (card.stage === 'todo' && column.stage === 'in-progress' && !hasJob) return 'start'
   return 'move'
+}
+
+/** `seen` with the statuses of `cards` added. */
+export function seenStatuses(seen: SeenStatus[], cards: JiraCard[]): SeenStatus[] {
+  const id = ({ status, stage }: SeenStatus) => `${stage}\u0000${status}`
+  const all = new Map(seen.map((status) => [id(status), status]))
+  for (const { status, stage } of cards) all.set(id({ status, stage }), { status, stage })
+  return [...all.values()]
+}
+
+/** The mark for a card's type: the common Jira types by name, anything else is plain work. */
+export function typeMark(type: string | null): 'bug' | 'story' | 'epic' | 'subtask' | 'task' {
+  const name = (type ?? '').toLowerCase()
+  if (/bug|defect|incident/.test(name)) return 'bug'
+  if (/story|feature|improvement/.test(name)) return 'story'
+  if (/epic|initiative/.test(name)) return 'epic'
+  if (/sub-?\s?task/.test(name)) return 'subtask'
+  return 'task'
+}
+
+/** How a priority is drawn: two chevrons up, one up, level, one down; null without a priority Loom knows. */
+export function priorityMark(priority: string | null): 'highest' | 'high' | 'medium' | 'low' | null {
+  const rank = PRIORITY_ORDER.indexOf((priority ?? '').trim().toLowerCase())
+  if (rank === -1) return null
+  return rank < 3 ? 'highest' : rank < 5 ? 'high' : rank === 5 ? 'medium' : 'low'
 }
 
 /** The cards with `key` shown in `column` already, while Jira makes the move. */

@@ -849,6 +849,25 @@ describe('store watch', () => {
     expect(useLoom.getState().watched).toEqual(['b', 'a'])
     expect(transcriptCalls).toEqual(['a'])
   })
+
+  it('swaps a job into another one\'s place, and picks by itself again when asked', async () => {
+    useLoom.setState({ watched: ['a'] })
+    useLoom.getState().swapWatch('a', 'b')
+    await Promise.resolve()
+    expect(useLoom.getState().watched).toEqual(['b'])
+    expect(transcriptCalls).toEqual(['b'])
+    useLoom.getState().autoWatch()
+    expect(useLoom.getState().watched).toEqual([])
+    expect(saved.get('loom.watch')).toBe('[]')
+  })
+
+  it('loads the conversation of a job that comes into Watch by itself', async () => {
+    useLoom.getState().showWatch()
+    await Promise.resolve()
+    useLoom.getState().apply({ type: 'job', job: job('c', { projectId: 'p1', status: 'needs-approval', updatedAt: 9 }) })
+    await Promise.resolve()
+    expect(transcriptCalls).toEqual(['a', 'b', 'c'])
+  })
 })
 
 describe('store repos', () => {

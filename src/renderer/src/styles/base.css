@@ -354,6 +354,69 @@ kbd {
 }
 .empty-state-action {
   display: flex;
+  color: var(--text);
   gap: 8px;
   margin-top: 10px;
+}
+
+.empty-state-action a {
+  color: var(--link);
+}
+
+/* A menu of actions (`Menu`), placed by the browser under its button. */
+.menu {
+  position-area: block-end span-inline-end;
+  position-try-fallbacks: flip-inline, flip-block, flip-block flip-inline;
+  inset: auto;
+  min-width: 180px;
+  max-height: min(420px, 70vh);
+  margin: 4px 0;
+  padding: 4px;
+  overflow-y: auto;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--card);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 400;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+}
+.menu-items {
+  display: flex;
+  flex-direction: column;
+}
+.menu-items > button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px 5px 8px;
+  border: none;
+  background: transparent;
+  text-align: left;
+}
+.menu-items > button:hover,
+.menu-items > button:focus {
+  background: var(--selected);
+  color: var(--text-strong);
+  outline: none;
+}
+.menu-items > button.danger {
+  color: var(--danger-text);
+}
+.more-button {
+  color: var(--muted);
+}
+.more-button:hover:not(:disabled) {
+  color: var(--text-strong);
+}
+.menu-heading {
+  padding: 8px 8px 3px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.menu-note {
+  margin-left: auto;
+  padding-left: 16px;
+  color: var(--muted);
+  white-space: nowrap;
 }

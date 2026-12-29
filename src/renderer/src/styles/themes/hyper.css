@@ -106,8 +106,7 @@
   opacity: 1;
 }
 
-[data-theme='hyper'] .status-mark,
-[data-theme='hyper'] .watch-caret::after {
+[data-theme='hyper'] .status-mark {
   color: var(--accent);
 }
 

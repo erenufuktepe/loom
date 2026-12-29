@@ -41,9 +41,9 @@ import { compareKey, isDirty, toCompareFile, type ChangeRef, type CompareFile } 
 import { closeTabs, closesWithProject, latestJobId, newChatProjectId, openTab, sameScope, tabKey, tabScope, type EditorTab } from './editors'
 import { hostsToDropOnLeave } from './picker'
 import { defaultGeneralRoot } from './general'
-import { dropAction, withCardIn, type BoardColumn } from './board'
+import { dropAction, seenStatuses, withCardIn, type BoardColumn, type SeenStatus } from './board'
 import { jobOfWorkKey, keyKept, NO_SELECTION, workKey, type WorkSelection } from './workspace'
-import { toggleWatched, WATCH_MAX, watchCandidates, watchedJobs } from './watch'
+import { swapWatched, toggleWatched, WATCH_MAX, watchCandidates, watchedJobs } from './watch'
 import { readable } from './repos'
 import { jobForCard } from './home'
 import { useChatSearch } from './chatSearch'
@@ -205,6 +205,8 @@ export interface LoomState {
   newJobDraft: JobDraft | null
   jira: JiraStatus | null
   jiraCards: JiraCardsView
+  /** Statuses the cards have been in since the sign-in: the board keeps their columns. */
+  boardStatuses: SeenStatus[]
   jiraBusy: boolean
   /** Why a card's last Start working failed, by card key; cleared when it is started again or the cards refresh. */
   cardErrors: Record<string, string>
@@ -345,6 +347,10 @@ export interface LoomState {
   removeKubeFolder(hostId: string | null, path: string): Promise<void>
   saveKube(hostId: string | null, input: KubeSaveInput): Promise<void>
   toggleWatch(jobId: string): void
+  /** Shows a job in another one's Watch tile. */
+  swapWatch(outId: string, inId: string): void
+  /** Forgets your Watch picks, so Watch picks for you again. */
+  autoWatch(): void
   /** Drops a card on a board column: Start working, or the workflow step into that status (see `dropAction`). */
   moveCard(card: JiraCard, column: BoardColumn): Promise<void>
   showNewJob(projectId: string | null, draft?: JobDraft): void
@@ -450,6 +456,7 @@ export const useLoom = create<LoomState>()((set, get) => ({
   newJobDraft: null,
   jira: null,
   jiraCards: { status: 'idle' },
+  boardStatuses: [],
   jiraBusy: false,
   cardErrors: {},
   startingCards: {},
@@ -1031,23 +1038,24 @@ export const useLoom = create<LoomState>()((set, get) => ({
 
   showWatch() {
     showTab(set, get, { kind: 'watch' })
-    const state = get()
-    for (const job of watchedJobs(state.watched, watchCandidates(Object.values(state.jobs), visibleIds(state)), state.jobs)) {
-      void loadTranscript(set, get, job.id)
-    }
+    for (const id of shownInWatch(get())) void loadTranscript(set, get, id)
   },
 
   toggleWatch(jobId) {
-    const state = get()
     // With nothing picked Watch shows its own picks, so the first toggle starts from those.
-    const picked = state.watched.filter((id) => state.jobs[id])
-    const current = picked.length
-      ? picked
-      : watchedJobs([], watchCandidates(Object.values(state.jobs), visibleIds(state)), state.jobs).map((job) => job.id)
-    const watched = toggleWatched(current, jobId)
-    writeStored(WATCH_KEY, JSON.stringify(watched))
-    set({ watched })
+    const watched = toggleWatched(shownInWatch(get()), jobId)
+    putWatched(set, watched)
     if (watched.includes(jobId)) void loadTranscript(set, get, jobId)
+  },
+
+  swapWatch(outId, inId) {
+    putWatched(set, swapWatched(shownInWatch(get()), outId, inId))
+    void loadTranscript(set, get, inId)
+  },
+
+  autoWatch() {
+    putWatched(set, [])
+    loadNewInWatch(set, get)
   },
 
   showBoard() {
@@ -1149,6 +1157,7 @@ export const useLoom = create<LoomState>()((set, get) => ({
         const seen = event.job.unread && isWatching(get(), event.job.id)
         set((state) => ({ jobs: { ...state.jobs, [event.job.id]: seen ? { ...event.job, unread: false } : event.job } }))
         if (seen) void api().jobs.markRead(event.job.id)
+        loadNewInWatch(set, get)
         if (before && turnEnded(before.status, event.job.status)) {
           if (event.job.id === get().standupJobId) {
             if (get().standupPost?.status === 'posting') void loadPostResult(set, event.job.id)
@@ -1216,6 +1225,7 @@ export const useLoom = create<LoomState>()((set, get) => ({
           set({ watched: left })
         }
         if (activeTab && activeTab !== showing && !homeOpen) get().activateTab(activeTab)
+        loadNewInWatch(set, get)
         return
       }
       case 'item':
@@ -1324,7 +1334,13 @@ export const useLoom = create<LoomState>()((set, get) => ({
       try {
         const cards = await api().jira.cards(fresh)
         // Signed out meanwhile: these cards are the old account's.
-        if (asked === jiraSession) set({ jiraCards: { status: 'ready', cards }, cardErrors: {} })
+        if (asked === jiraSession) {
+          set((state) => ({
+            jiraCards: { status: 'ready', cards },
+            boardStatuses: seenStatuses(state.boardStatuses, cards),
+            cardErrors: {},
+          }))
+        }
       } catch (error) {
         if (asked === jiraSession) set({ jiraCards: { status: 'error', message: errorText(error) } })
       }
@@ -1614,7 +1630,7 @@ let jiraAgain = false
 function forgetJiraCards(set: Setter): void {
   jiraSession++
   jiraAgain = false
-  set(() => ({ jiraCards: { status: 'idle' } }))
+  set(() => ({ jiraCards: { status: 'idle' }, boardStatuses: [] }))
 }
 
 type Setter = (update: (state: LoomState) => Partial<LoomState>) => void
@@ -1939,8 +1955,25 @@ async function loadTranscript(set: Setter, get: () => LoomState, jobId: string):
 function isWatching(state: LoomState, jobId: string): boolean {
   if (state.homeOpen || !globalThis.document?.hasFocus()) return false
   if (state.activeTab !== 'watch') return state.activeJobId === jobId
+  return shownInWatch(state).includes(jobId)
+}
+
+/** The jobs Watch shows: your picks, else its own. */
+function shownInWatch(state: LoomState): string[] {
   const candidates = watchCandidates(Object.values(state.jobs), visibleIds(state))
-  return watchedJobs(state.watched, candidates, state.jobs).some((job) => job.id === jobId)
+  return watchedJobs(state.watched, candidates, state.jobs).map((job) => job.id)
+}
+
+function putWatched(set: Setter, watched: string[]): void {
+  writeStored(WATCH_KEY, JSON.stringify(watched))
+  set(() => ({ watched }))
+}
+
+/** Loads the conversations of jobs that came into Watch and were never opened. */
+function loadNewInWatch(set: Setter, get: () => LoomState): void {
+  const state = get()
+  if (!state.tabs.some((tab) => tab.kind === 'watch')) return
+  for (const id of shownInWatch(state)) if (!state.transcripts[id]) void loadTranscript(set, get, id)
 }
 
 /** Clears the unread mark of the job on screen; main's `job` event shows it. */

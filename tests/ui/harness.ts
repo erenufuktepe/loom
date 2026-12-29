@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { _electron, type ElectronApplication, type Page } from 'playwright-core'
 import { afterAll, afterEach, beforeAll, expect } from 'vitest'
-import type { TranscriptItem } from '@shared/models'
+import type { JiraCard, TranscriptItem } from '@shared/models'
 import { LoomDatabase } from '../../src/main/db/LoomDatabase'
 
 const ROOT = resolve(import.meta.dirname, '../..')
@@ -146,6 +146,29 @@ export class TestApp {
       })
     })
     database.close()
+  }
+
+  /** Signs in to a made-up Jira with these cards; it refuses to move a card to `refused`. */
+  async connectJira(cards: JiraCard[], refused: string): Promise<void> {
+    await this.main.evaluate(
+      ({ ipcMain, BrowserWindow }, { cards, refused }) => {
+        const answer = (channel: string, reply: (...args: string[]) => unknown) => {
+          ipcMain.removeHandler(channel)
+          ipcMain.handle(channel, async (_event, ...args: string[]) => reply(...args))
+        }
+        answer('jira.cards', () => cards)
+        answer('jira.moveTo', (key, status) => {
+          if (status === refused) throw new Error(`There's no step to ${status} for ${key}.`)
+          const target = cards.find((card) => card.status === status)
+          const card = cards.find((other) => other.key === key)
+          if (card && target) Object.assign(card, { status, stage: target.stage })
+        })
+        const site = { id: 'x', name: 'example', url: 'https://example.atlassian.net' }
+        const event = { type: 'jira', status: { state: 'connected', site } }
+        BrowserWindow.getAllWindows()[0]!.webContents.send('loom:event', event)
+      },
+      { cards, refused },
+    )
   }
 
   /** The menu's items that close the window, with their keys: the tests' key presses never reach the menu itself. */

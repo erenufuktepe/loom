@@ -124,10 +124,6 @@
 }
 .watch-agents {
   flex: none;
-  padding: 1px 8px;
-  border-radius: 999px;
-  border: 1px solid var(--line-strong);
-  font-size: 11.5px;
   color: var(--running);
 }
 .watch-crew {

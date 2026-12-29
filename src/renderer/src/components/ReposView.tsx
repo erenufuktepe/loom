@@ -22,7 +22,7 @@ import { KerberosRow } from './KerberosRow'
 import { KubeSection } from './KubeSection'
 import { OutsideSessions } from './OutsideSessions'
 import { EmptyState, PageHead } from './Page'
-import { RowMenu, RowMenuItem } from './RowMenu'
+import { MenuItem, MoreMenu } from './Menu'
 import { HostDot } from './StatusDot'
 
 /** Your repos by machine and folder, with their branch, uncommitted files and jobs; each machine's tools under them. */
@@ -100,17 +100,18 @@ function Machine({ section, counts, bare }: { section: MachineSection; counts: M
             </button>
           )}
           {hostId && (
-            <RowMenu label={`More for ${name}`}>
-              <RowMenuItem
-                label="Remove workspace"
+            <MoreMenu label={`More for ${name}`}>
+              <MenuItem
                 confirm="Click again to remove"
                 title="Remove this workspace from Loom (remove its repos and linked folders first)"
                 onPick={() => {
                   setError(null)
                   removeHost(hostId).catch(fail)
                 }}
-              />
-            </RowMenu>
+              >
+                Remove workspace
+              </MenuItem>
+            </MoreMenu>
           )}
         </header>
       )}
@@ -153,14 +154,15 @@ function Folder(props: { group: RepoGroup; titled: boolean; counts: Map<string, 
               Show {root.hiddenCount} hidden
             </button>
           )}
-          <RowMenu label={`More for ${root.path}`}>
-            <RowMenuItem
-              label="Unlink folder"
+          <MoreMenu label={`More for ${root.path}`}>
+            <MenuItem
               confirm="Click again to unlink"
               title="Stop showing the repos in it (repos with jobs stay)"
               onPick={() => void unlinkRoot(root.id)}
-            />
-          </RowMenu>
+            >
+              Unlink folder
+            </MenuItem>
+          </MoreMenu>
         </div>
       ) : (
         props.titled && <div className="repos-folder-head">Added one by one</div>
@@ -226,17 +228,19 @@ function RepoRow({ project, count, readable }: { project: Project; count: JobCou
             New job
           </button>
         </span>
-        <RowMenu label={`More for ${project.name}`}>
-          <RowMenuItem label="All its chats" onPick={() => showHistory(project.id)} />
-          <RowMenuItem
-            label="Chats from a terminal or IDE"
+        <MoreMenu label={`More for ${project.name}`}>
+          <MenuItem onPick={() => showHistory(project.id)}>
+            All its chats
+          </MenuItem>
+          <MenuItem
             onPick={() => {
               setOutside(true)
               void loadOutsideSessions(project.id)
             }}
-          />
-          <RowMenuItem
-            label={linked ? 'Hide repo' : 'Remove repo'}
+          >
+            Chats from a terminal or IDE
+          </MenuItem>
+          <MenuItem
             confirm={linked ? undefined : 'Click again to remove'}
             disabled={working > 0}
             title={
@@ -247,8 +251,10 @@ function RepoRow({ project, count, readable }: { project: Project; count: JobCou
                   : 'Remove this repo from Loom'
             }
             onPick={() => void removeProject(project.id)}
-          />
-        </RowMenu>
+          >
+            {linked ? 'Hide repo' : 'Remove repo'}
+          </MenuItem>
+        </MoreMenu>
       </div>
       {outside && (
         <div className="repos-outside">

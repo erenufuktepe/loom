@@ -177,7 +177,7 @@ button.repos-name:focus-visible {
   opacity: 0;
 }
 
-.repos-row .row-menu-button {
+.repos-row .more-button {
   z-index: 1;
 }
 
@@ -187,43 +187,6 @@ button.repos-name:focus-visible {
 
 .repos-row:is(:hover, :focus-within) .repos-jobs {
   visibility: hidden;
-}
-
-.row-menu-button {
-  color: var(--muted);
-}
-
-.row-menu-button:hover:not(:disabled) {
-  color: var(--text-strong);
-}
-
-.row-menu {
-  position: absolute;
-  inset: auto;
-  position-area: block-end span-inline-start;
-  position-try-fallbacks: flip-block;
-  min-width: 190px;
-  margin: 4px 0;
-  padding: 4px;
-  border: 1px solid var(--line-strong);
-  border-radius: 8px;
-  background: var(--card);
-  color: var(--text);
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
-}
-
-.row-menu button {
-  display: block;
-  width: 100%;
-  padding: 5px 10px;
-  border: 0;
-  background: none;
-  text-align: left;
-}
-
-.row-menu button:is(:hover, :focus-visible):not(:disabled) {
-  background: var(--selected);
-  outline: none;
 }
 
 .repos-outside {
