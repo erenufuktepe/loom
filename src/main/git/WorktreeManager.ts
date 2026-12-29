@@ -21,8 +21,8 @@ const STATUS = ['status', '--porcelain', '--untracked-files=normal']
  */
 export class WorktreeManager {
   private readonly parser = new DiffParser()
-  /** Folders being created, so a double click can't have one attempt clean up the other's. */
-  private readonly creating = new Set<string>()
+  /** Folders being created and their repository, so a double click can't have one attempt clean up the other's. */
+  private readonly creating = new Map<string, string>()
 
   constructor(
     private readonly machine: FileMachine,
@@ -53,9 +53,7 @@ export class WorktreeManager {
     const head = await this.git.tryRun(projectPath, ['rev-parse', '--verify', '-q', 'HEAD'])
     if (!head) throw new Error('The repository has no commits yet')
 
-    const root = this.machine.path.join(this.baseDir, safeName(this.machine.path.basename(top)), safeName(name))
-    if (this.creating.has(root)) throw new Error(`The worktree for ${name} is already being created`)
-    this.creating.add(root)
+    const root = await this.claimRoot(projectPath, top, name)
     try {
       const baseRef = await this.addWorktree(projectPath, name, root, head.trim())
       return { root, path: subdir ? this.machine.path.join(root, subdir) : root, branch: name, baseRef }
@@ -64,10 +62,40 @@ export class WorktreeManager {
     }
   }
 
+  /** `<repo>/<branch>` under the base folder, marked as being created; `<repo>-2` when another repo has that one. */
+  private async claimRoot(projectPath: string, top: string, name: string): Promise<string> {
+    const { path } = this.machine
+    const repo = await this.repository(projectPath)
+    const folder = path.join(this.baseDir, safeName(path.basename(top)))
+    const same = (other: string | null) => other !== null && repo !== null && path.relative(repo, other) === ''
+    for (let count = 1; ; count++) {
+      const root = path.join(count === 1 ? folder : `${folder}-${count}`, safeName(name))
+      const claimedBy = this.creating.get(root)
+      if (claimedBy !== undefined) {
+        if (same(claimedBy)) throw new Error(`The worktree for ${name} is already being created`)
+        continue
+      }
+      this.creating.set(root, repo ?? '')
+      try {
+        if (!(await this.exists(root))) return root
+        const owner = (await this.isWorktree(root)) ? await this.repository(root) : null
+        if (owner === null || same(owner)) throw new Error(`There is already a worktree folder for ${name}: ${root}`)
+      } catch (error) {
+        this.creating.delete(root)
+        throw error
+      }
+      this.creating.delete(root)
+    }
+  }
+
+  /** The repository's own git folder, which its worktrees share. */
+  private async repository(cwd: string): Promise<string | null> {
+    const dir = await this.git.tryRun(cwd, ['rev-parse', '--git-common-dir'])
+    return dir && this.machine.realpath(this.machine.path.resolve(cwd, dir.trim()))
+  }
+
   /** Returns the commit the branch's changes count from. */
   private async addWorktree(projectPath: string, name: string, root: string, head: string): Promise<string> {
-    if (await this.exists(root)) throw new Error(`There is already a worktree folder for ${name}: ${root}`)
-
     const exists = (await this.git.tryRun(projectPath, ['rev-parse', '--verify', '-q', `refs/heads/${name}`])) !== null
     let baseRef = head
     if (exists) {
@@ -131,6 +159,8 @@ export class WorktreeManager {
 
   /** Drops git's record of a worktree whose folder is gone; other worktrees (on an unplugged drive, say) keep theirs. */
   private async forget(projectPath: string, root: string): Promise<void> {
+    // The repository itself was deleted, records and all.
+    if (!(await this.exists(projectPath))) return
     await this.git.tryRun(projectPath, ['worktree', 'remove', '--force', root])
   }
 

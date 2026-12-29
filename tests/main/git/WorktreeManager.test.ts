@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
@@ -47,6 +47,22 @@ describe('WorktreeManager', () => {
     expect(readFileSync(join(worktree.path, 'README.md'), 'utf8')).toBe('hello\n')
     expect(worktree.baseRef).toBe(repo.git('rev-parse', 'HEAD').trim())
     expect(repo.git('branch', '--show-current').trim()).toBe('main')
+  })
+
+  it('gives a second repo of the same name its own folder for the same branch', async () => {
+    const other = join(baseDir, 'elsewhere', basename(repo.path))
+    mkdirSync(join(baseDir, 'elsewhere'))
+    execFileSync('git', ['clone', '-q', repo.path, other], { windowsHide: true })
+    // At once, as well as one after the other.
+    const [first, second] = await Promise.all([manager.create(repo.path, 'fix'), manager.create(other, 'fix')])
+    expect(first.root).not.toBe(second.root)
+    expect([first, second].map((worktree) => basename(join(worktree.root, '..'))).sort()).toEqual(
+      [basename(repo.path), `${basename(repo.path)}-2`].sort(),
+    )
+    await expect(manager.create(repo.path, 'fix')).rejects.toThrow('already a worktree folder')
+    await expect(manager.create(other, 'fix')).rejects.toThrow('already a worktree folder')
+    await manager.remove(other, second, false)
+    expect([existsSync(first.root), existsSync(second.root)]).toEqual([true, false])
   })
 
   it('opens the same subfolder when the project is part of a repo', async () => {
@@ -103,6 +119,14 @@ describe('WorktreeManager', () => {
     await manager.remove(repo.path, worktree, false)
     expect(repo.git('worktree', 'list')).not.toContain('gone')
     await expect(manager.changes(worktree)).rejects.toThrow('worktree folder is gone')
+  })
+
+  it('has nothing to clean up when the repository is gone too', async () => {
+    const worktree = await manager.create(repo.path, 'gone')
+    rmSync(worktree.root, { recursive: true, force: true })
+    rmSync(repo.path, { recursive: true, force: true, maxRetries: 5 })
+    expect(await manager.isDirty(worktree)).toBe(false)
+    await expect(manager.remove(repo.path, worktree, false)).resolves.toBeUndefined()
   })
 
   describe('original', () => {
