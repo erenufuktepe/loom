@@ -23,7 +23,7 @@
   padding: 6px 8px;
   border: 1px solid var(--warn-line);
   border-radius: var(--radius);
-  background: var(--panel-2);
+  background: var(--warn-bg);
   color: var(--text-strong);
 }
 .stopped-text {

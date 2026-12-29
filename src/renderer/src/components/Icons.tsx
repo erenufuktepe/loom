@@ -86,6 +86,18 @@ export const ChevronIcon = ({ open, size = 16 }: Props & { open: boolean }) => (
   </Icon>
 )
 
+export const ChevronLeftIcon = (p: Props) => (
+  <Icon {...p}>
+    <path d="M14 7l-5 5 5 5" />
+  </Icon>
+)
+
+export const ChevronRightIcon = (p: Props) => (
+  <Icon {...p}>
+    <path d="M10 7l5 5-5 5" />
+  </Icon>
+)
+
 export const SplitIcon = (p: Props) => (
   <Icon {...p}>
     <rect x="3" y="4" width="18" height="16" rx="1.5" />

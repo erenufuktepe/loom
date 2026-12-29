@@ -396,6 +396,38 @@ describe('the Work pane diff', () => {
   })
 })
 
+describe('the first change', () => {
+  const change = (path: string) => ({ path, oldPath: null, status: 'modified', additions: 1, deletions: 0, patch: path })
+
+  it('shows by itself when the list is read, and never replaces a picked file', async () => {
+    let files = [change('b.ts')]
+    const read = vi.fn().mockResolvedValue({ before: { kind: 'missing' }, after: { kind: 'text', text: 'x', mtimeMs: 1 } })
+    serve({ jobs: { changes: () => Promise.resolve(files), transcript: () => Promise.resolve([]) }, compare: { read } })
+    useLoom.setState({ jobs: { a: job('a') }, workPaneOpen: true, workSelection: {}, compares: {}, changes: {} })
+    await store().openJob('a')
+    await vi.waitFor(() => expect(store().compares['work:a']).toMatchObject({ path: 'b.ts', status: 'ready' }))
+    files = [change('a.ts'), change('b.ts')]
+    await store().loadChanges({ kind: 'job', id: 'a' })
+    expect(store().workSelection['a']).toMatchObject({ path: 'b.ts' })
+    // Even when Claude has undone its changes in it.
+    files = [change('a.ts')]
+    await store().loadChanges({ kind: 'job', id: 'a' })
+    expect(store().workSelection['a']).toMatchObject({ path: 'b.ts' })
+  })
+
+  it('waits while the Files list shows', async () => {
+    serve({ jobs: { changes: () => Promise.resolve([change('a.ts')]) } })
+    useLoom.setState({
+      jobs: { a: job('a') },
+      activeJobId: 'a',
+      workPaneOpen: true,
+      workSelection: { a: { pane: 'files', path: null, oldPath: null } },
+    })
+    await store().loadChanges({ kind: 'job', id: 'a' })
+    expect(store().workSelection['a']).toMatchObject({ pane: 'files', path: null })
+  })
+})
+
 describe('Jira cards', () => {
   const card = (key: string) => ({ key, status: 'To Do', stage: 'todo' }) as JiraCard
   let replies: ReturnType<typeof deferred<JiraCard[]>>[]

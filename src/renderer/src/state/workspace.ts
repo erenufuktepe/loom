@@ -28,13 +28,6 @@ export function keyKept(tabs: EditorTab[], openKeys: Set<string>, key: string): 
   return jobId !== null && tabs.some((tab) => tab.kind === 'job' && tab.jobId === jobId)
 }
 
-/** The files list, filtered by a case-ignoring part of the path, cut at `limit`. */
-export function filterFiles(files: string[], query: string, limit = 400): { shown: string[]; more: number } {
-  const needle = query.trim().toLowerCase()
-  const matching = needle ? files.filter((file) => file.toLowerCase().includes(needle)) : files
-  return { shown: matching.slice(0, limit), more: Math.max(0, matching.length - limit) }
-}
-
 /** Your open PR for the job's branch, if there is one. */
 export function jobPullRequest(job: Job, mine: PullRequest[]): PullRequest | null {
   const branch = job.worktree?.branch

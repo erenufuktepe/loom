@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { PullRequest } from '@shared/models'
-import { filterFiles, jobOfWorkKey, jobPullRequest, keyKept, workKey } from '../../src/renderer/src/state/workspace'
+import { jobOfWorkKey, jobPullRequest, keyKept, workKey } from '../../src/renderer/src/state/workspace'
 import { fakeJob } from '../fixtures'
 
 describe('work keys', () => {
@@ -15,15 +15,6 @@ describe('work keys', () => {
     expect(keyKept(tabs, open, workKey('j1'))).toBe(true)
     expect(keyKept(tabs, open, workKey('j2'))).toBe(false)
     expect(keyKept(tabs, open, 'job:j1')).toBe(true)
-  })
-})
-
-describe('filterFiles', () => {
-  const files = ['src/App.tsx', 'src/state/store.ts', 'README.md']
-
-  it('matches part of the path, case ignored, and counts what it cuts', () => {
-    expect(filterFiles(files, 'STATE')).toEqual({ shown: ['src/state/store.ts'], more: 0 })
-    expect(filterFiles(files, '', 2)).toEqual({ shown: ['src/App.tsx', 'src/state/store.ts'], more: 1 })
   })
 })
 

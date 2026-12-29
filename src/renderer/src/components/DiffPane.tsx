@@ -1,87 +1,115 @@
-import { Suspense, useRef } from 'react'
-import type { CompareScope } from '@shared/models'
-import { isDirty } from '../state/compare'
+import { Suspense, useEffect, useRef, type ReactNode } from 'react'
+import type { FileChange, Job } from '@shared/models'
+import { isDirty, isUnchanged, shortRef } from '../state/compare'
+import { movedFrom } from '../state/changes'
 import { useLoom } from '../state/store'
-import { Breadcrumbs } from './Breadcrumbs'
-import type { DiffNavigation } from './DiffEditor'
-import { ArrowDownIcon, ArrowUpIcon, InlineIcon, SaveIcon, SplitIcon } from './Icons'
+import { workKey } from '../state/workspace'
+import type { DiffNavigation, DiffPlace } from './DiffEditor'
+import { FileHead } from './FileHead'
+import { Loading, ReadFailed, SaveProblem, Unviewable } from './FileNotes'
+import { ArrowDownIcon, ArrowUpIcon, SplitIcon } from './Icons'
+import { EmptyState } from './Page'
 import { DiffEditor } from './views'
 
+interface Props {
+  job: Job
+  path: string
+  /** Its row in the list, while it still has one. */
+  change: FileChange | undefined
+  /** Buttons before the file's name and after its own. */
+  lead: ReactNode
+  children: ReactNode
+}
+
 /** One changed file before and after, in a job workspace's Work pane. */
-export function DiffPane({ tabId, scope, path }: { tabId: string; scope: CompareScope; path: string }) {
-  const file = useLoom((s) => s.compares[tabId])
-  const base = useLoom((s) => (scope.kind === 'job' ? (s.jobs[scope.id]?.worktree?.baseRef ?? 'base') : 'HEAD'))
+export function DiffPane({ job, path, change, lead, children }: Props) {
+  const key = workKey(job.id)
+  const file = useLoom((s) => s.compares[key])
   const layout = useLoom((s) => s.workDiffLayout)
   const setDiffLayout = useLoom((s) => s.setWorkDiffLayout)
   const editCompare = useLoom((s) => s.editCompare)
   const saveCompare = useLoom((s) => s.saveCompare)
   const reloadCompare = useLoom((s) => s.reloadCompare)
   const navigationRef = useRef<DiffNavigation | null>(null)
-  const ready = file?.status === 'ready'
-  const deleted = ready && file.mtimeMs === null
+  const placeRef = useRef<DiffPlace | null>(null)
+  useChangeKeys(navigationRef)
+
+  const base = job.worktree ? shortRef(job.worktree.baseRef) : 'the last commit'
+  const ready = file?.status === 'ready' ? file : null
+  // With one side only there is nothing to compare: the file shows as it is, or as it was.
+  const whole = ready?.mtimeMs === null ? 'deleted' : ready?.added ? 'added' : null
+  const unchanged = ready !== null && isUnchanged(ready)
+  const from = change ? movedFrom(change) : ready?.oldPath
+  const note = whole === 'added' ? 'New file' : whole === 'deleted' ? 'Deleted' : from ? `was ${from}` : null
+  const loading = <Loading>Reading the diff…</Loading>
 
   return (
-    <section className="editor-pane">
-      <Breadcrumbs scope={scope} path={path}>
-        {ready && (
+    <section className="editor-pane" aria-label={path}>
+      <FileHead
+        path={path}
+        dirty={isDirty(file) && !ready?.conflict}
+        note={note && <span className={`file-note ${whole ?? 'renamed'}`} title={note}>{note}</span>}
+        lead={lead}
+        onSave={() => void saveCompare(key)}
+      >
+        {ready && !whole && !unchanged && (
           <>
-            <span className="diff-sides" title={`Left: ${file.oldPath ?? path} at ${base}. Right: the file on disk.`}>
-              {shortRef(base)} ↔ {deleted ? 'deleted' : 'working tree'}
-            </span>
-            <button className="icon-button" onClick={() => navigationRef.current?.previous()} title="Previous change (Shift+Alt+F5)">
-              <ArrowUpIcon />
+            <button
+              className="icon-button"
+              onClick={() => navigationRef.current?.previous()}
+              title="Previous change (Shift+Alt+F5)"
+              aria-label="Previous change"
+            >
+              <ArrowUpIcon size={15} />
             </button>
-            <button className="icon-button" onClick={() => navigationRef.current?.next()} title="Next change (Alt+F5)">
-              <ArrowDownIcon />
+            <button
+              className="icon-button"
+              onClick={() => navigationRef.current?.next()}
+              title="Next change (Alt+F5)"
+              aria-label="Next change"
+            >
+              <ArrowDownIcon size={15} />
             </button>
             <button
               className="icon-button"
               onClick={() => setDiffLayout(layout === 'split' ? 'inline' : 'split')}
-              title={layout === 'split' ? 'Show inline' : 'Show side by side'}
+              title={layout === 'split' ? 'Side by side: click for one column' : 'Show side by side'}
+              aria-label="Side by side"
+              aria-pressed={layout === 'split'}
             >
-              {layout === 'split' ? <InlineIcon /> : <SplitIcon />}
+              <SplitIcon size={15} />
             </button>
-            {!deleted && (
-              <button className="icon-button" onClick={() => void saveCompare(tabId)} disabled={!isDirty(file)} title="Save (Ctrl+S)">
-                <SaveIcon />
-              </button>
-            )}
           </>
         )}
-      </Breadcrumbs>
+        {children}
+      </FileHead>
       {!file || file.status === 'loading' ? (
-        <p className="editor-note">Opening {path}…</p>
+        loading
       ) : file.status === 'error' ? (
-        <p className="editor-note error-text">{file.message}</p>
+        <ReadFailed message={file.message} onRetry={() => void reloadCompare(key)} />
       ) : file.status === 'unviewable' ? (
-        <p className="editor-note">{file.reason === 'binary' ? 'Binary file' : 'Too large to compare'}: {path}</p>
+        <Unviewable reason={file.reason} jobId={job.id} />
+      ) : unchanged ? (
+        <EmptyState title={from ? 'Moved, nothing else changed' : 'No longer different'}>
+          {from ? `This file was ${from}.` : `This file is the same as in ${base} now.`}
+        </EmptyState>
+      ) : whole === 'added' && file.saved === '' && file.text === '' ? (
+        <EmptyState title="This new file is empty" />
       ) : (
         <>
-          {file.saveError && (
-            <div className="editor-banner" role="alert">
-              <span>Couldn't save: {file.saveError}</span>
-            </div>
-          )}
-          {file.conflict && (
-            <div className="editor-banner" role="alert">
-              <span>This file changed on disk since you opened it, so your edits weren't saved.</span>
-              <button className="link" onClick={() => void reloadCompare(tabId)}>
-                Load the version on disk (drops your edits)
-              </button>
-            </div>
-          )}
-          <Suspense fallback={<p className="editor-note">Opening {path}…</p>}>
+          <SaveProblem file={file} onReload={() => void reloadCompare(key)} />
+          <Suspense fallback={loading}>
             <DiffEditor
               // Remounting picks up new text from disk, or the current text when the layout changes.
-              key={`${file.version}:${layout}`}
+              key={`${path}:${file.version}:${whole ?? layout}`}
               before={file.before}
               after={file.text}
               path={path}
-              editable={!deleted}
-              layout={layout}
+              layout={whole ?? layout}
               navigationRef={navigationRef}
-              onChange={(text) => editCompare(tabId, text)}
-              onSave={() => void saveCompare(tabId)}
+              placeRef={placeRef}
+              onChange={(text) => editCompare(key, text)}
+              onSave={() => void saveCompare(key)}
             />
           </Suspense>
         </>
@@ -90,7 +118,16 @@ export function DiffPane({ tabId, scope, path }: { tabId: string; scope: Compare
   )
 }
 
-/** A commit id is shortened like git does; a branch name stays whole. */
-function shortRef(ref: string): string {
-  return /^[0-9a-f]{40}$/i.test(ref) ? ref.slice(0, 7) : ref
+/** Alt+F5 from outside the editor, which handles its own. */
+function useChangeKeys(navigation: { current: DiffNavigation | null }) {
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'F5' || !event.altKey || event.defaultPrevented || document.querySelector('dialog[open]')) return
+      event.preventDefault()
+      if (event.shiftKey) navigation.current?.previous()
+      else navigation.current?.next()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [navigation])
 }

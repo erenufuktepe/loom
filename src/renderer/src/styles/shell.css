@@ -310,36 +310,6 @@
 .breadcrumbs li.leaf {
   color: var(--text);
 }
-.breadcrumb-actions {
-  display: flex;
-  align-items: center;
-  gap: 1px;
-}
-.breadcrumb-actions .icon {
-  width: 15px;
-  height: 15px;
-}
-.diff-sides {
-  margin-right: 6px;
-  color: var(--muted);
-  font-family: var(--mono);
-  font-size: 11px;
-  white-space: nowrap;
-}
-.editor-note {
-  margin: 0;
-  padding: 12px 18px;
-  color: var(--muted);
-}
-.editor-banner {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 6px 12px;
-  background: var(--warn-bg);
-  border-bottom: 1px solid var(--warn-line);
-  color: var(--text-strong);
-}
 /* A failed action's reason, over the page's corner */
 .problem-notice {
   position: fixed;
@@ -378,7 +348,7 @@
 }
 .code-editor .cm-editor,
 .diff-editor .cm-editor {
-  font-size: 14px;
+  font-size: 13px;
 }
 .code-editor .cm-editor {
   height: 100%;
@@ -392,6 +362,7 @@
   flex: 1;
   min-height: 0;
   overflow: auto;
+  background: var(--bg);
 }
 .diff-editor.inline .cm-editor {
   height: 100%;
@@ -405,6 +376,21 @@
 .diff-editor .cm-mergeViewEditor + .cm-mergeViewEditor,
 .diff-editor .cm-merge-revert + .cm-mergeViewEditor {
   border-left: 1px solid var(--line);
+}
+/* A diff has no use for folding, and the room matters. */
+.diff-editor .cm-foldGutter {
+  display: none !important;
+}
+/* A new or deleted file: every line is, so one line along the edge says it. */
+.diff-editor.added .cm-gutters {
+  border-left: 3px solid #2ea043;
+}
+.diff-editor.deleted .cm-gutters {
+  border-left: 3px solid #f85149;
+}
+.diff-editor.added .cm-editor,
+.diff-editor.deleted .cm-editor {
+  height: 100%;
 }
 
 /* Empty states */

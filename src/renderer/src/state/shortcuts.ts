@@ -69,6 +69,9 @@ export const SHORTCUT_GROUPS: { title: string; shortcuts: ShortcutInfo[] }[] = [
       { label: 'Save', keys: ['Mod+S'] },
       { label: 'Next change', keys: ['Alt+F5'] },
       { label: 'Previous change', keys: ['Alt+Shift+F5'] },
+      { label: 'Next file', keys: ['Alt+F6'] },
+      { label: 'Previous file', keys: ['Alt+Shift+F6'] },
+      { label: 'Mark a file viewed and open the next', keys: ['Alt+F7'] },
     ],
   },
 ]

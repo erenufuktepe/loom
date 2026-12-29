@@ -42,6 +42,7 @@ import { closeTabs, closesWithProject, latestJobId, newChatProjectId, openTab, s
 import { hostsToDropOnLeave } from './picker'
 import { defaultGeneralRoot } from './general'
 import { dropAction, seenStatuses, withCardIn, type BoardColumn, type SeenStatus } from './board'
+import { isViewed, NO_MARKS, useViewed } from './viewed'
 import { jobOfWorkKey, keyKept, NO_SELECTION, workKey, type WorkSelection } from './workspace'
 import { swapWatched, toggleWatched, WATCH_MAX, watchCandidates, watchedJobs } from './watch'
 import { readable } from './repos'
@@ -694,6 +695,9 @@ export const useLoom = create<LoomState>()((set, get) => ({
         const file = get().compares[workKey]
         if (file && !isDirty(file)) void get().reloadCompare(workKey)
       }
+      const jobId = get().activeJobId
+      const job = jobId ? get().jobs[jobId] : undefined
+      if (job && sameScope(jobScope(job), scope)) openFirstChange(get, job.id)
     })
   },
 
@@ -812,6 +816,7 @@ export const useLoom = create<LoomState>()((set, get) => ({
     const key = compareKey(scope)
     if (pane === 'files' && !get().files[key]) void get().loadFiles(scope)
     if (pane === 'changes' && !get().changes[key]) void get().loadChanges(scope)
+    else openFirstChange(get, jobId)
   },
 
   async selectWorkFile(jobId, path, oldPath) {
@@ -1285,6 +1290,11 @@ export const useLoom = create<LoomState>()((set, get) => ({
         if (connection === 'connected' && before !== 'connected' && auth !== 'ok' && auth !== 'checking') {
           void get().checkHostAuth(hostId)
         }
+        // The open job's changes or files, if they couldn't be read before.
+        const { activeJobId, jobs } = get()
+        if (connection === 'connected' && activeJobId && jobs[activeJobId]) {
+          if (scopeHostId(get(), jobScope(jobs[activeJobId])) === hostId) loadWorkList(get, activeJobId)
+        }
         // Its Kerberos ticket can be read now.
         if (connection === 'connected' && before !== 'connected') void get().loadKerberos(hostId)
         // Repos shows this workspace's branches and changes once it can be read.
@@ -1734,8 +1744,25 @@ function loadWorkList(get: () => LoomState, jobId: string): void {
   const key = compareKey(scope)
   const filesPane = state.workSelection[jobId]?.pane === 'files'
   const view = filesPane ? state.files[key] : state.changes[key]
-  if (view && view.status !== 'error') return
+  if (view && view.status !== 'error') {
+    openFirstChange(get, jobId)
+    return
+  }
   void (filesPane ? state.loadFiles(scope) : state.loadChanges(scope))
+}
+
+/** Shows the first change still to look at, unless a file was picked already. */
+function openFirstChange(get: () => LoomState, jobId: string): void {
+  const { jobs, workPaneOpen, workSelection, changes, selectWorkFile } = get()
+  const job = jobs[jobId]
+  const { pane, path } = workSelection[jobId] ?? NO_SELECTION
+  if (!job || !workPaneOpen || pane !== 'changes' || path !== null) return
+  const key = compareKey(jobScope(job))
+  const view = changes[key]
+  if (view?.status !== 'ready') return
+  const marks = useViewed.getState().folders[key] ?? NO_MARKS
+  const first = view.files.find((file) => !isViewed(marks, file)) ?? view.files[0]
+  if (first) void selectWorkFile(jobId, first.path, first.oldPath)
 }
 
 /** The Coder workspace a job's or project's folder lives on; null on this computer. */

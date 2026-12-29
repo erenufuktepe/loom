@@ -8,16 +8,16 @@ const loom = testApp('app', (app) => app.start({ LOOM_FAKE_CLAUDE_LOGGED_OUT: '1
 const { sidebar, nav, heading, openJob, newChat, send, status } = actions(loom)
 const readRepo = (path: string) => readFileSync(join(loom.repo, path), 'utf8')
 
-/** Types at the start of the open editor and saves; the Save button turns off once it's on disk. */
+/** Types at the start of the open editor and saves; the Save button goes once it's on disk. */
 const typeAndSave = async (editor: string, text: string) => {
   const content = loom.page.locator(`${editor} .cm-content[contenteditable=true]`)
   await content.click()
   await content.press('ControlOrMeta+Home')
   await loom.page.keyboard.type(text)
   const save = loom.page.locator('.work-view').getByTitle(/^Save/)
-  await expect.poll(() => save.isEnabled()).toBe(true)
+  await save.waitFor()
   await loom.page.keyboard.press('ControlOrMeta+s')
-  await expect.poll(() => save.isDisabled()).toBe(true)
+  await save.waitFor({ state: 'detached' })
 }
 
 describe('Loom', () => {
@@ -73,13 +73,46 @@ describe('Loom', () => {
   it('edits and saves a diff and a file', async () => {
     await openJob('Add a subtract helper')
     const work = loom.page.getByRole('region', { name: 'Work' })
-    await work.locator('.work-row', { hasText: 'index.ts' }).click()
+    // The first change shows by itself.
+    await work.locator('.work-row.on', { hasText: 'index.ts' }).waitFor()
     await typeAndSave('.diff-editor', '// from the diff\n')
     expect(readRepo('index.ts')).toMatch(/^\/\/ from the diff\nexport const add/)
     await work.getByRole('tab', { name: 'Files' }).click()
     await work.locator('.work-row', { hasText: 'README.md' }).click()
     await typeAndSave('.code-editor', 'From the editor\n')
     expect(readRepo('README.md')).toBe('From the editor\n# Demo\n')
+  })
+
+  it('goes through the changes with the keyboard, and forgets a tick once the file changes', async () => {
+    const work = loom.page.getByRole('region', { name: 'Work' })
+    await work.getByRole('tab', { name: 'Changes' }).click()
+    const shown = (name: string) => work.locator('.work-row.on', { hasText: name }).waitFor()
+    await shown('index.ts')
+    await loom.page.keyboard.press('Alt+F7')
+    await work.getByText('1 of 2 viewed').waitFor()
+    await shown('README.md')
+    await loom.page.keyboard.press('Alt+F7')
+    await work.getByText('All viewed').waitFor()
+    await loom.page.keyboard.press('Alt+Shift+F6')
+    await shown('index.ts')
+    await typeAndSave('.diff-editor', '// once more\n')
+    await work.getByText('1 of 2 viewed').waitFor()
+  })
+
+  it('finds a file from the filter, and resizes the pane from the keyboard', async () => {
+    const work = loom.page.getByRole('region', { name: 'Work' })
+    await work.getByRole('tab', { name: 'Files' }).click()
+    await loom.page.keyboard.type('read')
+    await work.getByRole('option', { name: /README/ }).waitFor()
+    await loom.page.keyboard.press('Enter')
+    await work.locator('.code-editor', { hasText: '# Demo' }).waitFor()
+    const width = async () => (await work.boundingBox())!.width
+    const before = await width()
+    await work.getByRole('separator').focus()
+    await loom.page.keyboard.press('ArrowLeft')
+    await expect.poll(width).toBeGreaterThan(before)
+    await loom.page.keyboard.press('Enter')
+    await expect.poll(width).toBe(before)
   })
 
   it('starts a chat, streams the reply and asks before an edit', async () => {

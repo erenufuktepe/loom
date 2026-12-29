@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { compareKey, isDirty, toCompareFile } from '../../src/renderer/src/state/compare'
+import { compareKey, isDirty, isUnchanged, shortRef, toCompareFile } from '../../src/renderer/src/state/compare'
 
 const change = { path: 'src/a.ts', oldPath: null }
 
@@ -32,7 +32,7 @@ describe('toCompareFile', () => {
 
   it('shows a new file against an empty before side', () => {
     const file = toCompareFile(change, { before: { kind: 'missing' }, after: { kind: 'text', text: 'x', mtimeMs: 1 } }, 0)
-    expect(file).toMatchObject({ status: 'ready', before: '', text: 'x', mtimeMs: 1 })
+    expect(file).toMatchObject({ status: 'ready', before: '', text: 'x', mtimeMs: 1, added: true })
   })
 
   it('shows a deleted file against an empty after side that cannot be saved', () => {
@@ -57,5 +57,28 @@ describe('isDirty', () => {
     const file = toCompareFile(change, { before: { kind: 'missing' }, after: { kind: 'text', text: 'a', mtimeMs: 1 } }, 0)
     expect(isDirty({ ...file, text: 'b' } as typeof file)).toBe(true)
     expect(isDirty({ ...change, status: 'loading' })).toBe(false)
+  })
+})
+
+describe('isUnchanged', () => {
+  const file = (before: string, after: string) =>
+    toCompareFile(change, { before: { kind: 'text', text: before }, after: { kind: 'text', text: after, mtimeMs: 1 } }, 0)
+
+  it('looks at what is on disk, whatever the line endings', () => {
+    expect(isUnchanged(file('a\nb\n', 'a\r\nb\r\n'))).toBe(true)
+    expect(isUnchanged(file('a', 'b'))).toBe(false)
+  })
+
+  it('keeps the editor open for unsaved edits, and a new or deleted empty file is a change', () => {
+    expect(isUnchanged({ ...file('a', 'a'), text: 'ab' } as ReturnType<typeof file>)).toBe(false)
+    expect(isUnchanged(toCompareFile(change, { before: { kind: 'missing' }, after: { kind: 'text', text: '', mtimeMs: 1 } }, 0))).toBe(false)
+    expect(isUnchanged(toCompareFile(change, { before: { kind: 'text', text: '' }, after: { kind: 'missing' } }, 0))).toBe(false)
+  })
+})
+
+describe('shortRef', () => {
+  it('shortens commit ids only', () => {
+    expect(shortRef('a'.repeat(40))).toBe('aaaaaaa')
+    expect(shortRef('main')).toBe('main')
   })
 })

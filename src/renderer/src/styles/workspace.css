@@ -83,26 +83,6 @@
   height: 28px;
 }
 
-.job-menu {
-  position-area: bottom span-left;
-  min-width: 180px;
-  margin: 4px 0;
-  padding: 4px;
-  border: 1px solid var(--line-strong);
-  border-radius: 8px;
-  background: var(--card);
-  color: var(--text);
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
-}
-
-.job-menu button {
-  display: block;
-  width: 100%;
-  padding: 5px 10px;
-  line-height: inherit;
-  text-align: left;
-}
-
 a.button-link {
   display: inline-flex;
   align-items: center;
@@ -126,47 +106,85 @@ a.button-link:hover {
   display: flex;
 }
 
-.workspace-body.split {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
-}
-
 .workspace-chat {
   min-width: 0;
 }
 
-.workspace-body.split .workspace-chat {
-  border-right: 1px solid var(--line);
-}
-
+/* Beside the conversation; `--share` is set by dragging the line between them (limits in state/split.ts). */
 .work-pane {
-  min-width: 0;
+  position: relative;
+  flex: none;
+  width: clamp(320px, var(--share), 100% - 320px);
   min-height: 0;
   display: flex;
   flex-direction: column;
+  border-left: 1px solid var(--line);
   background: var(--panel);
+  container: work / inline-size;
 }
 
-.work-tabs {
+.pane-splitter {
+  position: absolute;
+  z-index: 2;
+  inset: 0 auto 0 -4px;
+  width: 7px;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.pane-splitter::after {
+  content: '';
+  position: absolute;
+  inset: 0 2px;
+  background: var(--focus);
+  opacity: 0;
+  transition: opacity 0.15s ease-out;
+}
+
+.pane-splitter:hover::after {
+  opacity: 0.6;
+  transition-delay: 0.1s;
+}
+
+.pane-splitter:active::after,
+.pane-splitter:focus-visible::after {
+  opacity: 1;
+}
+
+.pane-splitter:focus-visible {
+  outline: none;
+}
+
+.work-head {
   flex: none;
   display: flex;
   align-items: center;
   gap: 4px;
   height: 40px;
-  padding: 0 12px;
+  padding: 0 8px;
   border-bottom: 1px solid var(--line);
 }
 
-.work-tabs button[role='tab'] {
-  height: 28px;
-  padding: 0 12px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--muted);
+.work-tabs {
+  display: flex;
+  gap: 2px;
+  margin-right: auto;
 }
 
-.work-tabs button[role='tab'].on {
+.work-tabs button {
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.work-tabs button:hover {
+  color: var(--text-strong);
+}
+
+.work-tabs button[aria-selected='true'] {
   background: var(--selected);
   color: var(--text-strong);
 }
@@ -174,43 +192,124 @@ a.button-link:hover {
 .work-count {
   margin-left: 6px;
   color: var(--muted);
+  font-variant-numeric: tabular-nums;
 }
 
-.work-refresh {
-  margin-left: auto;
+.work-tabs [aria-selected='true'] .work-count {
+  color: var(--text);
 }
 
+.work-head [aria-busy='true'] .icon {
+  animation: spin 0.9s linear infinite;
+}
+
+.work-viewed {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-right: 8px;
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+/* Lines added and removed; in the list each side has the width of its longest count. */
+.work-counts {
+  flex: none;
+  display: inline-flex;
+  justify-content: flex-end;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.work-counts.total {
+  margin-right: 4px;
+}
+
+.work-counts .added {
+  min-width: var(--added-w, 0);
+  color: var(--ok-text);
+}
+
+.work-counts .removed {
+  min-width: var(--removed-w, 0);
+  color: var(--danger-text);
+}
+
+/* The list above the file, so the file has the pane's whole width; beside it once there is room for both. */
 .work-body {
   flex: 1;
   min-height: 0;
-  display: grid;
-  grid-template-columns: min(220px, 45%) minmax(0, 1fr);
+  display: flex;
+  flex-direction: column;
+}
+
+.work-list,
+.work-files {
+  flex: 0 1 auto;
+  min-height: 0;
 }
 
 .work-list {
-  min-height: 0;
-  overflow-wrap: anywhere;
+  margin: 0;
+  padding: 4px 0;
   overflow-y: auto;
-  padding: 6px 0;
-  border-right: 1px solid var(--line);
+  list-style: none;
+}
+
+.work-files {
+  display: flex;
+  flex-direction: column;
+}
+
+.work-body > :first-child:not(:last-child) {
+  flex: none;
+  max-height: 38%;
+  border-bottom: 1px solid var(--line);
 }
 
 .work-filter {
-  width: calc(100% - 20px);
-  margin: 2px 10px 6px;
+  flex: none;
+  position: relative;
+  padding: 8px 8px 4px;
+}
+
+.work-filter .icon {
+  position: absolute;
+  top: 15px;
+  left: 17px;
+  color: var(--muted);
+  pointer-events: none;
+}
+
+.work-filter input {
+  height: 28px;
+  padding: 0 8px 0 30px;
+}
+
+.work-filter input::placeholder {
+  color: var(--muted);
 }
 
 .work-row {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 6px;
-  width: 100%;
-  padding: 4px 12px;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
+  min-height: 26px;
+  padding: 0 10px;
   color: var(--text);
-  text-align: left;
+  cursor: pointer;
+  content-visibility: auto;
+  contain-intrinsic-height: auto 26px;
+}
+
+li.work-row {
+  padding: 0 6px 0 0;
 }
 
 .work-row:hover {
@@ -222,51 +321,350 @@ a.button-link:hover {
   color: var(--text-strong);
 }
 
-.work-row-name {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  flex: 1;
+.work-row.on :is(.work-row-folder, .work-row-from, .work-counts) {
+  color: var(--text);
 }
 
-.work-row-name > span {
+.work-row.active {
+  outline: 1px solid var(--focus);
+  outline-offset: -1px;
+}
+
+.work-row.more {
+  color: var(--muted);
+  cursor: default;
+}
+
+.work-row > .icon {
+  color: var(--muted);
+}
+
+.work-row-main,
+.work-row-main:hover:not(:disabled) {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  align-self: stretch;
+  padding: 3px 0 3px 12px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+}
+
+/* The name keeps its room; the folder gives way from its middle, so what tells two files apart stays. */
+.work-row-name {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  gap: 8px;
+  overflow: hidden;
   white-space: nowrap;
+}
+
+.work-row-file {
+  flex: none;
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.work-row-name .deleted {
+.work-row-folder {
+  flex: 0 1000 auto;
+  min-width: 0;
+  display: flex;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.work-row-folder .head {
+  flex: 0 1000 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.work-row-folder .tail {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.work-row-from {
+  flex: 0 100 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.work-row.status-deleted .work-row-file {
   text-decoration: line-through;
 }
 
-.work-row-folder {
-  font-size: 11px;
-  color: var(--faint);
+.work-row.viewed:not(.on) .work-row-file {
+  color: var(--muted);
 }
 
-.work-row.status-modified .file-status {
+.work-row.viewed:not(.on) .file-icon {
+  opacity: 0.6;
+}
+
+.work-row .file-status {
   color: var(--git-modified);
 }
 
 .work-row.status-added .file-status,
 .work-row.status-renamed .file-status {
-  color: var(--git-added);
+  color: var(--ok-text);
 }
 
 .work-row.status-deleted .file-status {
-  color: var(--git-deleted);
+  color: var(--danger-text);
+}
+
+.work-tick,
+.work-tick:hover:not(:disabled) {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-strong);
+}
+
+.tick-box {
+  display: grid;
+  place-items: center;
+  width: 15px;
+  height: 15px;
+  border: 1px solid var(--muted);
+  border-radius: 4px;
+}
+
+/* The boxes show where you are; elsewhere only the ticks. */
+.work-row:not(:hover, .on) .work-tick:not(:focus-visible) .tick-box {
+  border-color: transparent;
+}
+
+.work-list-note {
+  margin: 0;
+  padding: 6px 12px;
+  color: var(--muted);
 }
 
 .work-view {
+  flex: 1;
   min-width: 0;
   min-height: 0;
   display: flex;
   flex-direction: column;
 }
 
+/* Quick reads end before this shows. */
+.work-loading {
+  margin: 0;
+  padding: 14px 16px;
+  color: var(--muted);
+  animation: work-loading 0.2s ease-out 0.25s backwards;
+}
+
+@keyframes work-loading {
+  from {
+    opacity: 0;
+  }
+}
+
+.work-pane .empty-state {
+  margin-top: 64px;
+  padding: 0 20px;
+}
+
+.work-pane .empty-state p {
+  overflow-wrap: anywhere;
+}
+
+/* The bar above the open file */
+.file-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 8px;
+  background: var(--bg);
+  border-bottom: 1px solid var(--line);
+}
+
+.file-steps {
+  flex: none;
+  display: flex;
+}
+
+.file-head-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0 0 0 4px;
+  overflow: hidden;
+  color: var(--text-strong);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.file-head-name > span {
+  flex: none;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.file-head-name .file-head-folder {
+  flex: 0 1 auto;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.file-head-note {
+  flex: 0 50 auto;
+  min-width: 0;
+  display: flex;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.file-note {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.file-head-note:has(.added, .deleted) {
+  flex: none;
+}
+
+.file-note.added {
+  color: var(--ok-text);
+}
+
+.file-note.deleted {
+  color: var(--danger-text);
+}
+
+.file-head-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+}
+
+.file-head-actions .small {
+  margin: 0 4px;
+}
+
+.file-head-actions .icon-button[aria-pressed='true'] {
+  background: var(--selected);
+  color: var(--text-strong);
+}
+
+.view-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.save-problem {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  background: var(--warn-bg);
+  border-bottom: 1px solid var(--warn-line);
+  color: var(--warn-strong);
+}
+
+.save-problem p {
+  flex: 1 1 260px;
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.save-problem button {
+  flex: none;
+}
+
+.save-problem .copy-button {
+  position: static;
+  opacity: 1;
+}
+
+@container work (min-width: 760px) {
+  .work-body {
+    flex-direction: row;
+  }
+
+  .work-body > :first-child:not(:last-child) {
+    width: 300px;
+    max-height: none;
+    border-right: 1px solid var(--line);
+    border-bottom: 0;
+  }
+
+  .work-body > :first-child:not(:last-child) .work-row-name {
+    flex-direction: column;
+    gap: 0;
+  }
+
+  .work-body > :first-child:not(:last-child) .work-row-name > * {
+    max-width: 100%;
+  }
+
+  /* The bar above the diff says it in full. */
+  .work-row-from {
+    display: none;
+  }
+}
+
+@container work (max-width: 440px) {
+  .work-row-from,
+  .view-label {
+    display: none;
+  }
+
+  .work-viewed {
+    margin-right: 2px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .job-workspace {
+  .job-workspace,
+  .work-loading,
+  .work-head [aria-busy='true'] .icon {
     animation: none;
+  }
+
+  .pane-splitter::after {
+    transition: none;
   }
 }
 
@@ -279,11 +677,6 @@ a.button-link:hover {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-/* The workspace header already says what the branch is compared with. */
-.work-view .diff-sides {
-  display: none;
 }
 
 .app-badge.quiet {
