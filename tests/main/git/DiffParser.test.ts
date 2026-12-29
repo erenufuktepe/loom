@@ -100,4 +100,16 @@ describe('DiffParser', () => {
     expect(big.patch.length).toBeLessThanOrEqual(MAX_PATCH_CHARS)
     expect(big.patch.endsWith('x')).toBe(true)
   })
+
+  it('reads quoted names of a rename and of a file without --- and +++ lines', () => {
+    const rename = 'diff --git "a/a\\"b.txt" "b/c\\td.txt"\nsimilarity index 100%\nrename from "a\\"b.txt"\nrename to "c\\td.txt"\n'
+    expect(parser.parse(rename)[0]).toMatchObject({ path: 'c\td.txt', oldPath: 'a"b.txt', status: 'renamed' })
+    const binary = 'diff --git "a/x\\"y.png" "b/x\\"y.png"\nindex 1..2 100644\nBinary files "a/x\\"y.png" and "b/x\\"y.png" differ\n'
+    expect(parser.parse(binary)[0]!.path).toBe('x"y.png')
+  })
+
+  it('reads the name of an empty new file even when it looks like two', () => {
+    const empty = 'diff --git a/x b/y.txt b/x b/y.txt\nnew file mode 100644\nindex 0000000..e69de29\n'
+    expect(parser.parse(empty)[0]).toMatchObject({ path: 'x b/y.txt', status: 'added' })
+  })
 })

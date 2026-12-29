@@ -27,18 +27,18 @@ export class DiffParser {
     const header = lines[0]!
     let oldPath = unquote(lines.find((l) => l.startsWith('--- '))?.slice(4) ?? '')
     let path = unquote(lines.find((l) => l.startsWith('+++ '))?.slice(4) ?? '')
-    const renameFrom = lines.find((l) => l.startsWith('rename from '))?.slice(12)
-    const renameTo = lines.find((l) => l.startsWith('rename to '))?.slice(10)
+    const renameFrom = lines.find((l) => l.startsWith('rename from '))?.slice('rename from '.length)
+    const renameTo = lines.find((l) => l.startsWith('rename to '))?.slice('rename to '.length)
 
     let status: FileChange['status'] = 'modified'
     if (lines.some((l) => l.startsWith('new file mode'))) status = 'added'
     else if (lines.some((l) => l.startsWith('deleted file mode'))) status = 'deleted'
     else if (renameFrom !== undefined) status = 'renamed'
 
-    oldPath = renameFrom ?? stripPrefix(oldPath)
-    path = renameTo ?? stripPrefix(path)
-    if (!path || path === '/dev/null') path = status === 'deleted' ? oldPath : pathsFromHeader(header).to
-    if (!oldPath || oldPath === '/dev/null') oldPath = pathsFromHeader(header).from
+    oldPath = renameFrom === undefined ? stripPrefix(oldPath) : unquote(renameFrom)
+    path = renameTo === undefined ? stripPrefix(path) : unquote(renameTo)
+    if (!path || path === '/dev/null') path = status === 'deleted' ? oldPath : pathFromHeader(header)
+    if (!oldPath || oldPath === '/dev/null') oldPath = path
 
     const hunkStart = lines.findIndex((l) => l.startsWith('@@'))
     const body = hunkStart < 0 ? [] : lines.slice(hunkStart)
@@ -86,7 +86,8 @@ function unquote(path: string): string {
   return Buffer.from(bytes).toString('utf8')
 }
 
-function pathsFromHeader(header: string): { from: string; to: string } {
-  const match = /^diff --git a\/(.*) b\/(.*)$/.exec(header)
-  return { from: match?.[1] ?? '', to: match?.[2] ?? '' }
+/** The path of a file without ---/+++ lines (binary, empty or mode change): the header names it twice, "a/P b/P". */
+function pathFromHeader(header: string): string {
+  const names = header.slice('diff --git '.length)
+  return stripPrefix(unquote(names.slice(0, (names.length - 1) / 2)))
 }

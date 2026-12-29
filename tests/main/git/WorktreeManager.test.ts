@@ -1,9 +1,11 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { spawn } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { Git } from '../../../src/main/git/Git'
 import { WorktreeManager } from '../../../src/main/git/WorktreeManager'
+import type { Worktree } from '@shared/models'
 import { LocalMachine } from '../../../src/main/machines/LocalMachine'
 import { tempRepo } from '../../fixtures'
 
@@ -120,6 +122,10 @@ describe('WorktreeManager', () => {
       await expect(manager.original(repo.path, 'HEAD', 'new.txt')).resolves.toEqual({ kind: 'missing' })
     })
 
+    it('says missing for a folder where a file is now', async () => {
+      await expect(manager.original(repo.path, 'HEAD', 'app')).resolves.toEqual({ kind: 'missing' })
+    })
+
     it('does not return binary or large files as text', async () => {
       const small = new WorktreeManager(machine, new Git(machine), baseDir, 16)
       writeFileSync(join(repo.path, 'big.txt'), 'x'.repeat(17))
@@ -169,6 +175,130 @@ describe('WorktreeManager', () => {
 
     it('refuses a folder that is not a repository', async () => {
       await expect(manager.projectChanges(baseDir)).rejects.toThrow('not in a git repository')
+    })
+  })
+
+  describe('with unusual git settings', () => {
+    it('counts new files as unsaved work even when git status is set to hide them', async () => {
+      const worktree = await manager.create(repo.path, 'quiet')
+      repo.git('config', 'status.showUntrackedFiles', 'no')
+      writeFileSync(join(worktree.root, 'only-copy.txt'), 'x')
+      expect(await manager.isDirty(worktree)).toBe(true)
+      expect((await manager.repoInfo(worktree.root))?.changed).toBe(1)
+    })
+
+    it('reads paths whatever prefixes the diff is set to use', async () => {
+      writeFileSync(join(repo.path, 'README.md'), 'changed\n')
+      for (const setting of ['diff.mnemonicPrefix', 'diff.noprefix']) {
+        repo.git('config', setting, 'true')
+        expect((await manager.projectChanges(repo.path)).map((c) => c.path)).toEqual(['README.md'])
+      }
+    })
+
+    it('never rewrites the index just to look at the status', async () => {
+      const index = join(repo.path, '.git', 'index')
+      // A new modified time with the same content makes a plain `git status` refresh the index.
+      utimesSync(join(repo.path, 'README.md'), new Date(1_600_000_000_000), new Date(1_600_000_000_000))
+      utimesSync(index, new Date(1_700_000_000_000), new Date(1_700_000_000_000))
+      await manager.repoInfo(repo.path)
+      expect(statSync(index).mtimeMs).toBe(1_700_000_000_000)
+    })
+  })
+
+  describe('leftovers', () => {
+    describe('with a checked out submodule', () => {
+      let library: ReturnType<typeof tempRepo>
+      let worktree: Worktree
+
+      beforeEach(async () => {
+        library = tempRepo({ 'lib.txt': 'lib\n' })
+        repo.git('-c', 'protocol.file.allow=always', 'submodule', '--quiet', 'add', library.path, 'vendor')
+        repo.git('commit', '-qm', 'submodule')
+        worktree = await manager.create(repo.path, 'subs')
+        repo.git('-C', worktree.root, '-c', 'protocol.file.allow=always', 'submodule', '--quiet', 'update', '--init')
+      })
+      afterEach(() => library.cleanup())
+
+      it('removes a clean worktree, which git alone refuses', async () => {
+        expect(await manager.isDirty(worktree)).toBe(false)
+        await manager.remove(repo.path, worktree, false)
+        expect(existsSync(worktree.root)).toBe(false)
+      }, 20_000)
+
+      it('counts edits, and commits only the submodule has, as unsaved work', async () => {
+        const vendor = join(worktree.root, 'vendor')
+        writeFileSync(join(vendor, 'lib.txt'), 'mine\n')
+        expect(await manager.isDirty(worktree)).toBe(true)
+        await expect(manager.remove(repo.path, worktree, false)).rejects.toThrow()
+        repo.git('-C', vendor, 'commit', '-qam', 'mine')
+        repo.git('-C', worktree.root, 'commit', '-qam', 'bump')
+        expect(repo.git('-C', worktree.root, 'status', '--porcelain')).toBe('')
+        expect(await manager.isDirty(worktree)).toBe(true)
+        await expect(manager.remove(repo.path, worktree, false)).rejects.toThrow()
+        expect(existsSync(join(vendor, 'lib.txt'))).toBe(true)
+      }, 20_000)
+    })
+
+    it('deletes a folder a process is just leaving', async () => {
+      const worktree = await manager.create(repo.path, 'busy')
+      // On Windows a folder that is a process's working folder can't be deleted until it exits.
+      const child = spawn(process.execPath, ['-e', 'console.log("up"); setTimeout(() => {}, 1500)'], { cwd: worktree.root })
+      await new Promise((resolve) => child.stdout.once('data', resolve))
+      await manager.remove(repo.path, worktree, false)
+      expect(existsSync(worktree.root)).toBe(false)
+      expect(repo.git('worktree', 'list')).not.toContain('busy')
+    }, 20_000)
+
+    it('asks before, then deletes, a folder git no longer knows', async () => {
+      const worktree = await manager.create(repo.path, 'half')
+      rmSync(join(worktree.root, '.git'))
+      expect(await manager.isDirty(worktree)).toBe(true)
+      await expect(manager.remove(repo.path, worktree, false)).rejects.toThrow('no longer knows')
+      await manager.remove(repo.path, worktree, true)
+      expect(existsSync(worktree.root)).toBe(false)
+    })
+
+    it('never deletes a folder outside its own that is not a worktree', async () => {
+      const other = realpathSync(mkdtempSync(join(tmpdir(), 'loom-other-')))
+      const worktree = { root: other, path: other, branch: 'x', baseRef: 'HEAD' }
+      await expect(manager.remove(repo.path, worktree, true)).rejects.toThrow()
+      expect(existsSync(other)).toBe(true)
+      rmSync(other, { recursive: true, force: true })
+    })
+
+    it('makes a worktree again after its folder was deleted by hand', async () => {
+      const first = await manager.create(repo.path, 'again')
+      rmSync(first.root, { recursive: true, force: true })
+      const second = await manager.create(repo.path, 'again')
+      expect(existsSync(join(second.root, 'README.md'))).toBe(true)
+    })
+
+    it('leaves nothing behind when the checkout hook fails', async () => {
+      writeFileSync(join(repo.path, '.git', 'hooks', 'post-checkout'), '#!/bin/sh\necho no lfs >&2\nexit 2\n', { mode: 0o755 })
+      await expect(manager.create(repo.path, 'hooked')).rejects.toThrow('no lfs')
+      expect(repo.git('branch', '--list', 'hooked')).toBe('')
+      rmSync(join(repo.path, '.git', 'hooks', 'post-checkout'))
+      await expect(manager.create(repo.path, 'hooked')).resolves.toMatchObject({ branch: 'hooked' })
+    })
+
+    it('makes one worktree when asked twice at once', async () => {
+      const results = await Promise.allSettled([manager.create(repo.path, 'twice'), manager.create(repo.path, 'twice')])
+      expect(results.map((result) => result.status).sort()).toEqual(['fulfilled', 'rejected'])
+      expect(existsSync(join(baseDir, basename(repo.path), 'twice', 'README.md'))).toBe(true)
+    })
+
+    it('opens a branch that shares no history with the checkout', async () => {
+      repo.git('checkout', '-q', '--orphan', 'pages')
+      repo.git('commit', '-qm', 'pages')
+      const tip = repo.git('rev-parse', 'HEAD').trim()
+      repo.git('checkout', '-q', 'main')
+      await expect(manager.create(repo.path, 'pages')).resolves.toMatchObject({ baseRef: tip })
+    })
+
+    it('gives branches with other letters folders of their own', async () => {
+      const first = await manager.create(repo.path, 'çöz')
+      const second = await manager.create(repo.path, 'şük')
+      expect(first.root).not.toBe(second.root)
     })
   })
 })
