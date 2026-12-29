@@ -50,10 +50,7 @@ function useShortcuts() {
       const hit = event.isComposing ? null : shortcutOf(event, IS_MAC)
       if (!hit) return
       const overlay = useOverlay.getState()
-      const { activeTab, homeOpen } = useLoom.getState()
       const closing = hit.id === 'close-tab'
-      // With no tab showing it's the menu's Close window, but never from holding the keys that closed the last tab.
-      if (closing && !overlay.open && !event.repeat && (!activeTab || homeOpen)) return
       event.preventDefault()
       event.stopPropagation()
       const cycling = hit.id === 'next-tab' || hit.id === 'previous-tab'

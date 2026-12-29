@@ -1,6 +1,19 @@
 import { join } from 'node:path'
 import { homedir, userInfo } from 'node:os'
-import { BrowserWindow, Notification, app, dialog, ipcMain, safeStorage, screen, session, shell } from 'electron'
+import {
+  BrowserWindow,
+  Menu,
+  Notification,
+  app,
+  dialog,
+  ipcMain,
+  nativeImage,
+  powerMonitor,
+  safeStorage,
+  screen,
+  session,
+  shell,
+} from 'electron'
 import { query } from '@anthropic-ai/claude-agent-sdk'
 import { EVENT_CHANNEL } from '@shared/ipc'
 import type { LoomEvent } from '@shared/models'
@@ -20,6 +33,10 @@ import { SettingsStore } from './settings/SettingsStore'
 import { claudeExecutable } from './platform/claudeExecutable'
 import { logError } from './platform/errorLog'
 import { loginShellPath, withLoginPath, withToolFolders } from './platform/userPath'
+import { Attention } from './window/Attention'
+import { QuitGuard } from './window/QuitGuard'
+import { appMenuTemplate } from './window/appMenu'
+import { BADGE_SIZE, badgeBitmap } from './window/badgeIcon'
 import { allowsPermission, isSamePage } from './window/pageGuards'
 import { MIN_SIZE, WINDOW_KEY, openingBounds, wasMaximized, type WindowState } from './window/windowBounds'
 import icon from '../../resources/icon.png?asset'
@@ -48,6 +65,16 @@ class LoomApp {
   private lastCrashAt = -Infinity
   private warned = false
   private quitting = false
+  private readonly quitGuard = new QuitGuard({
+    working: () => this.services?.manager.workingCount() ?? 0,
+    confirm: (question) => {
+      // A dialog over a minimized window wouldn't show.
+      if (this.window) this.focus()
+      return this.confirm(question)
+    },
+    quit: () => app.quit(),
+  })
+  private readonly attention = new Attention((count, more) => this.showAttention(count, more))
 
   start(): void {
     // A separate data folder for development or tests, so they don't touch your real jobs.
@@ -67,6 +94,9 @@ class LoomApp {
     // Before the database is open the app is still starting, and makes its first window itself.
     app.on('activate', () => {
       if (this.database && !this.window) this.createWindow()
+    })
+    app.on('before-quit', (event) => {
+      if (!this.quitGuard.allows()) event.preventDefault()
     })
     // Not before-quit: the window is still there then, and its last calls need the database.
     app.on('will-quit', (event) => this.shutdown(event))
@@ -97,6 +127,11 @@ class LoomApp {
     if (process.platform === 'darwin' && !app.isPackaged) app.dock?.setIcon(icon)
     session.defaultSession.setPermissionRequestHandler((_contents, permission, answer) => answer(allowsPermission(permission)))
     session.defaultSession.setPermissionCheckHandler((_contents, permission) => allowsPermission(permission))
+    Menu.setApplicationMenu(
+      Menu.buildFromTemplate(appMenuTemplate({ mac: process.platform === 'darwin', packaged: app.isPackaged })),
+    )
+    // macOS and Linux; Windows tells the window (session-end).
+    powerMonitor.on('shutdown', () => this.quitGuard.systemEnding())
     const database = new LoomDatabase(join(app.getPath('userData'), 'loom.db'))
     this.database = database
     const services = this.createServices(database)
@@ -185,6 +220,7 @@ class LoomApp {
       minHeight: MIN_SIZE.height,
       show: false,
       title: 'Loom',
+      autoHideMenuBar: true,
       icon,
       backgroundColor: '#14161a',
       titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
@@ -202,7 +238,18 @@ class LoomApp {
       window.show()
     })
     this.rememberBounds(window)
-    window.on('focus', () => this.refresh())
+    window.on('focus', () => {
+      if (process.platform === 'win32') window.flashFrame(false)
+      this.refresh()
+    })
+    if (process.platform === 'win32') {
+      window.on('query-session-end', () => this.quitGuard.systemEnding())
+      window.on('session-end', () => this.quitGuard.systemEnding())
+    }
+    // Closing the window quits, except on macOS, where Loom and its jobs go on without one.
+    window.on('close', (event) => {
+      if (process.platform !== 'darwin' && !this.quitGuard.allows()) event.preventDefault()
+    })
     window.on('closed', () => {
       if (this.window === window) this.window = null
     })
@@ -250,7 +297,22 @@ class LoomApp {
     window.on('closed', () => clearTimeout(timer))
   }
 
+  /** How many jobs need you, on the taskbar or Dock icon; on Windows the taskbar button also flashes for a new one. */
+  private showAttention(count: number, more: boolean): void {
+    if (process.platform !== 'win32') {
+      app.setBadgeCount(count)
+      return
+    }
+    if (!this.window || this.window.isDestroyed()) return
+    const size = { width: BADGE_SIZE, height: BADGE_SIZE, scaleFactor: 2 }
+    const image = count > 0 ? nativeImage.createFromBitmap(badgeBitmap(count), size) : null
+    this.window.setOverlayIcon(image, count > 0 ? `${count} ${count === 1 ? 'job needs' : 'jobs need'} you` : '')
+    if (more && !this.window.isFocused()) this.window.flashFrame(true)
+    else if (count === 0) this.window.flashFrame(false)
+  }
+
   private emit(event: LoomEvent): void {
+    this.attention.apply(event)
     if (this.window && !this.window.isDestroyed()) this.window.webContents.send(EVENT_CHANNEL, event)
   }
 
