@@ -548,6 +548,28 @@ describe('other state', () => {
     expect(store().watched).toEqual(['b'])
   })
 
+  it('says a conversation is loading until it has been read', async () => {
+    const read = deferred<TranscriptEntry[]>()
+    serve({ jobs: { transcript: () => read.promise } })
+    const opened = store().openJob('a')
+    expect(store().loadingTranscripts).toEqual({ a: true })
+    read.reject(new Error('disk'))
+    await opened
+    expect(store().loadingTranscripts).toEqual({})
+  })
+
+  it('asks once for a retry while one is on its way, and again after it failed', async () => {
+    const answer = deferred<void>()
+    const retry = vi.fn(() => answer.promise)
+    serve({ jobs: { retry } })
+    const first = store().retry('a')
+    await store().retry('a')
+    expect(retry).toHaveBeenCalledTimes(1)
+    answer.reject(new Error('gone'))
+    await expect(first).rejects.toThrow('gone')
+    expect(store().retrying).toEqual({})
+  })
+
   it("reads a repo again after it couldn't be read", async () => {
     const repo = vi.fn().mockRejectedValueOnce(new Error('stopped')).mockResolvedValue({ branch: 'main', changed: 0 })
     serve({ projects: { repo } })

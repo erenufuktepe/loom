@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { Job, JobActivity } from '@shared/models'
-import { formatDuration, jobLabel } from '../../src/renderer/src/state/jobLabel'
+import type { Job, JobActivity, TranscriptEntry } from '@shared/models'
+import { canRetry, formatDuration, jobLabel } from '../../src/renderer/src/state/jobLabel'
 
 const job = (patch: Partial<Job> = {}): Job => ({
   id: 'j',
@@ -77,6 +77,19 @@ describe('jobLabel', () => {
 
   it('gives an old job no label', () => {
     expect(jobLabel(job(), undefined)).toEqual({ short: '', line: '', live: false })
+  })
+})
+
+describe('canRetry', () => {
+  const said: TranscriptEntry[] = [{ seq: 1, item: { kind: 'user', text: 'Go' } }]
+
+  it('only offers a failed or stopped message, while nothing runs', () => {
+    expect(canRetry(job({ status: 'failed', lastOutcome: 'failed' }), said)).toBe(true)
+    expect(canRetry(job({ lastOutcome: 'stopped' }), said)).toBe(true)
+    expect(canRetry(job({ lastOutcome: 'done' }), said)).toBe(false)
+    expect(canRetry(job({ status: 'needs-approval', lastOutcome: 'stopped' }), said)).toBe(false)
+    expect(canRetry(job({ status: 'queued', lastOutcome: 'stopped' }), said)).toBe(false)
+    expect(canRetry(job({ lastOutcome: 'stopped' }), [])).toBe(false)
   })
 })
 

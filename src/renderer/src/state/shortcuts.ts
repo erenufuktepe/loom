@@ -6,6 +6,7 @@ export type ShortcutId =
   | 'needs-you'
   | 'home'
   | 'chats'
+  | 'find'
   | 'next-tab'
   | 'previous-tab'
   | 'tab-number'
@@ -25,6 +26,7 @@ export const SHORTCUTS: Record<ShortcutId, ShortcutInfo> = {
   'needs-you': { label: 'Next job that needs you', keys: ['Mod+J'] },
   home: { label: 'Home', keys: ['Mod+Shift+H'] },
   chats: { label: 'Chats', keys: ['Mod+K'] },
+  find: { label: 'Find in conversation', keys: ['Mod+F'] },
   'next-tab': { label: 'Next tab', keys: ['Ctrl+Tab'] },
   'previous-tab': { label: 'Previous tab', keys: ['Ctrl+Shift+Tab'] },
   'tab-number': { label: 'Tab 1 to 8, or 9 for the last one', keys: ['Mod+1…9'] },
@@ -42,6 +44,14 @@ export const SHORTCUT_GROUPS: { title: string; shortcuts: ShortcutInfo[] }[] = [
       { label: 'New line', keys: ['Shift+Enter'] },
       { label: "Use Claude's suggestion", keys: ['Tab'] },
       { label: 'Start the job on the New job page', keys: ['Mod+Enter'] },
+    ],
+  },
+  {
+    title: 'Finding in a conversation',
+    shortcuts: [
+      { label: 'Next match', keys: ['Enter'] },
+      { label: 'Previous match', keys: ['Shift+Enter'] },
+      { label: 'Close', keys: ['Escape'] },
     ],
   },
   {

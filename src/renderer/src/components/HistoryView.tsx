@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, type CSSProperties, type KeyboardEvent } from 'react'
 import type { ChatMatch, Job, Project } from '@shared/models'
 import { snippetParts, useChatSearch } from '../state/chatSearch'
+import { useFind } from '../state/find'
 import { foundChats, historyChips, historyGroups, projectDisplayName } from '../state/history'
 import { projectColour } from '../state/projectColour'
 import { useLoom } from '../state/store'
@@ -42,6 +43,12 @@ export function HistoryView() {
   const any = allJobs.some((job) => byId.has(job.projectId))
   const chosen = filter.projectId ? byId.get(filter.projectId) : undefined
 
+  /** Opens a chat found by what was said, at that message, with the search in its find bar. */
+  const openFound = ({ jobId, message }: ChatMatch) => {
+    useFind.getState().open(jobId, filter.query.trim(), message)
+    return openJob(jobId)
+  }
+
   /** Enter opens the first chat listed, waiting for the conversations' answer when no title matches. */
   const openFirst = async () => {
     const first = groups[0]?.jobs[0]
@@ -51,7 +58,7 @@ export function HistoryView() {
     const state = useLoom.getState()
     if (state.historyFilter !== filter || state.homeOpen || state.activeTab !== 'history') return
     const [answer] = foundChats(useChatSearch.getState().matches, state.jobs, listed, filter.projectId, groups)
-    if (answer) await openJob(answer.job.id)
+    if (answer) await openFound(answer.match)
   }
 
   /** Up and Down move between the search field and the rows. */
@@ -111,7 +118,13 @@ export function HistoryView() {
           <section key={group.title} className="history-group">
             <h3 className="app-group-title">{group.title}</h3>
             {group.jobs.map((job) => (
-              <HistoryRow key={job.id} job={job} project={byId.get(job.projectId)} now={now} />
+              <HistoryRow
+                key={job.id}
+                job={job}
+                project={byId.get(job.projectId)}
+                now={now}
+                onOpen={() => void openJob(job.id)}
+              />
             ))}
           </section>
         ))}
@@ -119,7 +132,7 @@ export function HistoryView() {
           <section className="history-group">
             <h3 className="app-group-title">In conversations</h3>
             {found.map(({ job, match }) => (
-              <HistoryRow key={job.id} job={job} project={byId.get(job.projectId)} now={now} match={match} />
+              <HistoryRow key={job.id} job={job} project={byId.get(job.projectId)} now={now} match={match} onOpen={() => void openFound(match)} />
             ))}
           </section>
         )}
@@ -149,17 +162,17 @@ interface HistoryRowProps {
   now: number
   /** What was found in the conversation, shown under the title. */
   match?: ChatMatch
+  onOpen(): void
 }
 
-function HistoryRow({ job, project, now, match }: HistoryRowProps) {
-  const openJob = useLoom((s) => s.openJob)
+function HistoryRow({ job, project, now, match, onOpen }: HistoryRowProps) {
   const where = job.jiraKey ?? job.worktree?.branch
   const when = new Date(job.updatedAt)
   return (
     <button
       className={`history-row${match ? ' found' : ''}`}
       style={{ '--repo-colour': projectColour(job.projectId) } as CSSProperties}
-      onClick={() => void openJob(job.id)}
+      onClick={onOpen}
       title={job.title}
     >
       <StatusDot status={job.status} />

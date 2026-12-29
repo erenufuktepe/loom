@@ -50,7 +50,11 @@ function useShortcuts() {
       const hit = event.isComposing ? null : shortcutOf(event, IS_MAC)
       if (!hit) return
       const overlay = useOverlay.getState()
+      const { activeJobId, homeOpen } = useLoom.getState()
       const closing = hit.id === 'close-tab'
+      // A code editor has its own find.
+      const inEditor = event.target instanceof Element && event.target.closest('.cm-editor') !== null
+      if (hit.id === 'find' && (!activeJobId || homeOpen || inEditor)) return
       event.preventDefault()
       event.stopPropagation()
       const cycling = hit.id === 'next-tab' || hit.id === 'previous-tab'

@@ -5,12 +5,15 @@ import { agentCards } from '../state/agents'
 import { shownChoices } from '../state/chatChoices'
 import { formatDuration, jobLabel } from '../state/jobLabel'
 import { pendingToolIds } from '../state/pendingToolIds'
+import { useFind } from '../state/find'
 import { nearBottom } from '../state/scroll'
 import { projectById, useLoom } from '../state/store'
 import { useNow } from '../state/useNow'
 import { AgentCard } from './AgentCard'
 import { SentAttachments } from './Attachments'
 import { Composer } from './Composer'
+import { CopyButton } from './CopyButton'
+import { FindBar } from './FindBar'
 import { Markdown, StreamingMarkdown } from './Markdown'
 import { PermissionCard } from './PermissionCard'
 import { StatusLine } from './StatusLine'
@@ -39,7 +42,7 @@ export function JobTitle({ jobId, title, tag }: { jobId: string; title: string; 
         key={jobId}
         className="head-title-input"
         title={title}
-        onSave={(next) => void renameJob(jobId, next).catch(() => undefined)}
+        onSave={(next) => void renameJob(jobId, next)}
         onDone={() => setRenaming(null)}
       />
     )
@@ -81,6 +84,9 @@ export function JobConversation({ jobId }: { jobId: string }) {
   const lastMode = useLoom((s) => s.chatChoices.mode)
   const pendingChoices = useLoom((s) => s.pendingChoices[jobId])
   const setJobChoices = useLoom((s) => s.setJobChoices)
+  const loading = useLoom((s) => s.loadingTranscripts[jobId] ?? false)
+  const jobFocus = useLoom((s) => s.jobFocus)
+  const finding = useFind((s) => s.jobId === jobId)
   const scroller = useRef<HTMLDivElement>(null)
 
   const count = entries?.length ?? 0
@@ -114,11 +120,11 @@ export function JobConversation({ jobId }: { jobId: string }) {
     <>
       {/* The next message reconnects by itself once the workspace runs. */}
       <StoppedBanner hostId={project?.hostId ?? null} />
+      {finding && <FindBar jobId={jobId} scroller={scroller} />}
       <div className="transcript" ref={scroller}>
-        {entries ? (
+        {loading && <p className="muted loading-note">Loading…</p>}
+        {entries && (
           <Transcript jobId={jobId} entries={entries} whole={whole} live={jobLabel(job, activity).live} agents={agents} />
-        ) : (
-          <p className="muted">Loading…</p>
         )}
         <StreamingReply jobId={jobId} onGrow={follow} />
         {permissions.map((request) => (
@@ -130,6 +136,7 @@ export function JobConversation({ jobId }: { jobId: string }) {
         onSend={(text, attachments) => send(jobId, text, attachments)}
         placeholder="Reply to this job… (Enter to send, Shift+Enter for a new line)"
         suggestion={suggestion}
+        focusKey={jobFocus}
         choices={shownChoices(job, pendingChoices, lastMode)}
         models={models}
         onChoices={(patch) => setJobChoices(jobId, patch)}
@@ -184,8 +191,8 @@ const Transcript = memo(function Transcript({
       const card = cards.get(seq)
       if (card) return <AgentCard key={seq} runs={card} />
       if (hidden.has(seq) || item.kind === 'tool-result') return null
-      if (item.kind !== 'tool-use') return <Item key={seq} jobId={jobId} item={item} />
-      return <Item key={seq} jobId={jobId} item={item} result={results.get(item.id)} running={running.has(item.id)} />
+      if (item.kind !== 'tool-use') return <Item key={seq} jobId={jobId} seq={seq} item={item} />
+      return <Item key={seq} jobId={jobId} seq={seq} item={item} result={results.get(item.id)} running={running.has(item.id)} />
     })
     blocks.push({ start, rows })
   }
@@ -204,11 +211,13 @@ const Transcript = memo(function Transcript({
 
 const Item = memo(function Item({
   jobId,
+  seq,
   item,
   result,
   running = false,
 }: {
   jobId: string
+  seq: number
   item: TranscriptItem
   /** Of a tool call. */
   result?: ToolResult
@@ -217,15 +226,20 @@ const Item = memo(function Item({
   switch (item.kind) {
     case 'user':
       return (
-        <div className="msg user">
+        <div className="msg user" data-seq={seq}>
           {item.attachments && <SentAttachments jobId={jobId} files={item.attachments} />}
           {item.text}
         </div>
       )
     case 'assistant':
       return (
-        <div className="msg assistant markdown">
-          <Markdown text={item.text} />
+        <div className="msg assistant" data-seq={seq}>
+          <div className="markdown">
+            <Markdown text={item.text} />
+          </div>
+          <div className="copy-reply">
+            <CopyButton label="Copy reply" text={() => item.text} />
+          </div>
         </div>
       )
     case 'tool-use':

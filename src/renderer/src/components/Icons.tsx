@@ -114,6 +114,19 @@ export const CollapseIcon = (p: Props) => (
   </Icon>
 )
 
+export const CopyIcon = (p: Props) => (
+  <Icon {...p}>
+    <rect x="8" y="8" width="12" height="12" rx="1.5" />
+    <path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3" />
+  </Icon>
+)
+
+export const CheckIcon = (p: Props) => (
+  <Icon {...p}>
+    <path d="M5 12.5l4.5 4.5L19 7.5" />
+  </Icon>
+)
+
 export const SaveIcon = (p: Props) => (
   <Icon {...p}>
     <path d="M5 4h11l3 3v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4z" />

@@ -1,11 +1,12 @@
-import { useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from 'react'
+import { useEffect, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from 'react'
 import type { AttachmentInput } from '@shared/attachments'
 import type { ChatChoices } from '@shared/models'
 import { pastesFiles, readAttachments } from '../state/attachments'
 import { composerKey } from '../state/composerKey'
 import { errorText } from '../state/hosts'
 import { prepareImage } from '../state/prepareImage'
-import { EMPTY_DRAFT, restored, useDrafts } from '../state/drafts'
+import { EMPTY_DRAFT, sendDraft, useDrafts } from '../state/drafts'
+import { mayTakeFocus } from '../state/focus'
 import { useLoom, type ModelsView } from '../state/store'
 import { DraftAttachments } from './Attachments'
 import { ChatControls } from './ChatControls'
@@ -18,6 +19,8 @@ interface Props {
   /** Claude's suggested next message: shown while the box is empty, and Tab fills it in. */
   suggestion?: string
   autoFocus?: boolean
+  /** The box takes the focus when it shows and whenever this changes, unless you're using something that keeps it. */
+  focusKey?: number
   choices: ChatChoices
   models: ModelsView | undefined
   /** Rejecting shows the error; the dropdowns keep showing `choices`. */
@@ -28,7 +31,7 @@ interface Props {
  * The message box under a conversation, with its model, effort and mode: Enter sends, Shift+Enter adds a line. Files
  * are added by pasting, dropping them on the box, or with +. What's typed is kept per tab (`state/drafts.ts`).
  */
-export function Composer({ onSend, placeholder, suggestion, autoFocus = false, choices, models, onChoices }: Props) {
+export function Composer({ onSend, placeholder, suggestion, autoFocus = false, focusKey, choices, models, onChoices }: Props) {
   // A message box only shows in the active tab, and each tab mounts its own.
   const [draftKey] = useState(() => useLoom.getState().activeTab ?? '')
   const { text, files, error, busy } = useDrafts((s) => s.drafts[draftKey] ?? EMPTY_DRAFT)
@@ -37,6 +40,10 @@ export function Composer({ onSend, placeholder, suggestion, autoFocus = false, c
   const setError = (next: string | null) => update(draftKey, () => ({ error: next }))
   const [dropping, setDropping] = useState(false)
   const picker = useRef<HTMLInputElement>(null)
+  const box = useRef<HTMLTextAreaElement>(null)
+  useEffect(() => {
+    if (focusKey !== undefined && mayTakeFocus(document.activeElement)) box.current?.focus()
+  }, [focusKey])
 
   const addFiles = async (picked: File[]) => {
     if (picked.length === 0 || busy) return
@@ -69,21 +76,7 @@ export function Composer({ onSend, placeholder, suggestion, autoFocus = false, c
     void addFiles([...event.dataTransfer.files])
   }
 
-  const submit = async () => {
-    const message = text.trim()
-    if (busy || (!message && files.length === 0)) return
-    update(draftKey, () => ({ text: '', files: [], error: null, busy: true }))
-    try {
-      await onSend(
-        message,
-        files.map(({ name, data }) => ({ name, data })),
-      )
-    } catch (failure) {
-      update(draftKey, (draft) => ({ ...restored({ text: message, files }, draft), error: errorText(failure) }))
-    } finally {
-      update(draftKey, () => ({ busy: false }))
-    }
-  }
+  const submit = () => sendDraft(draftKey, onSend)
 
   const choose = async (patch: Partial<ChatChoices>) => {
     setError(null)
@@ -127,6 +120,7 @@ export function Composer({ onSend, placeholder, suggestion, autoFocus = false, c
             />
           )}
           <textarea
+            ref={box}
             value={text}
             onChange={(event) => setText(event.target.value)}
             onKeyDown={onKeyDown}

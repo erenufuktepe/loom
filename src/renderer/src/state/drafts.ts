@@ -1,6 +1,8 @@
 import { create } from 'zustand'
+import type { AttachmentInput } from '@shared/attachments'
 import type { JiraCard, SkillInfo } from '@shared/models'
 import type { DraftAttachment } from './attachments'
+import { errorText } from './hosts'
 import type { JobSource } from './newJob'
 
 /** A message box's unsent message, with what its last send or added file said. */
@@ -85,6 +87,31 @@ export const useDrafts = create<DraftsState>()((set, get) => ({
     set({ newJob: null })
   },
 }))
+
+/** Sends what a message box holds, emptying it at once; a failure puts it back and shows why. */
+export async function sendDraft(
+  key: string,
+  send: (text: string, attachments: AttachmentInput[]) => Promise<void>,
+): Promise<void> {
+  const { drafts, update } = useDrafts.getState()
+  const { text, files, busy } = drafts[key] ?? EMPTY_DRAFT
+  const message = text.trim()
+  if (busy || (!message && files.length === 0)) return
+  update(key, () => ({ text: '', files: [], error: null, busy: true }))
+  try {
+    await send(
+      message,
+      files.map(({ name, data }) => ({ name, data })),
+    )
+  } catch (failure) {
+    update(key, (draft) => ({ ...restored({ text: message, files }, draft), error: errorText(failure) }))
+  } finally {
+    update(key, () => ({ busy: false }))
+  }
+}
+
+/** The message box of a job's Watch tile. Not the job tab's: that one may hold files and several lines. */
+export const watchDraftKey = (jobId: string) => `watch:${jobId}`
 
 /** A message that failed to send goes back in front of anything typed since. */
 export function restored(sent: Pick<Draft, 'text' | 'files'>, current: Draft): Pick<Draft, 'text' | 'files'> {

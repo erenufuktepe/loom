@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useMemo, useRef, type CSSProperties } from 'react'
 import type { Job, PermissionRequest } from '@shared/models'
 import { composerKey } from '../state/composerKey'
+import { EMPTY_DRAFT, sendDraft, useDrafts, watchDraftKey } from '../state/drafts'
 import { permissionSummary } from '../state/home'
 import { hostLabel } from '../state/hosts'
 import { agentsLabel, crewFigures } from '../state/agents'
@@ -73,7 +74,10 @@ function WatchTile({ job }: { job: Job }) {
   const asks = useMemo(() => Object.values(allPermissions).filter((request) => request.jobId === job.id), [allPermissions, job.id])
   const openJob = useLoom((s) => s.openJob)
   const send = useLoom((s) => s.send)
-  const [reply, setReply] = useState('')
+  const draftKey = watchDraftKey(job.id)
+  const { text: reply, error } = useDrafts((s) => s.drafts[draftKey] ?? EMPTY_DRAFT)
+  const setReply = (text: string) => useDrafts.getState().update(draftKey, () => ({ text }))
+  const loading = useLoom((s) => s.loadingTranscripts[job.id] ?? false)
   const lines = useMemo(() => tileLines(entries ?? []), [entries])
   const label = jobLabel(job, activity)
   const agents = useLoom((s) => s.agents[job.id]?.length ?? 0)
@@ -86,12 +90,7 @@ function WatchTile({ job }: { job: Job }) {
     if (el) el.scrollTop = el.scrollHeight
   }, [lines.length, streaming])
 
-  const submit = (typed = reply) => {
-    const text = typed.trim()
-    if (!text) return
-    setReply('')
-    void send(job.id, text)
-  }
+  const submit = () => void sendDraft(draftKey, (text) => send(job.id, text))
   const suggesting = !reply && !!suggestion
 
   return (
@@ -117,8 +116,8 @@ function WatchTile({ job }: { job: Job }) {
         </button>
       </header>
       <div className="watch-lines" ref={scroller}>
-        {!entries && <p className="muted">Loading…</p>}
-        {entries && lines.length === 0 && !streaming && <p className="muted">Nothing yet.</p>}
+        {(!entries || loading) && <p className="muted">Loading…</p>}
+        {entries && !loading && lines.length === 0 && !streaming && <p className="muted">Nothing yet.</p>}
         {lines.map((line) => (
           <div key={line.key} className={`watch-line ${line.kind}`}>
             {line.kind === 'you' ? `› ${line.text}` : line.text}
@@ -141,6 +140,11 @@ function WatchTile({ job }: { job: Job }) {
       {asks.map((request) => (
         <TileAsk key={request.id} request={request} />
       ))}
+      {error && (
+        <p className="watch-error error-text" role="alert">
+          {error}
+        </p>
+      )}
       <form
         className="watch-reply"
         onSubmit={(event) => {

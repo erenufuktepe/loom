@@ -12,7 +12,7 @@ import { ConfirmButton } from './ConfirmButton'
 import { DiffPane } from './DiffPane'
 import { FileIcon } from './FileIcon'
 import { FilePane } from './FilePane'
-import { FolderOpenIcon } from './Icons'
+import { FolderOpenIcon, SaveIcon } from './Icons'
 import { JiraChip, JobConversation, JobTitle } from './JobConversation'
 import { StatusDot } from './StatusDot'
 import { StoppedBanner } from './StoppedBanner'
@@ -58,6 +58,7 @@ function WorkspaceHeader({ job, canShowPane }: { job: Job; canShowPane: boolean 
   const stop = useLoom((s) => s.stop)
   const send = useLoom((s) => s.send)
   const openFolder = useLoom((s) => s.openFolder)
+  const saveConversation = useLoom((s) => s.saveConversation)
   const label = jobLabel(job, activity)
   const agents = useLoom((s) => s.agents[job.id]?.length ?? 0)
   const pr = jobPullRequest(job, mine)
@@ -87,8 +88,16 @@ function WorkspaceHeader({ job, canShowPane }: { job: Job; canShowPane: boolean 
         {withAgents(label.line, agents)}
       </span>
       {costVisible && <span className="muted">${job.costUsd.toFixed(2)}</span>}
-      <button className="icon-button" onClick={() => void openFolder(job.id)} title="Open the job's folder">
+      <button className="icon-button" onClick={() => void openFolder(job.id)} title="Open the job's folder" aria-label="Open the job's folder">
         <FolderOpenIcon />
+      </button>
+      <button
+        className="icon-button"
+        onClick={() => void saveConversation(job.id)}
+        title="Save conversation…"
+        aria-label="Save conversation"
+      >
+        <SaveIcon />
       </button>
       {canShowPane && (
         <button className="ghost" onClick={toggleWorkPane} aria-pressed={paneOpen}>
@@ -157,7 +166,7 @@ function WorkPane({ job }: { job: Job }) {
         >
           Files
         </button>
-        <button className="ghost work-refresh" onClick={refresh} title="Read the list again">
+        <button className="ghost work-refresh" onClick={refresh} title="Read the list again" aria-label="Read the list again">
           ↻
         </button>
       </div>

@@ -48,7 +48,8 @@ import { readable } from './repos'
 import { jobForCard } from './home'
 import { useChatSearch } from './chatSearch'
 import type { HistoryFilter } from './history'
-import { useDrafts } from './drafts'
+import { useDrafts, watchDraftKey } from './drafts'
+import { useFind } from './find'
 import { readStored, writeStored } from './storage'
 import { settlePending, withChoicesOf } from './chatChoices'
 
@@ -165,6 +166,8 @@ export interface LoomState {
   generalRootId: string | null | undefined
   jobs: Record<string, Job>
   transcripts: Record<string, TranscriptEntry[]>
+  /** Jobs whose conversation is being read; what comes in meanwhile is already in `transcripts`. */
+  loadingTranscripts: Record<string, true>
   streaming: Record<string, string>
   /** What each running job is doing now; absent between turns. */
   activities: Record<string, JobActivity>
@@ -240,6 +243,10 @@ export interface LoomState {
   kube: Record<string, KubeFolder[]>
   /** Home shows in place of the editor area; opening any tab hides it. */
   homeOpen: boolean
+  /** Bumped each time a job is opened, so its message box takes the focus. */
+  jobFocus: number
+  /** Jobs whose last message is being sent again. */
+  retrying: Record<string, true>
 
   init(): Promise<void>
   /** Loads the repos and jobs, then everything Home shows; run again from the login screen when it failed. */
@@ -345,7 +352,11 @@ export interface LoomState {
    */
   createJob(input: Parameters<typeof window.loom.jobs.create>[0], moveCard?: boolean): Promise<void>
   send(jobId: string, text: string, attachments?: AttachmentInput[]): Promise<void>
+  /** Sends a job's last message again, files included, after its turn failed or was stopped. */
+  retry(jobId: string): Promise<void>
   stop(jobId: string): Promise<void>
+  /** Asks where to save the conversation as a Markdown file. */
+  saveConversation(jobId: string): Promise<void>
   removeJob(jobId: string): Promise<void>
   /** Gives a job the user's own title; an empty or unchanged one sends nothing. */
   renameJob(jobId: string, title: string): Promise<void>
@@ -412,6 +423,7 @@ export const useLoom = create<LoomState>()((set, get) => ({
   generalRootId: undefined,
   jobs: {},
   transcripts: {},
+  loadingTranscripts: {},
   streaming: {},
   activities: {},
   agents: {},
@@ -456,6 +468,8 @@ export const useLoom = create<LoomState>()((set, get) => ({
   kerberos: {},
   kube: {},
   homeOpen: true,
+  jobFocus: 0,
+  retrying: {},
 
   async init() {
     // Back at the window: the job it shows is seen now.
@@ -894,6 +908,7 @@ export const useLoom = create<LoomState>()((set, get) => ({
   async openJob(jobId) {
     showTab(set, get, { kind: 'job', jobId })
     markRead(get)
+    set((state) => ({ jobFocus: state.jobFocus + 1 }))
     await loadTranscript(set, get, jobId)
   },
 
@@ -937,6 +952,7 @@ export const useLoom = create<LoomState>()((set, get) => ({
   },
 
   showHome() {
+    useFind.getState().leave(null)
     set({ homeOpen: true })
     void get().ensureStandup()
   },
@@ -1089,6 +1105,20 @@ export const useLoom = create<LoomState>()((set, get) => ({
     await api().jobs.send(jobId, text, attachments)
   },
 
+  async retry(jobId) {
+    if (get().retrying[jobId]) return
+    set((state) => ({ retrying: { ...state.retrying, [jobId]: true } }))
+    try {
+      await api().jobs.retry(jobId)
+    } finally {
+      set((state) => ({ retrying: withoutKey(state.retrying, jobId) }))
+    }
+  },
+
+  async saveConversation(jobId) {
+    await api().jobs.saveConversation(jobId)
+  },
+
   async stop(jobId) {
     await api().jobs.stop(jobId)
   },
@@ -1175,6 +1205,7 @@ export const useLoom = create<LoomState>()((set, get) => ({
           }
         })
         useDrafts.getState().drop(tabKey({ kind: 'job', jobId: event.jobId }))
+        useDrafts.getState().drop(watchDraftKey(event.jobId))
         const { watched, activeTab, homeOpen } = get()
         if (watched.includes(event.jobId)) {
           const left = watched.filter((id) => id !== event.jobId)
@@ -1651,6 +1682,7 @@ function workKeysOf(state: LoomState, scope: CompareScope, pane: WorkSelection['
 function showTab(set: Setter, get: () => LoomState, tab: EditorTab): void {
   const leaving = get().activeTab
   if (leaving?.startsWith('location-picker:') && leaving !== tabKey(tab)) get().leavePicker()
+  useFind.getState().leave(tab.kind === 'job' ? tab.jobId : null)
   set((state) => ({
     tabs: openTab(state.tabs, state.activeTab, tab),
     activeTab: tabKey(tab),
@@ -1870,7 +1902,10 @@ async function loadTranscript(set: Setter, get: () => LoomState, jobId: string):
   const loaded = get().transcripts[jobId]
   if (loaded && !loaded.some((entry) => entry.seq === LOAD_FAILED_SEQ)) return
   const live = (loaded ?? []).filter((entry) => entry.seq !== LOAD_FAILED_SEQ)
-  set((state) => ({ transcripts: { ...state.transcripts, [jobId]: live } }))
+  set((state) => ({
+    transcripts: { ...state.transcripts, [jobId]: live },
+    loadingTranscripts: { ...state.loadingTranscripts, [jobId]: true },
+  }))
   let entries: TranscriptEntry[]
   try {
     entries = await api().jobs.transcript(jobId)
@@ -1879,10 +1914,11 @@ async function loadTranscript(set: Setter, get: () => LoomState, jobId: string):
     entries = [{ seq: LOAD_FAILED_SEQ, item: { kind: 'error', message } }]
   }
   set((state) => {
+    const loadingTranscripts = withoutKey(state.loadingTranscripts, jobId)
     const current = state.transcripts[jobId]
     // Deleted meanwhile.
-    if (!current) return {}
-    return { transcripts: { ...state.transcripts, [jobId]: mergeEntries(entries, current) } }
+    if (!current) return { loadingTranscripts }
+    return { loadingTranscripts, transcripts: { ...state.transcripts, [jobId]: mergeEntries(entries, current) } }
   })
 }
 

@@ -1,4 +1,4 @@
-import type { Job, JobActivity, TurnOutcome } from '@shared/models'
+import type { Job, JobActivity, TranscriptEntry, TurnOutcome } from '@shared/models'
 
 /** `short` for the sidebar, `line` for the status line and the dot's hover text; `live` while the turn is underway. */
 export interface JobLabel {
@@ -33,6 +33,13 @@ function runningLine(activity: JobActivity | undefined): string {
   if (activity?.phase === 'tool' && activity.tool) return `Running \`${activity.tool.summary || activity.tool.name}\`…`
   if (activity?.phase === 'writing') return 'Writing…'
   return 'Thinking…'
+}
+
+/** Whether the last message can be sent again: its turn failed or was stopped, and nothing runs. */
+export function canRetry(job: Job | undefined, entries: TranscriptEntry[] | undefined): boolean {
+  if (!job || (job.status !== 'idle' && job.status !== 'failed')) return false
+  if (job.lastOutcome !== 'failed' && job.lastOutcome !== 'stopped') return false
+  return entries?.some(({ item }) => item.kind === 'user') ?? false
 }
 
 /** "42s", "1m 12s", "1h 3m". */

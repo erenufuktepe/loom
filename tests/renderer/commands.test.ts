@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Project } from '@shared/models'
 import { paletteItems, runShortcut } from '../../src/renderer/src/state/commands'
+import { useFind } from '../../src/renderer/src/state/find'
 import { useOverlay } from '../../src/renderer/src/state/overlay'
 import { useLoom, type LoomState } from '../../src/renderer/src/state/store'
 import { fakeJob } from '../fixtures'
@@ -65,6 +66,20 @@ describe('paletteItems', () => {
     given({ jobs: {} })
     row.run()
     expect(openJob).not.toHaveBeenCalled()
+  })
+
+  it('finds in and saves the conversation on screen', () => {
+    const saveConversation = vi.fn(() => Promise.resolve())
+    given({ jobs, homeOpen: true, activeJobId: 'old', saveConversation })
+    expect(ids()).not.toContain('action:find')
+    runShortcut({ id: 'find' })
+    expect(useFind.getState().jobId).toBeNull()
+    given({ homeOpen: false })
+    run('action:save-conversation')
+    expect(saveConversation).toHaveBeenCalledWith('old')
+    run('action:find')
+    expect(useFind.getState().jobId).toBe('old')
+    useFind.getState().close()
   })
 
   it('opens the shortcuts dialog', () => {

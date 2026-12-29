@@ -723,6 +723,9 @@ kbd {
    short one. The height is a guess for a block not shown yet; `auto` then remembers the real one. */
 .transcript-block {
   flex: none;
+  /* The copy buttons sit in this margin; an older block's paint would be cut at its edge. */
+  margin: 0 -18px;
+  padding: 0 18px;
   contain-intrinsic-size: auto 2000px;
   display: flex;
   flex-direction: column;
@@ -748,6 +751,126 @@ kbd {
   border-radius: 6px;
   padding: 8px 12px;
 }
+/* A quick load shows nothing instead of a flash. */
+.loading-note {
+  margin: 0;
+  animation: loading-note 0s 0.2s backwards;
+}
+@keyframes loading-note {
+  from {
+    opacity: 0;
+  }
+}
+.msg.assistant {
+  position: relative;
+  white-space: normal;
+}
+.copy-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  background: var(--raised);
+  border: 1px solid var(--input-line);
+  border-radius: 5px;
+  color: var(--muted);
+  opacity: 0;
+}
+.copy-button:hover:not(:disabled) {
+  color: var(--text-strong);
+}
+.code-block:hover > .copy-button,
+.msg:hover > .copy-reply .copy-button,
+.copy-button:focus-visible,
+.copy-button.copied {
+  opacity: 1;
+}
+.copy-button.copied {
+  color: var(--ok-text);
+}
+.copy-note {
+  position: absolute;
+  right: calc(100% + 4px);
+  padding: 0 6px;
+  background: var(--raised);
+  border: 1px solid var(--input-line);
+  border-radius: 5px;
+  font-size: 11px;
+  line-height: 20px;
+  color: var(--text);
+  white-space: nowrap;
+}
+/* Beside the reply, staying in view along a long one. */
+.copy-reply {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: -18px;
+  width: 18px;
+}
+.copy-reply .copy-button {
+  position: sticky;
+  top: 8px;
+  width: 18px;
+  height: 20px;
+  background: transparent;
+  border-color: transparent;
+}
+.code-block {
+  position: relative;
+}
+.code-block > .copy-button {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+}
+/* Find in conversation: floats over the top of the conversation, which doesn't move. */
+.find-place {
+  position: relative;
+  flex: none;
+  height: 0;
+  z-index: 5;
+}
+.find-bar {
+  position: absolute;
+  top: 8px;
+  right: 18px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  max-width: calc(100% - 36px);
+  padding: 4px;
+  background: var(--card);
+  border: 1px solid var(--input-line);
+  border-radius: 6px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+}
+.find-bar input {
+  flex: 1 1 210px;
+  min-width: 80px;
+  padding: 3px 8px;
+}
+.find-count {
+  flex: none;
+  min-width: 74px;
+  padding: 0 6px;
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.find-count.none {
+  color: var(--danger-text);
+}
+::highlight(find) {
+  background-color: color-mix(in srgb, var(--warn) 32%, transparent);
+  color: var(--text-strong);
+}
+::highlight(find-current) {
+  background-color: var(--warn);
+  color: var(--warn-ink);
+}
 .msg.streaming {
   opacity: 0.85;
 }
@@ -763,6 +886,9 @@ kbd {
 }
 .status-line.ended.failed {
   color: var(--failed);
+}
+.status-line button {
+  color: var(--text);
 }
 .status-mark {
   color: var(--running);
@@ -2749,6 +2875,13 @@ a.button-link.primary {
   text-overflow: ellipsis;
 }
 
+.watch-error {
+  flex: none;
+  margin: 0;
+  padding: 0 12px 6px;
+  overflow-wrap: anywhere;
+}
+
 .watch-reply {
   flex: none;
   padding: 0 12px 10px;
@@ -3190,10 +3323,6 @@ a.button-link.primary {
 }
 
 /* Claude's replies rendered from Markdown. */
-.msg.markdown {
-  white-space: normal;
-}
-
 .markdown > :first-child {
   margin-top: 0;
 }
@@ -3205,7 +3334,7 @@ a.button-link.primary {
 .markdown p,
 .markdown ul,
 .markdown ol,
-.markdown pre,
+.markdown .code-block,
 .markdown table,
 .markdown blockquote {
   margin: 0 0 10px;
@@ -3255,6 +3384,7 @@ a.button-link.primary {
 }
 
 .markdown pre {
+  margin: 0;
   padding: 10px 12px;
   border: 1px solid var(--line);
   border-radius: 6px;

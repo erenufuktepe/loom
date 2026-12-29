@@ -1,5 +1,6 @@
 import type { Job } from '@shared/models'
 import { neighbourTab, numberedTab } from './editors'
+import { useFind } from './find'
 import { projectDisplayName } from './history'
 import { nextNeedingYou, sidebarGroups } from './home'
 import { jobLabel } from './jobLabel'
@@ -34,6 +35,16 @@ function switchTab(step: 1 | -1): void {
   if (key) activateTab(key)
 }
 
+/** Opens the find bar of the conversation on screen, with the text selected in it if it's a short one. */
+function findInConversation(): void {
+  const job = shownJob(store())
+  if (!job) return
+  const selection = globalThis.getSelection?.()
+  const inTranscript = selection?.anchorNode?.parentElement?.closest('.transcript')
+  const text = inTranscript ? selection!.toString().trim() : ''
+  useFind.getState().open(job.id, text && text.length <= 100 && !text.includes('\n') ? text : undefined)
+}
+
 function closeShownTab(): void {
   const { activeTab, homeOpen, closeTab } = store()
   if (activeTab && !homeOpen) closeTab(activeTab)
@@ -51,6 +62,8 @@ export function runShortcut({ id, digit }: ShortcutHit): void {
       return store().showHome()
     case 'chats':
       return store().showHistory()
+    case 'find':
+      return findInConversation()
     case 'next-tab':
       return switchTab(1)
     case 'previous-tab':
@@ -133,6 +146,14 @@ function actionItems(state: LoomState, theme: ThemeId, now: number): PaletteItem
   if (shown && state.projects.some((project) => project.id === shown.projectId)) {
     const label = state.workPaneOpen ? 'Hide changes and files' : 'Show changes and files'
     items.push(action('work-pane', label, () => store().toggleWorkPane(), { keywords: 'toggle changes pane diff' }))
+  }
+  if (shown) {
+    items.push(
+      action('find', 'Find in conversation', findInConversation, { keywords: 'search text', shortcut: 'find' }),
+      action('save-conversation', 'Save conversation…', () => void store().saveConversation(shown.id), {
+        keywords: 'export markdown file download',
+      }),
+    )
   }
   items.push(
     action('sidebar', state.sideBarOpen ? 'Hide sidebar' : 'Show sidebar', () => store().toggleSideBar(), {

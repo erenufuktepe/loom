@@ -4,6 +4,7 @@ import remarkGfm from 'remark-gfm'
 import { StyleModule } from 'style-mod'
 import { highlightSpans, loadedLanguage, requestLanguage, subscribeLanguages } from '../state/codeHighlight'
 import { markdownPieces } from '../state/markdownPieces'
+import { CopyButton } from './CopyButton'
 import { syntax } from './editorTheme'
 
 // The Dark+ classes are defined in a style module an editor mounts; a reply may show before any editor does.
@@ -20,6 +21,16 @@ const components: Components = {
     if (!tag || typeof children !== 'string') return <code className={className} {...props}>{children}</code>
     return <HighlightedCode tag={tag} code={children.replace(/\n$/, '')} className={className} />
   },
+  pre: ({ node: _node, ...props }: ComponentProps<'pre'> & { node?: unknown }) => (
+    <div className="code-block">
+      <pre {...props} />
+      <CopyButton label="Copy code" text={codeOf} />
+    </div>
+  ),
+}
+
+function codeOf(button: HTMLElement): string {
+  return (button.parentElement?.querySelector('pre')?.textContent ?? '').replace(/\n$/, '')
 }
 
 /** Claude's reply as Markdown: headings, lists, tables, code blocks and links, as Claude Code's terminal shows them. */
