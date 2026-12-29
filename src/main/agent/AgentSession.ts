@@ -1,8 +1,10 @@
+import { randomUUID, type UUID } from 'node:crypto'
 import type {
   CanUseTool,
   McpServerConfig,
   Options,
   Query,
+  SDKResultMessage,
   SDKUserMessage,
   SpawnedProcess,
   SpawnOptions,
@@ -46,7 +48,7 @@ export interface SessionExtras {
 export interface Session {
   /** The text may be empty when there are images. */
   send(text: string, images?: OutgoingImage[]): void
-  /** Stops the turn and drops messages not started yet; the turn still ends with `turn-end`. */
+  /** Stops the turn and drops messages not started yet; the turn still ends with `turn-end`, without `followUp`. */
   interrupt(): Promise<void>
   /** Switches the running process to another permission mode. */
   setPermissionMode(mode: ApprovalMode): Promise<void>
@@ -78,6 +80,12 @@ export class AgentSession implements Session {
    * runs without them. Null from then on.
    */
   private held: SDKUserMessage[] | null = []
+  /** Ids of the messages Claude Code was given and no turn has answered yet, oldest first. */
+  private unanswered: UUID[] = []
+  /** How many of those were there when the current turn began; the rest were sent during it. */
+  private openers = 0
+  /** Whether this Claude Code says which messages a turn answered. */
+  private namesAnswered = false
 
   constructor(
     config: SessionConfig,
@@ -122,7 +130,28 @@ export class AgentSession implements Session {
       parent_tool_use_id: null,
     }
     if (this.held) this.held.push(message)
-    else if (!this.input.isClosed) this.input.push(message)
+    else if (!this.input.isClosed) this.push(message)
+  }
+
+  /** The id lets the turn's result name the messages it answered, and Stop drop the ones still queued. */
+  private push(message: SDKUserMessage): void {
+    const uuid = randomUUID()
+    if (this.unanswered.length === 0) this.openers = 1
+    this.unanswered.push(uuid)
+    this.input.push({ ...message, uuid })
+  }
+
+  /** Takes off the messages a finished turn answered; those left run next. */
+  private answered(result: SDKResultMessage): void {
+    const named = result.user_message_uuids ?? (result.user_message_uuid ? [result.user_message_uuid] : [])
+    if (named.length > 0) {
+      this.namesAnswered = true
+      this.unanswered = this.unanswered.filter((uuid) => !named.includes(uuid))
+    } else if (!this.namesAnswered) {
+      // An older Claude Code: what was sent during the turn may or may not have been part of it.
+      this.unanswered.splice(0, this.openers)
+    }
+    this.openers = this.unanswered.length
   }
 
   async interrupt(): Promise<void> {
@@ -133,6 +162,7 @@ export class AgentSession implements Session {
       return
     }
     // The SDK takes this option but its types leave it out; without it, queued follow-ups run after the interrupt.
+    this.unanswered = []
     const interrupt = this.query.interrupt.bind(this.query) as (options: { cancelQueued: boolean }) => Promise<unknown>
     await interrupt({ cancelQueued: true })
   }
@@ -163,7 +193,7 @@ export class AgentSession implements Session {
     const messages = this.held ?? []
     this.held = null
     if (this.input.isClosed) return
-    for (const message of messages) this.input.push(message)
+    for (const message of messages) this.push(message)
   }
 
   /** Resolves once no MCP server is still connecting, or after MCP_WAIT_MS; a failed check doesn't hold messages. */
@@ -184,7 +214,10 @@ export class AgentSession implements Session {
   private async pump(): Promise<void> {
     try {
       for await (const message of this.query) {
-        for (const event of this.normalizer.normalize(message)) this.onEvent(event)
+        if (message.type === 'result') this.answered(message)
+        for (const event of this.normalizer.normalize(message)) {
+          this.onEvent(event.type === 'turn-end' && this.unanswered.length > 0 ? { ...event, followUp: true } : event)
+        }
       }
     } catch (error) {
       if (!this.abort.signal.aborted) this.onEvent({ type: 'error', message: errorMessage(error) })

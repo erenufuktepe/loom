@@ -241,6 +241,42 @@ describe('JobManager', () => {
     })
   })
 
+  describe('a follow-up sent just as the turn ends', () => {
+    it('keeps the job working, without an outcome, until it is answered', () => {
+      const job = chat('a')
+      const session = sessions.last()
+      manager.send(job.id, 'and this')
+      events.length = 0
+      session.finishTurn(0, false, true)
+      expect(jobs.get(job.id)).toMatchObject({ status: 'running', lastOutcome: null })
+      expect(events).toEqual([])
+      session.emit({ type: 'session', sessionId: 's' })
+      timers.fireAll()
+      expect(status(job.id)).toBe('running')
+      session.finishTurn()
+      expect(jobs.get(job.id)).toMatchObject({ status: 'idle', lastOutcome: 'done' })
+    })
+
+    it('is answered before a session due to reopen for new choices closes', async () => {
+      const job = chat('a')
+      const session = sessions.last()
+      await manager.setChoices(job.id, { model: null })
+      manager.send(job.id, 'and this')
+      session.finishTurn(0, false, true)
+      expect(session.closed).toBe(false)
+      session.emit({ type: 'activity', phase: 'thinking' })
+      session.finishTurn()
+      expect(session.closed).toBe(true)
+    })
+
+    it('ends the job after a while when no turn starts for it', () => {
+      const job = chat('a')
+      sessions.last().finishTurn(0, true, true)
+      timers.fireAll()
+      expect(jobs.get(job.id)).toMatchObject({ status: 'failed', lastOutcome: 'failed' })
+    })
+  })
+
   describe('turns Claude Code starts by itself', () => {
     it('shows the job working again, holding a slot, until that turn ends', () => {
       const a = chat('a')
@@ -399,6 +435,20 @@ describe('JobManager', () => {
       expect(jobs.get(a.id)?.lastOutcome).toBe('done')
     })
 
+    it('shows a message sent meanwhile as queued when another job was ahead of it', async () => {
+      const a = chat('a')
+      chat('b')
+      const c = chat('c')
+      await manager.stop(a.id)
+      manager.send(a.id, 'instead')
+      sessions.all[0]!.finishTurn(0, true)
+      expect(status(c.id)).toBe('running')
+      expect(status(a.id)).toBe('queued')
+      sessions.all[1]!.finishTurn()
+      expect(status(a.id)).toBe('running')
+      expect(sessions.all[0]!.sent).toEqual(['a', 'instead'])
+    })
+
     it('closes a session that never answers the interrupt, freeing its slot', async () => {
       const a = chat('a')
       const session = sessions.last()
@@ -459,6 +509,54 @@ describe('JobManager', () => {
       broker.respond(broker.pendingRequests()[0]!.id, 'allow')
       await expect(answer).resolves.toMatchObject({ behavior: 'allow' })
       expect(status(a.id)).toBe('running')
+    })
+  })
+
+  describe("a background subagent's permission request between turns", () => {
+    const ask = (session = sessions.last()) =>
+      session.config.canUseTool('Bash', {}, { signal: new AbortController().signal, toolUseID: 't', requestId: 'r' })
+    const answer = () => broker.respond(broker.pendingRequests()[0]!.id, 'allow')
+
+    it.each([
+      [false, 'idle'],
+      [true, 'failed'],
+    ])('shows needs-approval, then what the last turn left (failed: %s)', async (isError, after) => {
+      const job = chat('a')
+      sessions.last().finishTurn(0, isError)
+      const result = ask()
+      expect(status(job.id)).toBe('needs-approval')
+      answer()
+      await expect(result).resolves.toMatchObject({ behavior: 'allow' })
+      expect(status(job.id)).toBe(after)
+    })
+
+    it('stays visible when the turn ends, a new one starts or a message waits for a slot', () => {
+      const job = chat('a')
+      const session = sessions.last()
+      void ask()
+      session.finishTurn()
+      expect(jobs.get(job.id)).toMatchObject({ status: 'needs-approval', lastOutcome: 'done' })
+      chat('b')
+      chat('c')
+      manager.send(job.id, 'next')
+      expect(status(job.id)).toBe('needs-approval')
+      answer()
+      expect(status(job.id)).toBe('queued')
+      void ask(session)
+      sessions.all[1]!.finishTurn()
+      expect(status(job.id)).toBe('needs-approval')
+      answer()
+      expect(status(job.id)).toBe('running')
+    })
+
+    it('is denied by Stop, which ends the subagent', async () => {
+      const job = chat('a')
+      sessions.last().finishTurn()
+      const result = ask()
+      await manager.stop(job.id)
+      await expect(result).resolves.toMatchObject({ behavior: 'deny' })
+      expect(sessions.last().closed).toBe(true)
+      expect(jobs.get(job.id)).toMatchObject({ status: 'idle', lastOutcome: 'done' })
     })
   })
 

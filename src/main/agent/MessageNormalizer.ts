@@ -6,7 +6,8 @@ export type NormalizedMessage =
   | { type: 'session'; sessionId: string }
   | { type: 'delta'; text: string }
   | { type: 'item'; item: TranscriptItem }
-  | { type: 'turn-end'; totalCostUsd: number; isError: boolean }
+  /** `followUp`: a message sent during the turn wasn't part of it and runs next (added by AgentSession). */
+  | { type: 'turn-end'; totalCostUsd: number; isError: boolean; followUp?: boolean }
   /** What the job is doing now; the manager stamps the time. */
   | { type: 'activity'; phase: ActivityPhase; tool?: { name: string; summary: string } }
   /** Claude's guess at the user's next message, sent after a turn ends. */

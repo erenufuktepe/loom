@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import { AgentSession, MCP_WAIT_MS, type SessionEvent } from '../../../src/main/agent/AgentSession'
+import { MessageQueue } from '../../../src/main/agent/MessageQueue'
 import { fakeQuery } from '../../fixtures'
 
 const allow = () => Promise.resolve({ behavior: 'allow' as const })
@@ -96,8 +97,8 @@ describe('AgentSession', () => {
     const received: SDKUserMessage[] = []
     for await (const message of calls[0]!.prompt as AsyncIterable<SDKUserMessage>) received.push(message)
     expect(received).toEqual([
-      { type: 'user', message: { role: 'user', content: 'hello' }, parent_tool_use_id: null },
-      { type: 'user', message: { role: 'user', content: 'again' }, parent_tool_use_id: null },
+      { type: 'user', message: { role: 'user', content: 'hello' }, parent_tool_use_id: null, uuid: expect.any(String) },
+      { type: 'user', message: { role: 'user', content: 'again' }, parent_tool_use_id: null, uuid: expect.any(String) },
     ])
   })
 
@@ -175,6 +176,75 @@ describe('AgentSession', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  describe('messages a turn left unanswered', () => {
+    /** A session whose results the test sends, each naming the messages (by position) it answered. */
+    async function started(...texts: string[]) {
+      const { queryFn } = fakeQuery()
+      const results = new MessageQueue<SDKMessage>()
+      const sent: SDKUserMessage[] = []
+      const live = ((params: Parameters<typeof queryFn>[0]) => {
+        void (async () => {
+          for await (const message of params.prompt as AsyncIterable<SDKUserMessage>) sent.push(message)
+        })()
+        const query = queryFn(params)
+        return Object.assign(query, { [Symbol.asyncIterator]: () => results[Symbol.asyncIterator]() })
+      }) as typeof queryFn
+      const ends: (boolean | undefined)[] = []
+      const session = new AgentSession(config, (event) => event.type === 'turn-end' && ends.push(event.followUp), live)
+      await settle()
+      for (const text of texts) session.send(text)
+      const result = async (...answered: number[]) => {
+        await settle()
+        const uuids = answered.map((index) => sent[index]!.uuid)
+        results.push({
+          type: 'result',
+          subtype: 'success',
+          is_error: false,
+          total_cost_usd: 0,
+          duration_ms: 1,
+          ...(uuids.length > 0 ? { user_message_uuids: uuids } : {}),
+        } as unknown as SDKMessage)
+        await settle()
+      }
+      return { session, ends, result }
+    }
+
+    it('says a follow-up runs next when the turn that ended was not about it', async () => {
+      const { ends, result } = await started('fix it', 'and the tests')
+      await result(0)
+      await result(1)
+      expect(ends).toEqual([true, undefined])
+    })
+
+    it('counts one the turn took in as answered', async () => {
+      const { ends, result } = await started('fix it', 'and the tests')
+      await result(0, 1)
+      expect(ends).toEqual([undefined])
+    })
+
+    it('knows a turn Claude Code began by itself answered none', async () => {
+      const { session, ends, result } = await started('fix it')
+      await result(0)
+      session.send('one more thing')
+      await result()
+      expect(ends).toEqual([undefined, true])
+    })
+
+    it('expects a follow-up to run when an older Claude Code does not say', async () => {
+      const { ends, result } = await started('fix it', 'and the tests')
+      await result()
+      await result()
+      expect(ends).toEqual([true, undefined])
+    })
+
+    it('forgets what Stop dropped', async () => {
+      const { session, ends, result } = await started('fix it', 'and the tests')
+      await session.interrupt()
+      await result(0)
+      expect(ends).toEqual([undefined])
+    })
   })
 
   it('emits normalized messages, then closed', async () => {

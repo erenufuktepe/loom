@@ -71,8 +71,8 @@ export class FakeSession implements Session {
     this.onEvent(event)
   }
 
-  finishTurn(totalCostUsd = 0, isError = false): void {
-    this.emit({ type: 'turn-end', totalCostUsd, isError })
+  finishTurn(totalCostUsd = 0, isError = false, followUp = false): void {
+    this.emit({ type: 'turn-end', totalCostUsd, isError, ...(followUp ? { followUp } : {}) })
   }
 }
 

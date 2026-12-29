@@ -188,7 +188,7 @@ export class LoomServices {
       onTurnEnd: (job) => {
         // A job you stopped yourself is no news.
         if (job.lastOutcome !== 'stopped') {
-          host.notify(job.title, job.status === 'failed' ? 'Job failed' : 'Job finished', job.id)
+          host.notify(job.title, job.lastOutcome === 'failed' ? 'Job failed' : 'Job finished', job.id)
         }
         void this.refreshTitle(job.id).catch(() => undefined)
       },

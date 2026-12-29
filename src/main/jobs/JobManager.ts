@@ -72,6 +72,8 @@ interface Outgoing {
 const DELTA_MS = 40
 /** How long an interrupted turn may take to end before its process is closed. */
 const STOP_GRACE_MS = 10_000
+/** How long a follow-up the ended turn left unanswered may take to start its own turn, before the job counts as done. */
+const FOLLOW_UP_GRACE_MS = 15_000
 
 const realTimers: Timers = {
   set: (callback, ms) => setTimeout(callback, ms),
@@ -90,6 +92,8 @@ export class JobManager {
   private readonly active = new Set<string>()
   /** Jobs whose turn was interrupted and hasn't ended yet, with the timer that closes a session that never answers. */
   private readonly stopping = new Map<string, unknown>()
+  /** Jobs between a turn that ended and the follow-up Claude Code runs next, with the timer that stops waiting for it. */
+  private readonly followUps = new Map<string, unknown>()
   /** Streamed text not sent on yet, per job. */
   private readonly deltas = new Map<string, { text: string; timer: unknown }>()
   private readonly activities = new Map<string, JobActivity>()
@@ -192,8 +196,7 @@ export class JobManager {
       this.deliver(jobId, message)
     } else if (this.active.size >= this.maxConcurrent) {
       this.waiting.push({ jobId, message })
-      // The wait counts as part of the turn; startTurn restarts the clock when it runs.
-      this.updateJob(jobId, { status: 'queued', turnStartedAt: this.now(), lastOutcome: null })
+      this.showQueued(jobId)
     } else {
       this.startTurn(jobId, message)
     }
@@ -203,6 +206,11 @@ export class JobManager {
     const wasQueued = this.waiting.some((entry) => entry.jobId === jobId)
     this.waiting = this.waiting.filter((entry) => entry.jobId !== jobId)
     if (!this.active.has(jobId)) {
+      // A background subagent asks after its job's turn ended: stopping the job ends that subagent too.
+      if (this.deps.broker.hasPending(jobId)) {
+        this.deps.broker.forgetJob(jobId)
+        void this.closeSession(jobId)
+      }
       if (wasQueued) this.updateJob(jobId, { status: 'idle', lastOutcome: 'stopped' })
       return
     }
@@ -244,6 +252,7 @@ export class JobManager {
     this.waiting = this.waiting.filter((entry) => entry.jobId !== jobId)
     this.active.delete(jobId)
     this.clearStopping(jobId)
+    this.clearFollowUp(jobId)
     this.deps.broker.forgetJob(jobId)
     this.opening.delete(jobId)
     const closed = this.closeSession(jobId)
@@ -326,10 +335,24 @@ export class JobManager {
     this.updateJob(jobId, { mode })
   }
 
-  /** Called when a permission request for the job opens or closes. */
+  /** Called when a permission request for the job opens or closes; a background subagent's can come between turns. */
   permissionChanged(jobId: string): void {
-    if (!this.active.has(jobId)) return
-    this.setStatus(jobId, this.deps.broker.hasPending(jobId) ? 'needs-approval' : 'running')
+    const job = this.deps.jobs.get(jobId)
+    if (!job) return
+    const status = this.statusNow(jobId, job.lastOutcome)
+    if (status !== job.status) this.updateJob(jobId, { status })
+  }
+
+  private statusNow(jobId: string, lastOutcome: TurnOutcome | null): JobStatus {
+    if (this.deps.broker.hasPending(jobId)) return 'needs-approval'
+    if (this.active.has(jobId)) return 'running'
+    if (this.waiting.some((entry) => entry.jobId === jobId)) return 'queued'
+    return lastOutcome === 'failed' ? 'failed' : 'idle'
+  }
+
+  /** The wait counts as part of the turn; startTurn restarts the clock when it runs. */
+  private showQueued(jobId: string): void {
+    this.updateJob(jobId, { status: this.statusNow(jobId, null), turnStartedAt: this.now(), lastOutcome: null })
   }
 
   /**
@@ -350,6 +373,7 @@ export class JobManager {
     this.opening.clear()
     this.waiting = []
     for (const jobId of [...this.stopping.keys()]) this.clearStopping(jobId)
+    for (const jobId of [...this.followUps.keys()]) this.clearFollowUp(jobId)
     for (const jobId of [...this.sessions.keys()]) void this.closeSession(jobId)
     for (const jobId of [...this.deltas.keys()]) this.dropDelta(jobId)
   }
@@ -359,10 +383,7 @@ export class JobManager {
   }
 
   private startTurn(jobId: string, message: Outgoing): void {
-    this.active.add(jobId)
-    this.clearSuggestion(jobId)
-    this.clearIdleTimer(jobId)
-    this.updateJob(jobId, { status: 'running', turnStartedAt: this.now(), lastOutcome: null })
+    this.showTurn(jobId)
     let session: Session | null
     try {
       session = this.sessions.get(jobId) ?? this.openSession(jobId)
@@ -377,15 +398,19 @@ export class JobManager {
   }
 
   /**
-   * Claude Code began a turn by itself: for a message that missed the end of the turn it was sent in, or to act on a
-   * finished background subagent. It's already running, so it doesn't wait for a slot.
+   * Claude Code began a turn by itself, to act on a finished background subagent. It's already running, so it doesn't
+   * wait for a slot.
    */
   private turnBegan(jobId: string): void {
+    this.showTurn(jobId)
+    this.drain()
+  }
+
+  private showTurn(jobId: string): void {
     this.active.add(jobId)
     this.clearSuggestion(jobId)
     this.clearIdleTimer(jobId)
-    this.updateJob(jobId, { status: 'running', turnStartedAt: this.now(), lastOutcome: null })
-    this.drain()
+    this.updateJob(jobId, { status: this.statusNow(jobId, null), turnStartedAt: this.now(), lastOutcome: null })
   }
 
   /** Sends to the job's session, or queues the message while that session is still being prepared. */
@@ -457,12 +482,15 @@ export class JobManager {
   private onSessionEvent(jobId: string, session: Session, event: SessionEvent): void {
     switch (event.type) {
       case 'session':
+        // Reported at the start of every turn.
+        this.clearFollowUp(jobId)
         this.deps.jobs.update(jobId, { sessionId: event.sessionId })
         return
       case 'delta':
         this.addDelta(jobId, event.text)
         return
       case 'activity':
+        this.clearFollowUp(jobId)
         if (!this.active.has(jobId)) this.turnBegan(jobId)
         this.setActivity(jobId, { phase: event.phase, tool: event.tool })
         return
@@ -486,7 +514,9 @@ export class JobManager {
         this.addCost(jobId, session, event.totalCostUsd)
         // One that ends unseen (no activity came first) must not end a message waiting in the queue.
         if (!this.active.has(jobId)) return
-        this.finishTurn(jobId, this.stopping.has(jobId) ? 'stopped' : event.isError ? 'failed' : 'done')
+        const outcome = this.stopping.has(jobId) ? 'stopped' : event.isError ? 'failed' : 'done'
+        if (event.followUp && outcome !== 'stopped') this.awaitFollowUp(jobId, outcome)
+        else this.finishTurn(jobId, outcome)
         return
       }
       case 'error':
@@ -505,18 +535,40 @@ export class JobManager {
     }
   }
 
+  /**
+   * A message sent just as the turn ended runs next in the same session: the job goes on working, and a session due to
+   * reopen for new choices stays open until that message is answered.
+   */
+  private awaitFollowUp(jobId: string, outcome: TurnOutcome): void {
+    this.clearFollowUp(jobId)
+    this.untrackAgents(jobId, (background) => !background)
+    this.followUps.set(jobId, this.timers.set(() => this.finishTurn(jobId, outcome), FOLLOW_UP_GRACE_MS))
+  }
+
+  private clearFollowUp(jobId: string): void {
+    if (!this.followUps.has(jobId)) return
+    this.timers.clear(this.followUps.get(jobId))
+    this.followUps.delete(jobId)
+  }
+
   private finishTurn(jobId: string, outcome: TurnOutcome): void {
     this.active.delete(jobId)
     this.clearStopping(jobId)
+    this.clearFollowUp(jobId)
     if (this.activities.delete(jobId)) this.emit({ type: 'activity', jobId, activity: null })
     // A foreground subagent can't outlive its turn; background ones end with their own notice.
     this.untrackAgents(jobId, (background) => !background)
-    const job = this.updateJob(jobId, { status: outcome === 'failed' ? 'failed' : 'idle', lastOutcome: outcome })
+    const resting = outcome === 'failed' ? 'failed' : 'idle'
+    // A background subagent can still be waiting for an answer.
+    const status = this.deps.broker.hasPending(jobId) ? 'needs-approval' : resting
+    const job = this.updateJob(jobId, { status, lastOutcome: outcome })
     const session = this.sessions.get(jobId)
     if (session && this.staleSessions.has(session)) void this.closeSession(jobId)
     else if (session) this.scheduleIdleClose(jobId)
     if (job) this.deps.onTurnEnd?.(job)
     this.drain()
+    // A message sent while it was being stopped is still behind another job's.
+    if (!this.active.has(jobId) && this.waiting.some((entry) => entry.jobId === jobId)) this.showQueued(jobId)
   }
 
   private clearSuggestion(jobId: string): void {
@@ -580,10 +632,6 @@ export class JobManager {
   private addItem(jobId: string, item: TranscriptItem): void {
     const entry = this.deps.jobs.appendItem(jobId, item)
     this.emit({ type: 'item', jobId, entry })
-  }
-
-  private setStatus(jobId: string, status: JobStatus): Job | null {
-    return this.updateJob(jobId, { status })
   }
 
   private updateJob(jobId: string, patch: JobPatch): Job | null {
