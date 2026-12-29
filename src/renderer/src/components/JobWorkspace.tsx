@@ -1,5 +1,5 @@
 import { useState, type CSSProperties } from 'react'
-import type { FileChange, Job } from '@shared/models'
+import type { FileChange, Job, PullRequest } from '@shared/models'
 import { compareKey, STATUS_LETTER } from '../state/compare'
 import { fileName } from '../state/editors'
 import { hostLabel, needsStart } from '../state/hosts'
@@ -18,6 +18,8 @@ import { StatusDot } from './StatusDot'
 import { StoppedBanner } from './StoppedBanner'
 
 const ACTIVE: Job['status'][] = ['running', 'queued', 'needs-approval']
+// One array for good: a selector returning a new one each time re-renders forever.
+const NO_PRS: PullRequest[] = []
 
 /** A job in the home layout: its header, the conversation, and beside it the Work pane with its changes and files. */
 export function JobWorkspace({ jobId }: { jobId: string }) {
@@ -48,7 +50,7 @@ function WorkspaceHeader({ job, canShowPane }: { job: Job; canShowPane: boolean 
   const card = useLoom((s) =>
     s.jiraCards.status === 'ready' ? s.jiraCards.cards.find((candidate) => candidate.key === job.jiraKey) : undefined,
   )
-  const mine = useLoom((s) => (s.pullRequests?.state === 'ok' ? s.pullRequests.mine : []))
+  const mine = useLoom((s) => (s.pullRequests?.state === 'ok' ? s.pullRequests.mine : NO_PRS))
   const costVisible = useCostVisible(project?.hostId ?? null)
   const paneOpen = useLoom((s) => s.workPaneOpen)
   const toggleWorkPane = useLoom((s) => s.toggleWorkPane)
