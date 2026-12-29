@@ -70,6 +70,20 @@ describe('ClaudeProbe', () => {
     expect(calls).toHaveLength(2)
   })
 
+  it('gives up on a Claude Code that never answers, ends it, and tries again next time', async () => {
+    const { queryFn, calls } = fakeQuery({ commands: [{ name: 'deploy', description: 'Deploy', argumentHint: '' }] })
+    let hang = true
+    const probe = new ClaudeProbe(
+      ((params) => Object.assign(queryFn(params), hang ? { accountInfo: () => new Promise(() => {}) } : {})) as typeof queryFn,
+      undefined,
+      20,
+    )
+    await expect(probe.skills('/a')).rejects.toThrow("didn't answer")
+    expect(calls[0]?.closed).toBe(true)
+    hang = false
+    await expect(probe.skills('/a')).resolves.toHaveLength(1)
+  })
+
   it('turns a failed start into an error state', async () => {
     const probe = new ClaudeProbe(() => {
       throw new Error('spawn ENOENT')

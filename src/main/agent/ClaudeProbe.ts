@@ -3,6 +3,9 @@ import type { AuthState, ModelOption, SkillInfo } from '@shared/models'
 import { errorMessage, type QueryFn, type SessionConfig } from './AgentSession'
 import { MessageQueue } from './MessageQueue'
 
+/** Long enough for a slow start (session hooks, a workspace far away); one that hangs would load for ever. */
+const PROBE_TIMEOUT_MS = 60_000
+
 /** A Coder workspace to probe on: its host id (for the cache) and how to start Claude Code there. */
 export interface ProbeHost {
   hostId: string
@@ -25,6 +28,7 @@ export class ClaudeProbe {
   constructor(
     private readonly queryFn: QueryFn,
     private readonly claudeExecutable?: string,
+    private readonly timeoutMs = PROBE_TIMEOUT_MS,
   ) {}
 
   /** Results are cached per machine and folder; `on` runs it on a workspace, else on this computer. */
@@ -74,15 +78,22 @@ export class ClaudeProbe {
       ? { spawnClaudeCodeProcess: on.spawn }
       : { pathToClaudeCodeExecutable: this.claudeExecutable }
     const query = this.queryFn({ prompt: input, options: { cwd, settingSources: ['user', 'project', 'local'], ...start } })
+    let timer: NodeJS.Timeout | undefined
+    const timeout = new Promise<never>((_resolve, reject) => {
+      const late = () => reject(new Error(`Claude Code didn't answer in ${this.timeoutMs / 1000} s. Try again.`))
+      timer = setTimeout(late, this.timeoutMs)
+    })
     try {
-      const [account, commands, models] = await Promise.all([
+      const answers = Promise.all([
         query.accountInfo(),
         query.supportedCommands(),
         // A Claude Code too old to list models must not break skills and the login check.
         query.supportedModels().catch(() => []),
       ])
+      const [account, commands, models] = await Promise.race([answers, timeout])
       return { account, commands, models: models ?? [] }
     } finally {
+      clearTimeout(timer)
       input.close()
       query.close()
     }
