@@ -1,10 +1,12 @@
 import { useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from 'react'
 import type { AttachmentInput } from '@shared/attachments'
 import type { ChatChoices } from '@shared/models'
-import { pastesFiles, readAttachments, type DraftAttachment } from '../state/attachments'
+import { pastesFiles, readAttachments } from '../state/attachments'
 import { composerKey } from '../state/composerKey'
+import { errorText } from '../state/hosts'
 import { prepareImage } from '../state/prepareImage'
-import type { ModelsView } from '../state/store'
+import { EMPTY_DRAFT, restored, useDrafts } from '../state/drafts'
+import { useLoom, type ModelsView } from '../state/store'
 import { DraftAttachments } from './Attachments'
 import { ChatControls } from './ChatControls'
 import { PlusIcon } from './Icons'
@@ -24,28 +26,26 @@ interface Props {
 
 /**
  * The message box under a conversation, with its model, effort and mode: Enter sends, Shift+Enter adds a line. Files
- * are added by pasting, dropping them on the box, or with +.
+ * are added by pasting, dropping them on the box, or with +. What's typed is kept per tab (`state/drafts.ts`).
  */
 export function Composer({ onSend, placeholder, suggestion, autoFocus = false, choices, models, onChoices }: Props) {
-  const [text, setText] = useState('')
-  const [error, setError] = useState<string | null>(null)
-
-  const [files, setFiles] = useState<DraftAttachment[]>([])
-  // Files being read, or on their way to the job's machine: sending waits, so messages keep their order.
-  const [busy, setBusy] = useState(false)
+  // A message box only shows in the active tab, and each tab mounts its own.
+  const [draftKey] = useState(() => useLoom.getState().activeTab ?? '')
+  const { text, files, error, busy } = useDrafts((s) => s.drafts[draftKey] ?? EMPTY_DRAFT)
+  const update = useDrafts((s) => s.update)
+  const setText = (next: string) => update(draftKey, () => ({ text: next }))
+  const setError = (next: string | null) => update(draftKey, () => ({ error: next }))
   const [dropping, setDropping] = useState(false)
   const picker = useRef<HTMLInputElement>(null)
 
   const addFiles = async (picked: File[]) => {
     if (picked.length === 0 || busy) return
-    setBusy(true)
-    setError(null)
+    update(draftKey, () => ({ busy: true, error: null }))
     try {
       const { added, problems } = await readAttachments(picked, files.length, prepareImage)
-      setFiles((current) => [...current, ...added])
-      if (problems.length > 0) setError(problems.join(' '))
+      update(draftKey, (draft) => ({ files: [...draft.files, ...added], error: problems.length > 0 ? problems.join(' ') : null }))
     } finally {
-      setBusy(false)
+      update(draftKey, () => ({ busy: false }))
     }
   }
 
@@ -69,24 +69,19 @@ export function Composer({ onSend, placeholder, suggestion, autoFocus = false, c
     void addFiles([...event.dataTransfer.files])
   }
 
-  const submit = async (typed = text) => {
-    const message = typed.trim()
+  const submit = async () => {
+    const message = text.trim()
     if (busy || (!message && files.length === 0)) return
-    setText('')
-    setFiles([])
-    setBusy(files.length > 0)
-    setError(null)
+    update(draftKey, () => ({ text: '', files: [], error: null, busy: true }))
     try {
       await onSend(
         message,
         files.map(({ name, data }) => ({ name, data })),
       )
     } catch (failure) {
-      setText(message)
-      setFiles(files)
-      setError(failure instanceof Error ? failure.message : String(failure))
+      update(draftKey, (draft) => ({ ...restored({ text: message, files }, draft), error: errorText(failure) }))
     } finally {
-      setBusy(false)
+      update(draftKey, () => ({ busy: false }))
     }
   }
 
@@ -95,7 +90,7 @@ export function Composer({ onSend, placeholder, suggestion, autoFocus = false, c
     try {
       await onChoices(patch)
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : String(failure))
+      setError(errorText(failure))
     }
   }
 
@@ -113,7 +108,11 @@ export function Composer({ onSend, placeholder, suggestion, autoFocus = false, c
 
   return (
     <div className="composer-wrap">
-      {error && <p className="composer-error error-text">{error}</p>}
+      {error && (
+        <p className="composer-error error-text" role="alert">
+          {error}
+        </p>
+      )}
       <div className="composer">
         <div
           className={dropping ? 'composer-box dropping' : 'composer-box'}
@@ -124,7 +123,7 @@ export function Composer({ onSend, placeholder, suggestion, autoFocus = false, c
           {files.length > 0 && (
             <DraftAttachments
               files={files}
-              onRemove={(key) => setFiles((current) => current.filter((file) => file.key !== key))}
+              onRemove={(key) => update(draftKey, (draft) => ({ files: draft.files.filter((file) => file.key !== key) }))}
             />
           )}
           <textarea
@@ -133,6 +132,7 @@ export function Composer({ onSend, placeholder, suggestion, autoFocus = false, c
             onKeyDown={onKeyDown}
             onPaste={onPaste}
             placeholder={suggesting ? suggestion : placeholder}
+            aria-label="Message"
             rows={3}
             autoFocus={autoFocus}
           />

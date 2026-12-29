@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react'
 import type { JiraCard, SkillInfo } from '@shared/models'
-import { hostLabel } from '../state/hosts'
-import { cardInput, cardTitle, defaultBranch, offeredCards, SOURCES, startLabel, type JobSource } from '../state/newJob'
+import { useDrafts, type NewJobForm } from '../state/drafts'
+import { errorText, hostLabel } from '../state/hosts'
+import { cardInput, cardTitle, canStartJob, defaultBranch, offeredCards, SOURCES, startLabel, type JobSource } from '../state/newJob'
 import { rememberedProject, useLoom, type JobDraft } from '../state/store'
 import { ChatControls } from './ChatControls'
 
@@ -18,65 +19,74 @@ export function NewJob({ projectId: initialProjectId, draft }: { projectId: stri
   const choices = useLoom((s) => s.draftChoices)
   const lastChoices = useLoom((s) => s.chatChoices)
   const setDraftChoices = useLoom((s) => s.setDraftChoices)
-  const [projectId, setProjectId] = useState(initialProjectId)
+  // Kept in the store: another tab showing takes this page away, and what's filled in must still be there after.
+  const formKey = `${initialProjectId}:${draft?.jiraKey ?? ''}`
+  const kept = useDrafts((s) => (s.newJob?.key === formKey ? s.newJob.form : null))
+  const putNewJob = useDrafts((s) => s.putNewJob)
+  const patchNewJob = useDrafts((s) => s.patchNewJob)
+  const [initial] = useState<NewJobForm>(() => ({
+    projectId: initialProjectId,
+    source: draft?.jiraKey ? 'jira' : 'prompt',
+    // A draft from a card (Set up…) opens on that card.
+    card: jiraCards.status === 'ready' ? (jiraCards.cards.find((c) => c.key === draft?.jiraKey) ?? null) : null,
+    skill: null,
+    prompt: draft?.prompt ?? '',
+    isolate: Boolean(draft?.jiraKey),
+    branchEdit: null,
+    error: null,
+    submitting: false,
+  }))
+  const form = kept ?? initial
+  const { projectId, source, card, skill, prompt, isolate, branchEdit, error, submitting } = form
+  const change = (patch: Partial<NewJobForm>) => {
+    if (!patchNewJob(formKey, patch)) putNewJob(formKey, { ...form, ...patch })
+  }
   const repoView = useLoom((s) => s.repos[projectId])
   const models = useLoom((s) => s.models[projectId])
-  // A draft from a card (Set up…) opens on that card.
-  const draftCard = useMemo(
-    () => (jiraCards.status === 'ready' ? (jiraCards.cards.find((c) => c.key === draft?.jiraKey) ?? null) : null),
-    [jiraCards, draft?.jiraKey],
-  )
-  const [source, setSource] = useState<JobSource>(draft?.jiraKey ? 'jira' : 'prompt')
-  const [card, setCard] = useState<JiraCard | null>(draftCard)
-  const [skill, setSkill] = useState<SkillInfo | null>(null)
-  const [prompt, setPrompt] = useState(draft?.prompt ?? '')
-  const [isolate, setIsolate] = useState(Boolean(draft?.jiraKey))
-  // Null until edited: until then the name follows the card, skill or prompt.
-  const [branchEdit, setBranchEdit] = useState<string | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  const [submitting, setSubmitting] = useState(false)
 
   const repo = repoView?.status === 'ready' ? repoView.repo : null
+  const unread = repoView?.status === 'ready' && repoView.failed === true
   const useWorktree = isolate && repo !== null
   // A draft's card that isn't in the loaded list still counts, by its key and title.
   const jiraKey = card?.key ?? draft?.jiraKey
   const title = card ? cardTitle(card) : draft?.title
   const branch = branchEdit ?? defaultBranch(source, prompt, title, skill)
-  const hasInput = source === 'skill' ? skill !== null : prompt.trim().length > 0
-  const hasCard = source !== 'jira' || card !== null || Boolean(draft?.jiraKey)
-  const canStart = hasInput && hasCard && (!useWorktree || branch.trim() !== '')
+  const canStart = canStartJob({
+    hasInput: source === 'skill' ? skill !== null : prompt.trim().length > 0,
+    hasCard: source !== 'jira' || card !== null || Boolean(draft?.jiraKey),
+    isolate,
+    repo: repoView,
+    branch,
+  })
   const sameAsLast =
     choices.model === lastChoices.model && choices.effort === lastChoices.effort && choices.mode === lastChoices.mode
 
   const changeProject = (id: string) => {
-    setProjectId(id)
-    setSkill(null)
+    change({ projectId: id, skill: null })
     void loadRepo(id)
     void loadModels(id)
     if (source === 'skill') void loadSkills(id)
   }
 
   const pickSource = (next: JobSource) => {
-    setSource(next)
     if (next === 'skill') void loadSkills(projectId)
     if (next === 'jira' && jiraCards.status !== 'ready') void loadJiraCards(false)
-    if (next === 'prompt') setCard(null)
-    if (card) setPrompt(cardInput(card, next))
+    change({
+      source: next,
+      ...(next === 'prompt' ? { card: null } : {}),
+      ...(card ? { prompt: cardInput(card, next) } : {}),
+    })
   }
 
   const pickCard = (picked: JiraCard) => {
-    setCard(picked)
-    setPrompt(cardInput(picked, source))
-    setIsolate(true)
-    setBranchEdit(null)
+    change({ card: picked, prompt: cardInput(picked, source), isolate: true, branchEdit: null })
     const remembered = rememberedProject(picked, projects)
     if (remembered) changeProject(remembered)
   }
 
   const start = async () => {
     if (!canStart || submitting) return
-    setSubmitting(true)
-    setError(null)
+    change({ submitting: true, error: null })
     try {
       await createJob(
         {
@@ -93,8 +103,8 @@ export function NewJob({ projectId: initialProjectId, draft }: { projectId: stri
         card?.stage === 'todo',
       )
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err))
-      setSubmitting(false)
+      // With its tab closed there's no form to show it on: the app's own notice does.
+      if (!patchNewJob(formKey, { error: errorText(err), submitting: false })) throw err
     }
   }
 
@@ -131,7 +141,7 @@ export function NewJob({ projectId: initialProjectId, draft }: { projectId: stri
         </label>
 
         {source === 'jira' && <CardPicker selected={card?.key ?? draft?.jiraKey ?? null} onPick={pickCard} />}
-        {source === 'skill' && <SkillPicker projectId={projectId} selected={skill} onSelect={setSkill} />}
+        {source === 'skill' && <SkillPicker projectId={projectId} selected={skill} onSelect={(picked) => change({ skill: picked })} />}
 
         <label className="new-job-field">
           <span>
@@ -141,7 +151,7 @@ export function NewJob({ projectId: initialProjectId, draft }: { projectId: stri
           </span>
           <textarea
             value={prompt}
-            onChange={(event) => setPrompt(event.target.value)}
+            onChange={(event) => change({ prompt: event.target.value })}
             onKeyDown={(event) => {
               if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) void start()
             }}
@@ -150,18 +160,26 @@ export function NewJob({ projectId: initialProjectId, draft }: { projectId: stri
           />
         </label>
 
-        {repo && (
+        {(repo || (unread && isolate)) && (
           <div className="new-job-branch">
             <label className="check">
-              <input type="checkbox" checked={isolate} onChange={(event) => setIsolate(event.target.checked)} />
+              <input type="checkbox" checked={isolate} onChange={(event) => change({ isolate: event.target.checked })} />
               <span>Work on a separate branch</span>
             </label>
-            {isolate && (
+            {isolate && !repo && (
+              <p className="error-text">
+                Couldn't read this repo, so its branch can't be made.{' '}
+                <button className="link" onClick={() => void loadRepo(projectId)}>
+                  Try again
+                </button>
+              </p>
+            )}
+            {isolate && repo && (
               <>
                 <input
                   className="branch-input"
                   value={branch}
-                  onChange={(event) => setBranchEdit(event.target.value)}
+                  onChange={(event) => change({ branchEdit: event.target.value })}
                   aria-label="Branch name"
                   spellCheck={false}
                 />
@@ -173,7 +191,11 @@ export function NewJob({ projectId: initialProjectId, draft }: { projectId: stri
           </div>
         )}
 
-        {error && <pre className="error-text">{error}</pre>}
+        {error && (
+          <pre className="error-text" role="alert">
+            {error}
+          </pre>
+        )}
         <div className="new-job-actions">
           <ChatControls choices={choices} models={models} onChoices={setDraftChoices} />
           {sameAsLast && <span className="muted">Same as your last job</span>}
@@ -252,6 +274,7 @@ function SkillPicker(props: { projectId: string; selected: SkillInfo | null; onS
       <div className="skill-picker">
         <input
           placeholder={`Filter ${view.skills.length} skills and commands`}
+          aria-label="Filter skills"
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
         />

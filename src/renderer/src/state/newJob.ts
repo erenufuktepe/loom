@@ -1,5 +1,5 @@
 import { branchName } from '@shared/branchName'
-import type { JiraCard, SkillInfo } from '@shared/models'
+import type { JiraCard, RepoInfo, SkillInfo } from '@shared/models'
 import { cardPrompt } from './store'
 
 /** How a New job starts: a description, a Jira card, or a skill. */
@@ -31,6 +31,23 @@ export function defaultBranch(source: JobSource, prompt: string, title: string |
   if (title) return branchName(title)
   if (source === 'skill' && skill) return branchName(`${skill.name} ${prompt}`)
   return branchName(prompt)
+}
+
+/**
+ * Whether the form can start. One set to a separate branch waits until its repo could be read: started sooner, the job would
+ * run in your own checkout.
+ */
+export function canStartJob(form: {
+  hasInput: boolean
+  hasCard: boolean
+  isolate: boolean
+  repo: { status: 'loading' } | { status: 'ready'; repo: RepoInfo | null; failed?: true } | undefined
+  branch: string
+}): boolean {
+  if (!form.hasInput || !form.hasCard) return false
+  if (!form.isolate) return true
+  if (form.repo?.status !== 'ready' || form.repo.failed) return false
+  return form.repo.repo === null || form.branch.trim() !== ''
 }
 
 /** The Start button's words: a To do card also moves to In progress. */

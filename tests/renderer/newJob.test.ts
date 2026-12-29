@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { JiraCard, SkillInfo } from '@shared/models'
-import { cardInput, cardTitle, defaultBranch, offeredCards, startLabel } from '../../src/renderer/src/state/newJob'
+import { cardInput, canStartJob, cardTitle, defaultBranch, offeredCards, startLabel } from '../../src/renderer/src/state/newJob'
 
 const card = (key: string, stage: JiraCard['stage']) =>
   ({ key, summary: 'Fix login', status: 'To Do', stage, type: null, priority: null, url: 'u' }) as JiraCard
@@ -33,5 +33,24 @@ describe('startLabel', () => {
     expect(startLabel(card('A-1', 'todo'))).toBe('Start and move to In progress')
     expect(startLabel(card('A-1', 'in-progress'))).toBe('Start job')
     expect(startLabel(null)).toBe('Start job')
+  })
+})
+
+describe('canStartJob', () => {
+  const form = { hasInput: true, hasCard: true, isolate: true, repo: undefined, branch: 'fix' }
+  const repo = { branch: 'main', changed: 0 }
+
+  it('waits for the repo when a separate branch is asked for, so the job never lands in your checkout', () => {
+    expect(canStartJob(form)).toBe(false)
+    expect(canStartJob({ ...form, repo: { status: 'loading' } })).toBe(false)
+    expect(canStartJob({ ...form, repo: { status: 'ready', repo: null, failed: true } })).toBe(false)
+    expect(canStartJob({ ...form, repo: { status: 'ready', repo } })).toBe(true)
+    expect(canStartJob({ ...form, repo: { status: 'ready', repo }, branch: ' ' })).toBe(false)
+  })
+
+  it('needs no repo without a separate branch, or in a folder without git', () => {
+    expect(canStartJob({ ...form, isolate: false })).toBe(true)
+    expect(canStartJob({ ...form, repo: { status: 'ready', repo: null } })).toBe(true)
+    expect(canStartJob({ ...form, isolate: false, hasInput: false })).toBe(false)
   })
 })
