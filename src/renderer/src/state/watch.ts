@@ -34,7 +34,9 @@ export function toggleWatched(picked: string[], jobId: string, max = WATCH_MAX):
 /** The last `limit` lines of a conversation, for a tile; text keeps its last paragraph. */
 export function tileLines(entries: TranscriptEntry[], limit = 8): TileLine[] {
   const lines: TileLine[] = []
-  for (const { seq, item } of entries) {
+  // From the end, so a long conversation costs no more than a short one.
+  for (let at = entries.length - 1; at >= 0 && lines.length < limit; at--) {
+    const { seq, item } = entries[at]!
     const key = String(seq)
     if (item.kind === 'tool-use') {
       const detail = toolSummary(item.input)
@@ -48,7 +50,7 @@ export function tileLines(entries: TranscriptEntry[], limit = 8): TileLine[] {
       lines.push({ key, kind: 'error', text: item.message })
     }
   }
-  return lines.slice(-limit)
+  return lines.reverse()
 }
 
 function lastParagraph(text: string): string {

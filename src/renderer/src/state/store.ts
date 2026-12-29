@@ -1842,6 +1842,8 @@ export function cardPrompt(card: JiraCard): string {
 
 /** Union by sequence number, so an entry seen both live and in a load shows once. */
 export function mergeEntries(a: TranscriptEntry[], b: TranscriptEntry[]): TranscriptEntry[] {
+  // A live entry is almost always the newest: nothing to match or sort.
+  if (b.length === 1 && (a.length === 0 || a[a.length - 1]!.seq < b[0]!.seq)) return [...a, b[0]!]
   const bySeq = new Map<number, TranscriptEntry>()
   for (const entry of [...a, ...b]) bySeq.set(entry.seq, entry)
   return [...bySeq.values()].sort((x, y) => x.seq - y.seq)

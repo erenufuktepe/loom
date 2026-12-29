@@ -11,6 +11,18 @@ describe('mergeEntries', () => {
   it('sorts live entries that arrived before the loaded ones', () => {
     expect(mergeEntries([entry(3)], [entry(1), entry(2)]).map((e) => e.seq)).toEqual([1, 2, 3])
   })
+
+  it('adds the newest entry without changing the list it was given', () => {
+    const list = [entry(1), entry(2)]
+    expect(mergeEntries(list, [entry(3)])).toEqual([entry(1), entry(2), entry(3)])
+    expect(list).toHaveLength(2)
+    expect(mergeEntries([], [entry(1)])).toEqual([entry(1)])
+  })
+
+  it('takes a single entry that is older or already there', () => {
+    expect(mergeEntries([entry(1), entry(3)], [entry(2)]).map((e) => e.seq)).toEqual([1, 2, 3])
+    expect(mergeEntries([entry(1), entry(2)], [entry(2, 'new')])).toEqual([entry(1), entry(2, 'new')])
+  })
 })
 
 describe('cardPrompt', () => {
