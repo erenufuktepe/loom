@@ -25,7 +25,6 @@ import type {
   AuthState,
   SkillInfo,
   TranscriptEntry,
-  Worktree,
 } from '@shared/models'
 import { AgentSession, errorMessage, type QueryFn } from './agent/AgentSession'
 import { ClaudeProbe, type ProbeHost } from './agent/ClaudeProbe'
