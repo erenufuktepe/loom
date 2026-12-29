@@ -32,6 +32,7 @@ interface JobRow {
   cost_usd: number
   turn_started_at: number | null
   last_outcome: TurnOutcome | null
+  unread: number
   model: string | null
   effort: string | null
   mode: string | null
@@ -47,6 +48,7 @@ type PatchableField =
   | 'costUsd'
   | 'turnStartedAt'
   | 'lastOutcome'
+  | 'unread'
   | 'model'
   | 'effort'
   | 'mode'
@@ -64,6 +66,7 @@ const COLUMNS: Record<keyof JobPatch, string> = {
   costUsd: 'cost_usd',
   turnStartedAt: 'turn_started_at',
   lastOutcome: 'last_outcome',
+  unread: 'unread',
   model: 'model',
   effort: 'effort',
   mode: 'mode',
@@ -107,6 +110,7 @@ export class JobStore {
       costUsd: 0,
       turnStartedAt: null,
       lastOutcome: null,
+      unread: false,
       model: input.model ?? null,
       effort: input.effort ?? null,
       mode: input.mode,
@@ -153,10 +157,16 @@ export class JobStore {
   update(id: string, patch: JobPatch): Job {
     const keys = Object.keys(patch) as (keyof JobPatch)[]
     const assignments = [...keys.map((key) => `${COLUMNS[key]} = ?`), 'updated_at = ?']
-    const values = [...keys.map((key) => patch[key] ?? null), this.now(), id]
+    const values = [...keys.map((key) => toColumn(patch[key])), this.now(), id]
     const row = this.database.prepare(`UPDATE jobs SET ${assignments.join(', ')} WHERE id = ? RETURNING *`).get(...values)
     if (!row) throw new Error(`Job ${id} not found`)
     return toJob(row as unknown as JobRow)
+  }
+
+  /** Clears the unread mark, leaving its place in the lists (`updatedAt`) alone; null when it had none. */
+  markRead(id: string): Job | null {
+    const row = this.database.prepare('UPDATE jobs SET unread = 0 WHERE id = ? AND unread = 1 RETURNING *').get(id)
+    return row ? toJob(row as unknown as JobRow) : null
   }
 
   remove(id: string): void {
@@ -227,6 +237,10 @@ export class JobStore {
   }
 }
 
+function toColumn(value: JobPatch[keyof JobPatch]): string | number | null {
+  return typeof value === 'boolean' ? Number(value) : (value ?? null)
+}
+
 function toJob(row: JobRow): Job {
   return {
     id: row.id,
@@ -243,6 +257,7 @@ function toJob(row: JobRow): Job {
     costUsd: row.cost_usd,
     turnStartedAt: row.turn_started_at,
     lastOutcome: row.last_outcome,
+    unread: row.unread === 1,
     model: row.model,
     // Values a later version wrote, or a hand edit, read as no choice.
     effort: isEffortLevel(row.effort) ? row.effort : null,

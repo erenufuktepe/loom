@@ -52,6 +52,7 @@ const api: LoomApi = {
     remove: invoke('jobs.remove'),
     setChoices: invoke('jobs.setChoices'),
     rename: invoke('jobs.rename'),
+    markRead: invoke('jobs.markRead'),
     transcript: invoke('jobs.transcript'),
     search: invoke('jobs.search'),
     changes: invoke('jobs.changes'),

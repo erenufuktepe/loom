@@ -24,6 +24,7 @@ const job = (id: string, choices: Partial<Job> = {}): Job => ({
   costUsd: 0,
   turnStartedAt: null,
   lastOutcome: null,
+  unread: false,
   model: null,
   effort: null,
   mode: 'auto',

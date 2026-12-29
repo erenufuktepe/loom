@@ -176,6 +176,8 @@ export interface Job {
   /** When the current or last turn started; null before the first one. */
   turnStartedAt: number | null
   lastOutcome: TurnOutcome | null
+  /** Its last turn finished or failed and you haven't opened it since. */
+  unread: boolean
   /** Null: Claude Code's own default model. */
   model: string | null
   /** Null: the model's default effort. */

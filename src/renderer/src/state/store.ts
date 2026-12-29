@@ -458,6 +458,8 @@ export const useLoom = create<LoomState>()((set, get) => ({
   homeOpen: true,
 
   async init() {
+    // Back at the window: the job it shows is seen now.
+    globalThis.addEventListener?.('focus', () => markRead(get))
     api().onEvent((event) => {
       if (heldEvents) heldEvents.push(event)
       else get().apply(event)
@@ -660,7 +662,7 @@ export const useLoom = create<LoomState>()((set, get) => ({
       try {
         put({ status: 'ready', files: await (scope.kind === 'job' ? api().jobs.changes(scope.id) : api().projects.changes(scope.id)) })
       } catch (error) {
-        put({ status: 'error', message: messageOf(error) })
+        put({ status: 'error', message: errorText(error) })
         return
       }
       // Open diffs show the latest version too, unless that would drop unsaved edits.
@@ -761,7 +763,7 @@ export const useLoom = create<LoomState>()((set, get) => ({
       try {
         put({ status: 'ready', list: await api().files.list(scope) })
       } catch (error) {
-        put({ status: 'error', message: messageOf(error) })
+        put({ status: 'error', message: errorText(error) })
       }
     })
   },
@@ -860,7 +862,7 @@ export const useLoom = create<LoomState>()((set, get) => ({
     try {
       put({ status: 'ready', models: await api().models.list(projectId) })
     } catch (error) {
-      put({ status: 'error', message: messageOf(error) })
+      put({ status: 'error', message: errorText(error) })
     }
   },
 
@@ -891,6 +893,7 @@ export const useLoom = create<LoomState>()((set, get) => ({
 
   async openJob(jobId) {
     showTab(set, get, { kind: 'job', jobId })
+    markRead(get)
     await loadTranscript(set, get, jobId)
   },
 
@@ -1110,7 +1113,9 @@ export const useLoom = create<LoomState>()((set, get) => ({
     switch (event.type) {
       case 'job': {
         const before = get().jobs[event.job.id]
-        set((state) => ({ jobs: { ...state.jobs, [event.job.id]: event.job } }))
+        const seen = event.job.unread && isWatching(get(), event.job.id)
+        set((state) => ({ jobs: { ...state.jobs, [event.job.id]: seen ? { ...event.job, unread: false } : event.job } }))
+        if (seen) void api().jobs.markRead(event.job.id)
         if (before && turnEnded(before.status, event.job.status)) {
           if (event.job.id === get().standupJobId) {
             if (get().standupPost?.status === 'posting') void loadPostResult(set, event.job.id)
@@ -1287,7 +1292,7 @@ export const useLoom = create<LoomState>()((set, get) => ({
         // Signed out meanwhile: these cards are the old account's.
         if (asked === jiraSession) set({ jiraCards: { status: 'ready', cards }, cardErrors: {} })
       } catch (error) {
-        if (asked === jiraSession) set({ jiraCards: { status: 'error', message: messageOf(error) } })
+        if (asked === jiraSession) set({ jiraCards: { status: 'error', message: errorText(error) } })
       }
     }
     jiraAgain = false
@@ -1724,7 +1729,7 @@ async function readCompare(set: Setter, get: () => LoomState, key: string, scope
   try {
     file = toCompareFile(change, await api().compare.read(scope, change.path, change.oldPath), 0)
   } catch (error) {
-    file = { ...change, status: 'error', message: messageOf(error) }
+    file = { ...change, status: 'error', message: errorText(error) }
   }
   const current = get().compares[key]
   if (!isLatest() || current?.path !== change.path) return
@@ -1747,7 +1752,7 @@ async function readFile(set: Setter, get: () => LoomState, key: string, scope: C
   try {
     file = fromDisk(path, await api().files.read(scope, path), 0)
   } catch (error) {
-    file = { path, status: 'error', message: messageOf(error) }
+    file = { path, status: 'error', message: errorText(error) }
   }
   const current = get().openFiles[key]
   if (!isLatest() || current?.path !== path) return
@@ -1763,10 +1768,6 @@ function fromDisk(path: string, content: FileContent, version: number): OpenFile
     return { path, status: 'text', text: content.text, saved: content.text, mtimeMs: content.mtimeMs, version, conflict: false }
   }
   return content.kind === 'binary' ? { path, status: 'binary' } : { path, status: 'too-large', size: content.size }
-}
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
 }
 
 /** The day's standup job, saved so a restart shows its post instead of running the skill again. */
@@ -1883,6 +1884,21 @@ async function loadTranscript(set: Setter, get: () => LoomState, jobId: string):
     if (!current) return {}
     return { transcripts: { ...state.transcripts, [jobId]: mergeEntries(entries, current) } }
   })
+}
+
+/** Whether you see how a job ends as it does: the window has focus and shows its tab or its Watch tile. */
+function isWatching(state: LoomState, jobId: string): boolean {
+  if (state.homeOpen || !globalThis.document?.hasFocus()) return false
+  if (state.activeTab !== 'watch') return state.activeJobId === jobId
+  const candidates = watchCandidates(Object.values(state.jobs), visibleIds(state))
+  return watchedJobs(state.watched, candidates, state.jobs).some((job) => job.id === jobId)
+}
+
+/** Clears the unread mark of the job on screen; main's `job` event shows it. */
+function markRead(get: () => LoomState): void {
+  const state = get()
+  const job = !state.homeOpen && state.activeJobId ? state.jobs[state.activeJobId] : undefined
+  if (job?.unread) void api().jobs.markRead(job.id)
 }
 
 /** Projects whose jobs show: your repos and general chats' folders. */

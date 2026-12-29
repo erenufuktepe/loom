@@ -352,7 +352,13 @@ export class JobManager {
 
   /** The wait counts as part of the turn; startTurn restarts the clock when it runs. */
   private showQueued(jobId: string): void {
-    this.updateJob(jobId, { status: this.statusNow(jobId, null), turnStartedAt: this.now(), lastOutcome: null })
+    this.updateJob(jobId, { status: this.statusNow(jobId, null), turnStartedAt: this.now(), lastOutcome: null, unread: false })
+  }
+
+  /** You looked at how its last turn ended. */
+  markRead(jobId: string): void {
+    const job = this.deps.jobs.markRead(jobId)
+    if (job) this.emit({ type: 'job', job })
   }
 
   /**
@@ -367,6 +373,11 @@ export class JobManager {
       this.onSessionEvent(jobId, session, { type: 'closed' })
       void session.close()
     }
+  }
+
+  /** Jobs in a turn, in the queue, or whose background subagents still run: what quitting would cut off. */
+  workingCount(): number {
+    return new Set([...this.active, ...this.waiting.map((entry) => entry.jobId), ...this.agents.keys()]).size
   }
 
   shutdown(): void {
@@ -410,7 +421,7 @@ export class JobManager {
     this.active.add(jobId)
     this.clearSuggestion(jobId)
     this.clearIdleTimer(jobId)
-    this.updateJob(jobId, { status: this.statusNow(jobId, null), turnStartedAt: this.now(), lastOutcome: null })
+    this.updateJob(jobId, { status: this.statusNow(jobId, null), turnStartedAt: this.now(), lastOutcome: null, unread: false })
   }
 
   /** Sends to the job's session, or queues the message while that session is still being prepared. */
@@ -561,7 +572,8 @@ export class JobManager {
     const resting = outcome === 'failed' ? 'failed' : 'idle'
     // A background subagent can still be waiting for an answer.
     const status = this.deps.broker.hasPending(jobId) ? 'needs-approval' : resting
-    const job = this.updateJob(jobId, { status, lastOutcome: outcome })
+    // The page marks it read again at once if you're looking at it. A job you stopped yourself is no news.
+    const job = this.updateJob(jobId, { status, lastOutcome: outcome, unread: outcome !== 'stopped' })
     const session = this.sessions.get(jobId)
     if (session && this.staleSessions.has(session)) void this.closeSession(jobId)
     else if (session) this.scheduleIdleClose(jobId)

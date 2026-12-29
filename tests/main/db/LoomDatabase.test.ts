@@ -23,7 +23,7 @@ describe('LoomDatabase', () => {
     const database = new LoomDatabase(file)
     const job = database.db.prepare('SELECT title, jira_key, turn_started_at, last_outcome FROM jobs').get()
     expect({ ...job }).toEqual({ title: 'Old job', jira_key: null, turn_started_at: null, last_outcome: null })
-    expect({ ...database.db.prepare('PRAGMA user_version').get() }).toEqual({ user_version: 12 })
+    expect({ ...database.db.prepare('PRAGMA user_version').get() }).toEqual({ user_version: 13 })
     database.close()
   })
 
@@ -50,7 +50,7 @@ describe('LoomDatabase', () => {
 
     const database = new LoomDatabase(file)
     const one = (sql: string) => ({ ...database.db.prepare(sql).get() })
-    expect(one('PRAGMA user_version')).toEqual({ user_version: 12 })
+    expect(one('PRAGMA user_version')).toEqual({ user_version: 13 })
     expect(one('SELECT id, root_id, hidden, host_id FROM projects')).toEqual({ id: 'p', root_id: 'r', hidden: 1, host_id: null })
     expect(one('SELECT id, host_id FROM project_roots')).toEqual({ id: 'r', host_id: null })
     expect(one('SELECT id, project_id FROM jobs')).toEqual({ id: 'j', project_id: 'p' })
@@ -76,7 +76,7 @@ describe('LoomDatabase', () => {
     old.close()
 
     const database = new LoomDatabase(file)
-    expect({ ...database.db.prepare('PRAGMA user_version').get() }).toEqual({ user_version: 12 })
+    expect({ ...database.db.prepare('PRAGMA user_version').get() }).toEqual({ user_version: 13 })
     expect({ ...database.db.prepare('SELECT title, model, effort, mode FROM jobs').get() }).toEqual({
       title: 'Old job',
       model: 'opus',
@@ -146,7 +146,7 @@ describe('LoomDatabase', () => {
     `)
     old.close()
     const database = new LoomDatabase(file)
-    expect({ ...database.db.prepare('PRAGMA user_version').get() }).toEqual({ user_version: 12 })
+    expect({ ...database.db.prepare('PRAGMA user_version').get() }).toEqual({ user_version: 13 })
     const rows = database.db.prepare('SELECT id, title, title_source FROM jobs ORDER BY id').all().map((row) => ({ ...row }))
     expect(rows).toEqual([
       { id: 'card', title: 'APP-1 Login', title_source: 'jira' },
@@ -183,11 +183,12 @@ describe('LoomDatabase', () => {
   it('indexes what was said in the conversations a version 11 database already has', () => {
     const file = join(mkdtempSync(join(tmpdir(), 'loom-db-')), 'loom.db')
     const old = new LoomDatabase(file)
-    // Back to version 11: without the index.
+    // Back to version 11: without the index and what came after it.
     old.db.exec(`
       DROP TRIGGER transcript_items_said;
       DROP TABLE chat_search;
       DROP TABLE chat_messages;
+      ALTER TABLE jobs DROP COLUMN unread;
       PRAGMA user_version = 11;
       INSERT INTO projects (id, name, path, created_at) VALUES ('p', 'app', '/app', 1);
       INSERT INTO jobs (id, project_id, title, kind, status, created_at, updated_at) VALUES ('j', 'p', 'Old', 'chat', 'idle', 1, 1);

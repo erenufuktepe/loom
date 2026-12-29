@@ -65,6 +65,43 @@ describe('JobManager', () => {
     expect(jobs.transcript(waiting.id).at(-1)?.item).toEqual({ kind: 'user', text: 'look', attachments })
   })
 
+  it('marks a finished or failed job unread until you look at it or send again, but not one you stopped', async () => {
+    const job = chat('a')
+    expect(jobs.get(job.id)?.unread).toBe(false)
+    sessions.last().finishTurn()
+    const ended = jobs.get(job.id)!
+    expect(ended.unread).toBe(true)
+
+    events.length = 0
+    manager.markRead(job.id)
+    manager.markRead(job.id)
+    // Its place in the lists stays.
+    expect(jobs.get(job.id)).toEqual({ ...ended, unread: false })
+    expect(events).toEqual([{ type: 'job', job: { ...ended, unread: false } }])
+
+    manager.send(job.id, 'again')
+    sessions.last().finishTurn()
+    manager.send(job.id, 'and again')
+    expect(jobs.get(job.id)?.unread).toBe(false)
+    const stopped = manager.stop(job.id)
+    sessions.last().finishTurn()
+    await stopped
+    expect(jobs.get(job.id)).toMatchObject({ lastOutcome: 'stopped', unread: false })
+  })
+
+  it('counts jobs in a turn, in the queue or with subagents still running as working', () => {
+    expect(manager.workingCount()).toBe(0)
+    const first = chat('a')
+    chat('b')
+    chat('c')
+    expect(manager.workingCount()).toBe(3)
+    const session = sessions.all[0]!
+    session.emit({ type: 'agent-start', toolUseId: 't1', background: true })
+    session.finishTurn()
+    expect(status(first.id)).toBe('idle')
+    expect(manager.workingCount()).toBe(3)
+  })
+
   describe('adopt', () => {
     it('brings in a Claude Code session as an idle chat job with its conversation, opening nothing', () => {
       const job = manager.adopt({

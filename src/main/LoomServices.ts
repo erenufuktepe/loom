@@ -267,6 +267,7 @@ export class LoomServices {
       'jobs.remove': (jobId) => this.removeJob(jobId),
       'jobs.setChoices': (jobId, patch) => this.setChoices(jobId, patch),
       'jobs.rename': (jobId, title) => this.renameJob(jobId, title),
+      'jobs.markRead': (jobId) => Promise.resolve(this.manager.markRead(jobId)),
       'jobs.transcript': (jobId) => Promise.resolve(this.jobs.transcript(jobId)),
       'jobs.search': (query, projectId) => Promise.resolve(this.jobs.search(query, projectId)),
       'jobs.changes': (jobId) => this.changes(jobId),

@@ -147,6 +147,10 @@ const MIGRATIONS: readonly string[] = [
     INSERT INTO chat_search (chat_search, rowid, text) VALUES ('delete', old.id, old.text);
   END;
   `,
+  // A turn that finished or failed and that you haven't looked at since.
+  `
+  ALTER TABLE jobs ADD COLUMN unread INTEGER NOT NULL DEFAULT 0;
+  `,
 ]
 
 export class LoomDatabase {

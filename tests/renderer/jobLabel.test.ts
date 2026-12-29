@@ -16,6 +16,7 @@ const job = (patch: Partial<Job> = {}): Job => ({
   costUsd: 0,
   turnStartedAt: null,
   lastOutcome: null,
+  unread: false,
   model: null,
   effort: null,
   mode: null,

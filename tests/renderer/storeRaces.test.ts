@@ -28,6 +28,7 @@ const job = (id: string, fields: Partial<Job> = {}): Job => ({
   costUsd: 0,
   turnStartedAt: null,
   lastOutcome: null,
+  unread: false,
   model: null,
   effort: null,
   mode: 'auto',
@@ -99,6 +100,52 @@ describe('loading a conversation', () => {
     reply.resolve([entry(1)])
     await opening
     expect(store().transcripts).toEqual({})
+  })
+})
+
+describe('the unread mark', () => {
+  let focused: boolean
+  const markRead = vi.fn(() => Promise.resolve())
+  const ended = (id: string) => store().apply({ type: 'job', job: job(id, { lastOutcome: 'done', unread: true }) })
+
+  beforeEach(() => {
+    focused = true
+    ;(globalThis as { document?: unknown }).document = { hasFocus: () => focused }
+    markRead.mockClear()
+    serve({ jobs: { markRead, transcript: () => Promise.resolve([]) } })
+    useLoom.setState({ jobs: { a: job('a'), b: job('b') }, projects: [{ id: 'p' } as Project] })
+  })
+
+  afterEach(() => {
+    delete (globalThis as { document?: unknown }).document
+  })
+
+  it('never shows on a job that ends before your eyes', async () => {
+    await store().openJob('a')
+    ended('a')
+    expect(store().jobs.a!.unread).toBe(false)
+    expect(markRead).toHaveBeenCalledExactlyOnceWith('a')
+  })
+
+  it('stays on one that ends elsewhere, or with the window in the background, until it is opened', async () => {
+    await store().openJob('a')
+    ended('b')
+    focused = false
+    ended('a')
+    expect([store().jobs.a!.unread, store().jobs.b!.unread]).toEqual([true, true])
+    expect(markRead).not.toHaveBeenCalled()
+    await store().openJob('b')
+    expect(markRead).toHaveBeenCalledExactlyOnceWith('b')
+  })
+
+  it('counts Watch as looking only at the jobs it shows', () => {
+    useLoom.setState({ tabs: [{ kind: 'watch' }], activeTab: 'watch', homeOpen: false, watched: ['a'] })
+    ended('a')
+    ended('b')
+    expect([store().jobs.a!.unread, store().jobs.b!.unread]).toEqual([false, true])
+    store().showHome()
+    ended('a')
+    expect(store().jobs.a!.unread).toBe(true)
   })
 })
 

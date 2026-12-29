@@ -114,6 +114,8 @@ export interface LoomApi {
     setChoices(jobId: string, patch: Partial<ChatChoices>): Promise<Job>
     /** Gives the job the user's own title (trimmed, never empty), which Claude Code's titles no longer replace. */
     rename(jobId: string, title: string): Promise<Job>
+    /** You looked at how its last turn ended: clears `unread`. */
+    markRead(jobId: string): Promise<void>
     transcript(jobId: string): Promise<TranscriptEntry[]>
     /** Jobs in which you or Claude said every word of `query` (the last may be unfinished), newest first, at most 100. */
     search(query: string, projectId: string | null): Promise<ChatMatch[]>
@@ -218,6 +220,7 @@ export const INVOKE_CHANNELS: readonly InvokeChannel[] = [
   'jobs.remove',
   'jobs.setChoices',
   'jobs.rename',
+  'jobs.markRead',
   'jobs.transcript',
   'jobs.search',
   'jobs.changes',
