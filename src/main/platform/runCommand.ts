@@ -13,6 +13,9 @@ export class CommandError extends Error {
   }
 }
 
+/** A command that prints more than this fails, rather than fill the memory. */
+export const MAX_OUTPUT_BYTES = 64 * 1024 * 1024
+
 /**
  * Runs a CLI and resolves with its UTF-8 stdout; on failure its stderr becomes the error message. It gets no input,
  * so one that asks a question ends instead of waiting for ever; `timeoutMs` ends one that hangs.
@@ -22,7 +25,7 @@ export function runCommand(binary: string, args: string[], cwd?: string, timeout
     const child = execFile(
       binary,
       args,
-      { cwd, maxBuffer: 64 * 1024 * 1024, windowsHide: true, encoding: 'utf8', timeout: timeoutMs },
+      { cwd, maxBuffer: MAX_OUTPUT_BYTES, windowsHide: true, encoding: 'utf8', timeout: timeoutMs },
       (error, stdout, stderr) => {
         if (!error) return resolve(stdout)
         // A missing working folder gives the same ENOENT as a missing binary.

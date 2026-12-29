@@ -74,6 +74,16 @@ describe('CoderMachine', () => {
     expect(error.message).toBe('fatal: nope')
   })
 
+  it('ends a command that prints more than the limit', async () => {
+    const { channel } = liveExec()
+    const machine = new CoderMachine(host, fakeSession({}, vi.fn().mockResolvedValue(channel)), 10)
+    const running = machine.exec('git', ['diff'])
+    channel.stdout.write('12345')
+    channel.stdout.write('678901')
+    await expect(running).rejects.toMatchObject({ message: expect.stringContaining('printed more than'), exitCode: null })
+    expect(channel.close).toHaveBeenCalled()
+  })
+
   it('stat reads size, nanosecond modified time and kind from the stat command, quoted', async () => {
     const exec = vi.fn().mockResolvedValue(fakeExec('5 1700000000.123456789 regular file\n', '', 0))
     const stat = vi.fn()

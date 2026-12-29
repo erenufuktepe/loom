@@ -3,7 +3,7 @@ import path from 'node:path'
 import { PassThrough } from 'node:stream'
 import type { SpawnedProcess } from '@anthropic-ai/claude-agent-sdk'
 import type { Host } from '../../shared/models'
-import { CommandError } from '../platform/runCommand'
+import { CommandError, MAX_OUTPUT_BYTES } from '../platform/runCommand'
 import type { DirEntry, FileInfo, FileMachine, MachineSpawnOptions, ProcessMachine } from './Machine'
 import { shellQuote } from './shellQuote'
 import type { SshExec, SshSession } from './SshSession'
@@ -23,10 +23,18 @@ function parseStat(output: string): FileInfo | null {
   }
 }
 
-function collect(stream: NodeJS.ReadableStream): Promise<string> {
+/** Rejects once there is more than `limit` bytes; the rest is read and dropped, so the channel can close. */
+function collect(stream: NodeJS.ReadableStream, limit: number): Promise<string> {
   return new Promise((resolve, reject) => {
-    const chunks: Buffer[] = []
-    stream.on('data', (chunk: Buffer | string) => chunks.push(Buffer.from(chunk)))
+    let chunks: Buffer[] = []
+    let size = 0
+    stream.on('data', (chunk: Buffer | string) => {
+      const bytes = Buffer.from(chunk)
+      size += bytes.length
+      if (size <= limit) return void chunks.push(bytes)
+      chunks = []
+      reject(new CommandError(`The command printed more than ${Math.floor(limit / 1024 / 1024)} MB`, null))
+    })
     stream.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')))
     stream.on('error', reject)
   })
@@ -102,6 +110,7 @@ export class CoderMachine implements ProcessMachine, FileMachine {
   constructor(
     private readonly host: Host,
     private readonly session: SshSession,
+    private readonly maxOutput = MAX_OUTPUT_BYTES,
   ) {}
 
   get hostId(): string {
@@ -111,7 +120,12 @@ export class CoderMachine implements ProcessMachine, FileMachine {
   async exec(command: string, args: string[], cwd?: string): Promise<string> {
     const running = await this.session.exec(commandLine(command, args, cwd))
     running.stdin.end()
-    const [stdout, stderr, exit] = await Promise.all([collect(running.stdout), collect(running.stderr), running.exit])
+    const output = [collect(running.stdout, this.maxOutput), collect(running.stderr, this.maxOutput), running.exit] as const
+    const [stdout, stderr, exit] = await Promise.all(output).catch((error: unknown) => {
+      running.signal('TERM')
+      running.close()
+      throw error
+    })
     if (exit.code === 0) return stdout
     const message = stderr.trim() || (exit.signal ? `${command} was killed by ${exit.signal}` : `${command} failed`)
     throw new CommandError(message, exit.code)
