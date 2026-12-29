@@ -1,12 +1,14 @@
 // Stands in for the Claude Code CLI in the UI tests (LOOM_FAKE_CLAUDE): the SDK's stream-json on stdin and stdout, no
 // network and no model. What the message says picks the turn: "edit" asks for approval, "keep working" runs until
-// it's stopped, anything else is answered at once.
+// it's stopped, "write notes" writes NOTES.md, "fail once" fails the first time, anything else is answered at once.
 import { randomUUID } from 'node:crypto'
+import { writeFileSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 
 const session_id = randomUUID()
 const loggedIn = !process.env.LOOM_FAKE_CLAUDE_LOGGED_OUT
 let waiting = null
+let failed = false
 
 const write = (message) => process.stdout.write(`${JSON.stringify(message)}\n`)
 const send = (message) => write({ uuid: randomUUID(), session_id, parent_tool_use_id: null, ...message })
@@ -39,6 +41,11 @@ async function turn(text) {
     useTool(randomUUID(), 'Agent', { subagent_type: 'Explore', description: 'Look around', prompt: 'Look around' })
     return
   }
+  if (text.includes('fail once') && !failed) {
+    failed = true
+    return end({ subtype: 'error_during_execution', is_error: true, errors: ['The made-up network is down'] })
+  }
+  if (text.includes('write notes')) writeFileSync('NOTES.md', '# Notes\n')
   if (text.includes('edit')) {
     await say('I need to change a file.')
     const id = randomUUID()

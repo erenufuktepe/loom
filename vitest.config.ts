@@ -14,5 +14,7 @@ export default defineConfig({
     execArgv: ['--disable-warning=ExperimentalWarning'],
     testTimeout: smoke ? 180_000 : ui ? 40_000 : 5_000,
     hookTimeout: ui ? 40_000 : 10_000,
+    // How long expect.poll waits; a busy machine takes more than its usual second.
+    expect: { poll: { timeout: ui ? 8_000 : 1_000 } },
   },
 })

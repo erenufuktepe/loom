@@ -1,32 +1,11 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { THEMES } from '../../src/renderer/src/state/theme'
-import { TestApp, turn } from './harness'
+import { actions, testApp, turn } from './harness'
 
-const loom = new TestApp()
-
-// One app for the whole file, so the tests run in order and build on each other.
-beforeAll(() => loom.start({ LOOM_FAKE_CLAUDE_LOGGED_OUT: '1' }))
-afterAll(() => loom.dispose())
-afterEach(async ({ task }) => {
-  const problems = await loom.takeProblems()
-  if (problems.length > 0 || task.result?.state === 'fail') await loom.screenshot(task.name)
-  expect(problems).toEqual([])
-})
-
-const sidebar = () => loom.page.getByRole('navigation', { name: 'Loom' })
-const nav = (name: string) => sidebar().getByRole('button', { name: new RegExp(`^${name}`) }).first()
-const heading = (name: string | RegExp) => loom.page.locator('main').getByRole('heading', { name }).first()
-const openJob = async (title: string) => {
-  await sidebar().locator('.app-job', { hasText: title }).click()
-  await loom.page.getByRole('heading', { level: 1, name: title }).waitFor()
-}
-const send = async (text: string) => {
-  await loom.page.getByLabel('Message', { exact: true }).fill(text)
-  await loom.page.getByRole('button', { name: 'Send', exact: true }).click()
-}
-const status = (text: string | RegExp) => loom.page.locator('.workspace-status', { hasText: text }).waitFor()
+const loom = testApp('app', (app) => app.start({ LOOM_FAKE_CLAUDE_LOGGED_OUT: '1' }))
+const { sidebar, nav, heading, openJob, newChat, send, status } = actions(loom)
 const readRepo = (path: string) => readFileSync(join(loom.repo, path), 'utf8')
 
 /** Types at the start of the open editor and saves; the Save button turns off once it's on disk. */
@@ -95,8 +74,7 @@ describe('Loom', () => {
   })
 
   it('starts a chat, streams the reply and asks before an edit', async () => {
-    await sidebar().getByRole('button', { name: 'New chat in demo-app' }).click({ force: true })
-    await heading('New chat').waitFor()
+    await newChat()
     await send('hello there')
     await loom.page.getByText('You said: hello there').waitFor()
     await status(/done/i)
