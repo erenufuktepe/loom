@@ -1,0 +1,366 @@
+/* Repos: your repos by machine, and a repo's outside chats. */
+.repos {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 22px 26px 0;
+  animation: home-enter 0.25s ease-out;
+  container: repos / inline-size;
+}
+
+.repos-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.repos-head h2 {
+  margin: 0;
+  font-size: 20px;
+}
+
+.repos-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 360px;
+  grid-template-rows: minmax(0, 1fr);
+  gap: 22px;
+}
+
+/* Too narrow for two columns: the outside chats go under the repos. */
+@container repos (max-width: 820px) {
+  .repos-body {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
+    gap: 12px;
+  }
+  .repos-aside {
+    max-height: 180px;
+    padding-bottom: 12px;
+  }
+}
+
+.repos-machines {
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding-bottom: 20px;
+}
+
+.repos-machine {
+  /* Full height in the scrolling column: shrunk, its rows would be clipped instead of scrolled to. */
+  flex: none;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+  overflow: hidden;
+}
+
+.repos-machine-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 14px;
+  border-bottom: 1px solid var(--line);
+}
+
+.repos-machine-name {
+  font-weight: 600;
+  color: var(--text-strong);
+}
+
+.repos-mono {
+  font-family: var(--mono);
+  font-size: 11.5px;
+}
+
+.repos-note {
+  margin: 0;
+  padding: 12px 14px;
+  color: var(--muted);
+}
+
+.repos-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 7px 14px;
+  border-bottom: 1px solid var(--line-soft);
+  transition: background 0.15s ease;
+}
+
+.repos-row > * {
+  flex: none;
+  white-space: nowrap;
+}
+
+.repos-row > .spacer {
+  flex: 1;
+}
+
+.repos-row > .repos-name,
+.repos-row > .repos-mono {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* A short branch name stays whole beside a long repo name. */
+.repos-row > .repos-mono:not(:empty) {
+  min-width: 36px;
+}
+
+.repos-row:hover,
+.repos-row.on {
+  background: var(--hover);
+}
+
+.repos-swatch {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--repo);
+}
+
+.repos-name {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-strong);
+  font-weight: 500;
+}
+
+.repos-row.on .repos-name {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.repos-dirty {
+  font-size: 12px;
+  color: var(--git-modified);
+}
+
+.repos-hidden {
+  display: block;
+  padding: 9px 14px;
+}
+
+.repos-aside {
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-bottom: 20px;
+}
+
+.repos-aside h3 {
+  margin: 0;
+  font-size: 14px;
+}
+
+.repos-aside p {
+  margin: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .repos,
+  .repos-row {
+    animation: none;
+    transition: none;
+  }
+}
+
+.repos-machine-head .repos-mono {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  direction: rtl;
+  text-align: left;
+}
+
+/* Kerberos per machine on Repos: set up once, then Renew runs kinit. */
+.repos-kerberos {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 14px;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.repos-kerberos-label {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.repos-kerberos input {
+  flex: 1 1 180px;
+  width: auto;
+  min-width: 0;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--text-strong);
+  font: inherit;
+}
+
+.repos-kerberos-note {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 12px;
+}
+
+/* Kerberos ticket state: on the Repos row and as a key beside each machine in the sidebar. */
+.kerberos-state.tone-ok,
+.app-kerberos.tone-ok {
+  color: var(--ok-text);
+}
+
+.kerberos-state.tone-warn,
+.app-kerberos.tone-warn {
+  color: var(--approval);
+}
+
+.kerberos-state.tone-bad,
+.app-kerberos.tone-bad {
+  color: var(--failed);
+}
+
+.kerberos-state.tone-muted,
+.app-kerberos.tone-muted {
+  color: var(--muted);
+}
+
+.app-kerberos {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+}
+
+.app-kerberos:hover {
+  background: var(--hover);
+}
+
+/* Kubeconfigs per machine on Repos. */
+.repos-kube {
+  padding: 7px 14px;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.repos-kube-head,
+.repos-kube-fields,
+.repos-kube-file > summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.repos-kube .repos-root {
+  padding-left: 0;
+  padding-right: 0;
+}
+
+.repos-kube .repos-note {
+  padding-left: 0;
+}
+
+.repos-kube-file > summary {
+  padding: 4px 0 4px 12px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.repos-kube-file > summary::-webkit-details-marker {
+  display: none;
+}
+
+.repos-kube-file > summary:hover {
+  background: var(--hover);
+}
+
+.repos-kube-file ul {
+  margin: 2px 0 6px 28px;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+}
+
+.repos-kube-file li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 2px 0;
+}
+
+.repos-kube-file li.current .repos-mono::after {
+  content: ' ●';
+  color: var(--ok);
+}
+
+.repos-kube-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.repos-kube-form input:not([type='radio']),
+.repos-kube-form select,
+.repos-kube-form textarea {
+  min-width: 0;
+  padding: 4px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+  color: inherit;
+  font: inherit;
+}
+
+.repos-kube-form input:not([type='radio']) {
+  flex: 1 1 180px;
+  height: 28px;
+}
+
+.repos-kube-form textarea {
+  resize: vertical;
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+.repos-kube-modes {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+}
+
+.repos-kube-modes label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.repos-kube .folder-browser {
+  margin: 0;
+}

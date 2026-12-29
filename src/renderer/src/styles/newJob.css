@@ -1,0 +1,280 @@
+/* New job */
+.new-job {
+  width: min(720px, 100%);
+  margin: 0 auto;
+  padding: 28px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  overflow-y: auto;
+}
+.new-job h2 {
+  margin: 0;
+  font-weight: 400;
+  font-size: 20px;
+  color: var(--text-strong);
+}
+.skill-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.skill-picker ul {
+  list-style: none;
+  margin: 0;
+  padding: 4px;
+  max-height: 260px;
+  overflow-y: auto;
+  border: 1px solid var(--input-line);
+  border-radius: var(--radius);
+}
+.skill {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+  background: none;
+  border: 1px solid transparent;
+  padding: 5px 8px;
+}
+.skill.on {
+  background: var(--focus-row);
+  border-color: var(--focus);
+}
+.skill-name {
+  font-family: var(--mono);
+  font-size: 13px;
+}
+.skill-desc {
+  color: var(--muted);
+  font-size: 12px;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+.check input {
+  width: auto;
+  margin: 0;
+  accent-color: var(--accent);
+}
+.branch-input {
+  font-family: var(--mono);
+  font-size: 13px;
+  max-width: 480px;
+}
+.hint {
+  margin: 0;
+  font-size: 12px;
+}
+
+/* New job page: start from a description, a Jira card or a skill. */
+.new-job-page {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  justify-content: center;
+  padding: 30px 28px;
+}
+
+.new-job-form {
+  width: 100%;
+  max-width: 760px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  animation: new-job-enter 0.35s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+@keyframes new-job-enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+.new-job-form h2 {
+  margin: 0;
+  font-size: 22px;
+  letter-spacing: -0.02em;
+}
+
+.new-job-sources {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.new-job-source,
+.new-job-card {
+  border: 1px solid var(--line);
+  background: var(--panel);
+  transition:
+    border-color 0.15s ease,
+    background 0.15s ease;
+}
+
+.new-job-source {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 13px 15px;
+  border-radius: 12px;
+  text-align: left;
+}
+
+.new-job-source:hover,
+.new-job-card:hover {
+  border-color: var(--line-strong);
+}
+
+.new-job-source.on,
+.new-job-card.on {
+  border-color: var(--accent);
+  background: var(--info-bg);
+}
+
+.new-job-source-label {
+  font-weight: 600;
+  color: var(--text-strong);
+}
+
+.new-job-source-hint {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.new-job-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.new-job-field > span {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.new-job-field p {
+  margin: 0;
+}
+
+.new-job-field select,
+.new-job-field textarea {
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--panel);
+  color: var(--text-strong);
+  font: inherit;
+}
+
+.new-job-field select {
+  height: 36px;
+  padding: 0 10px;
+}
+
+.new-job-field textarea {
+  padding: 10px 12px;
+  font-size: 14px;
+  line-height: 1.55;
+  resize: vertical;
+}
+
+.new-job-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 260px;
+  overflow-y: auto;
+}
+
+.new-job-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 13px;
+  border-radius: 10px;
+  text-align: left;
+}
+
+.new-job-card-key {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--accent);
+}
+
+.new-job-card-title {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.new-job-branch {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 13px 15px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+}
+
+.new-job-branch .branch-input,
+.new-job-branch .hint {
+  margin-left: 26px;
+}
+
+.new-job-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.new-job-start {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 38px;
+  padding: 0 18px;
+  border-radius: 10px;
+}
+
+.new-job-start kbd {
+  font-family: var(--mono);
+  font-size: 11px;
+  opacity: 0.6;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .new-job-form {
+    animation: none;
+  }
+}
+
+.repos-root {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 14px;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.repos-root .repos-mono {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

@@ -1,0 +1,440 @@
+/* Job conversation */
+.job-view {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.job-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 32px;
+  padding: 0 10px 0 18px;
+  border-bottom: 1px solid var(--line);
+  font-size: 12px;
+}
+.job-head h2 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-strong);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.branch {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 280px;
+  padding: 0 6px;
+  line-height: 18px;
+  background: rgba(128, 128, 128, 0.15);
+  border: none;
+  border-radius: 3px;
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 11.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.transcript {
+  flex: 1;
+  overflow-y: auto;
+  padding: 18px max(18px, calc((100% - 860px) / 2));
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+/* Rows in blocks. Layout and paint skip the older ones while off screen, so a long conversation costs no more than a
+   short one. The height is a guess for a block not shown yet; `auto` then remembers the real one. */
+.transcript-block {
+  flex: none;
+  /* The copy buttons sit in this margin; an older block's paint would be cut at its edge. */
+  margin: 0 -18px;
+  padding: 0 18px;
+  contain-intrinsic-size: auto 2000px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.transcript-block.older {
+  content-visibility: auto;
+}
+.transcript-block:empty {
+  display: none;
+}
+.msg {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 0;
+  line-height: 1.5;
+}
+.msg.user {
+  align-self: flex-end;
+  max-width: 80%;
+  background: var(--raised);
+  border: 1px solid var(--input-line);
+  border-radius: 6px;
+  padding: 8px 12px;
+}
+/* A quick load shows nothing instead of a flash. */
+.loading-note {
+  margin: 0;
+  animation: loading-note 0s 0.2s backwards;
+}
+@keyframes loading-note {
+  from {
+    opacity: 0;
+  }
+}
+.msg.assistant {
+  position: relative;
+  white-space: normal;
+}
+.copy-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  background: var(--raised);
+  border: 1px solid var(--input-line);
+  border-radius: 5px;
+  color: var(--muted);
+  opacity: 0;
+}
+.copy-button:hover:not(:disabled) {
+  color: var(--text-strong);
+}
+.code-block:hover > .copy-button,
+.msg:hover > .copy-reply .copy-button,
+.copy-button:focus-visible,
+.copy-button.copied {
+  opacity: 1;
+}
+.copy-button.copied {
+  color: var(--ok-text);
+}
+.copy-note {
+  position: absolute;
+  right: calc(100% + 4px);
+  padding: 0 6px;
+  background: var(--raised);
+  border: 1px solid var(--input-line);
+  border-radius: 5px;
+  font-size: 11px;
+  line-height: 20px;
+  color: var(--text);
+  white-space: nowrap;
+}
+/* Beside the reply, staying in view along a long one. */
+.copy-reply {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: -18px;
+  width: 18px;
+}
+.copy-reply .copy-button {
+  position: sticky;
+  top: 8px;
+  width: 18px;
+  height: 20px;
+  background: transparent;
+  border-color: transparent;
+}
+.code-block {
+  position: relative;
+}
+.code-block > .copy-button {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+}
+/* Find in conversation: floats over the top of the conversation, which doesn't move. */
+.find-place {
+  position: relative;
+  flex: none;
+  height: 0;
+  z-index: 5;
+}
+.find-bar {
+  position: absolute;
+  top: 8px;
+  right: 18px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  max-width: calc(100% - 36px);
+  padding: 4px;
+  background: var(--card);
+  border: 1px solid var(--input-line);
+  border-radius: 6px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+}
+.find-bar input {
+  flex: 1 1 210px;
+  min-width: 80px;
+  padding: 3px 8px;
+}
+.find-count {
+  flex: none;
+  min-width: 74px;
+  padding: 0 6px;
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.find-count.none {
+  color: var(--danger-text);
+}
+::highlight(find) {
+  background-color: color-mix(in srgb, var(--warn) 32%, transparent);
+  color: var(--text-strong);
+}
+::highlight(find-current) {
+  background-color: var(--warn);
+  color: var(--warn-ink);
+}
+.msg.streaming {
+  opacity: 0.85;
+}
+.status-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px max(18px, calc((100% - 860px) / 2)) 0;
+  color: var(--muted);
+}
+.status-line.live {
+  color: var(--text);
+}
+.status-line.ended.failed {
+  color: var(--failed);
+}
+.status-line button {
+  color: var(--text);
+}
+.status-mark {
+  color: var(--running);
+  animation: pulse 1.4s ease-in-out infinite;
+}
+.turn-end {
+  font-size: 12px;
+  color: var(--muted);
+  border-top: 1px dashed var(--line);
+  padding-top: 4px;
+}
+.turn-end.error {
+  color: var(--failed);
+}
+/* Not a Watch tile's tool line, which has the class too. */
+details.tool {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+.tool.error {
+  border-color: var(--danger-line);
+}
+.tool summary {
+  cursor: pointer;
+  padding: 4px 10px;
+  display: flex;
+  gap: 8px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.tool-mark {
+  color: var(--muted);
+  margin-right: 2px;
+}
+.tool-name {
+  font-weight: 600;
+  color: var(--link);
+}
+.tool-summary {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tool-running {
+  color: var(--running);
+  margin-left: 8px;
+  font-size: 12px;
+}
+.tool-io {
+  margin: 0;
+  padding: 8px 10px;
+  border-top: 1px solid var(--line);
+  max-height: 320px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.permission {
+  border: 1px solid var(--approval);
+  border-radius: 6px;
+  background: var(--warn-bg);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.permission .tool-io {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg);
+  max-height: 200px;
+}
+.permission-head {
+  display: flex;
+  flex-direction: column;
+}
+.composer {
+  padding: 10px max(18px, calc((100% - 860px) / 2)) 14px;
+}
+/* One rounded box: the text, then a row of choices and Send. */
+.composer-box {
+  display: flex;
+  flex-direction: column;
+  background: var(--input);
+  border: 1px solid var(--input-line);
+  border-radius: 8px;
+}
+.composer-box {
+  position: relative;
+}
+.composer-hint {
+  position: absolute;
+  top: 8px;
+  right: 10px;
+  padding: 0 5px;
+  font: inherit;
+  font-size: 11px;
+  color: var(--muted);
+  border: 1px solid var(--input-line);
+  border-radius: 4px;
+  pointer-events: none;
+}
+.composer-box:focus-within {
+  border-color: var(--focus);
+}
+.composer-box.dropping {
+  border-color: var(--focus);
+  background: var(--raised);
+}
+.draft-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 8px 10px 0;
+  list-style: none;
+}
+.attachment-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 220px;
+  padding: 3px 6px;
+  border: 1px solid var(--input-line);
+  border-radius: 6px;
+  background: var(--panel);
+  font-size: 12px;
+}
+.attachment-chip img {
+  width: 28px;
+  height: 28px;
+  border-radius: 4px;
+  object-fit: cover;
+}
+.attachment-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sent-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 6px;
+}
+.sent-attachments:not(:last-child) {
+  margin-bottom: 6px;
+}
+.sent-image {
+  display: block;
+  max-width: 100%;
+  max-height: 240px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+.composer-error {
+  margin: 0;
+  padding: 6px max(18px, calc((100% - 860px) / 2)) 0;
+}
+.draft-chat {
+  justify-content: center;
+  align-items: center;
+  text-align: center;
+}
+.composer-box textarea {
+  background: transparent;
+  border: none;
+  border-radius: 8px 8px 0 0;
+  padding: 8px 10px 4px;
+  resize: none;
+}
+.composer-box textarea:focus-visible {
+  outline: none;
+}
+.composer-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px 6px;
+}
+/* Compact dropdowns like VS Code's chat pickers: text until hovered. */
+.chat-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px;
+  min-width: 0;
+}
+.chat-controls select {
+  width: auto;
+  /* As wide as the chosen option, not the longest one. */
+  field-sizing: content;
+  max-width: 180px;
+  font-size: 12px;
+  color: var(--muted);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  padding: 2px 4px;
+  cursor: pointer;
+}
+.chat-controls select:hover {
+  color: var(--text);
+  background: var(--hover-overlay);
+}
+.chat-controls select:focus {
+  border-color: transparent;
+}
+.chat-controls option {
+  color: var(--text);
+  background: var(--input);
+}
+.new-job .chat-controls {
+  margin-left: -4px;
+}

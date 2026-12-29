@@ -1,0 +1,472 @@
+/* Workbench */
+.workbench {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+}
+.workbench-main {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+.editor-area {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+}
+
+/* macOS title bar: holds the window buttons on the left, the active tab's name in the middle. */
+.titlebar {
+  flex: none;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 80px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+  -webkit-app-region: drag;
+  user-select: none;
+}
+.titlebar-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* Notes */
+
+.side-note {
+  margin: 0;
+  padding: 6px 20px;
+  color: var(--muted);
+}
+
+/* A job's title being renamed in place: the row's height, so nothing around it moves. */
+.title-input {
+  flex: 1;
+  min-width: 0;
+  height: 20px;
+  padding: 0 4px;
+  font: inherit;
+}
+.title-input.head-title-input {
+  flex: 0 1 420px;
+  height: 24px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-strong);
+}
+.reveal {
+  opacity: 0;
+}
+.reveal:focus-visible {
+  opacity: 1;
+}
+
+/* Status dots */
+.dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--faint);
+}
+.dot-running {
+  background: var(--running);
+  animation: pulse 1.4s ease-in-out infinite;
+}
+.dot-needs-approval {
+  background: var(--approval);
+}
+.dot-failed {
+  background: var(--failed);
+}
+.dot-queued {
+  background: transparent;
+  border: 1.5px solid var(--muted);
+}
+@keyframes pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+.spin {
+  display: inline-block;
+  animation: spin 0.9s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dot-running,
+  .status-mark,
+  .spin {
+    animation: none;
+  }
+}
+
+/* Git status colours, as VS Code's decorations */
+.file-status {
+  flex: none;
+  width: 14px;
+  font-size: 12px;
+  text-align: center;
+}
+.status-modified .file-status {
+  color: var(--git-modified);
+}
+.status-added .file-status {
+  color: var(--git-added);
+}
+.status-deleted .file-status {
+  color: var(--git-deleted);
+}
+.status-renamed .file-status {
+  color: var(--git-renamed);
+}
+/* VS Code's Seti icons: glyphs drawn at 150% of the text size in a 16px box. */
+.file-icon {
+  flex: none;
+  width: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: seti;
+  font-size: 150%;
+  line-height: 1;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Editor tabs */
+.tab-strip {
+  flex: none;
+  display: flex;
+  height: 35px;
+  background: var(--panel);
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+  -webkit-app-region: drag;
+}
+.tab-strip-rest {
+  flex: 1;
+  border-bottom: 1px solid var(--line);
+}
+.tab {
+  position: relative;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 300px;
+  min-width: 80px;
+  padding: 0 4px 0 10px;
+  background: var(--panel);
+  border-right: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+  cursor: pointer;
+  user-select: none;
+  -webkit-app-region: no-drag;
+}
+.tab:hover {
+  background: var(--bg);
+}
+.tab.active {
+  background: var(--bg);
+  color: var(--text-strong);
+  border-bottom-color: transparent;
+}
+.tab.active::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: var(--accent);
+}
+.tab-label {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.tab-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* A project's tabs share its colour: a line along the top (stronger on the active tab) and the repo name. */
+.tab.coloured::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: var(--tab-colour);
+  opacity: 0.45;
+}
+.tab.coloured.active::before {
+  opacity: 1;
+}
+.tab-repo {
+  color: var(--tab-colour, var(--muted));
+}
+.tab-repo::after {
+  content: ' · ';
+  color: var(--muted);
+}
+.tab-close {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: none;
+  border: none;
+  border-radius: 5px;
+  padding: 0;
+  color: inherit;
+  visibility: hidden;
+}
+.tab-close:hover:not(:disabled) {
+  background: var(--hover-overlay);
+}
+.tab.active .tab-close,
+.tab:hover .tab-close {
+  visibility: visible;
+}
+.tab-dirty {
+  display: none;
+  font-size: 10px;
+}
+/* Unsaved: a dot that turns into × on hover, like VS Code. */
+.tab.dirty .tab-close {
+  visibility: visible;
+}
+.tab.dirty .tab-close .icon {
+  display: none;
+}
+.tab.dirty .tab-dirty {
+  display: block;
+}
+.tab.dirty .tab-close:hover .icon {
+  display: block;
+}
+.tab.dirty .tab-close:hover .tab-dirty {
+  display: none;
+}
+
+/* Breadcrumbs and editor panes */
+.editor-pane {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.breadcrumbs {
+  flex: none;
+  height: 22px;
+  display: flex;
+  align-items: center;
+  padding: 0 8px 0 12px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.breadcrumbs ol {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.breadcrumbs li {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+.breadcrumbs li + li::before {
+  content: '›';
+  padding: 0 6px;
+  color: var(--faint);
+  font-size: 14px;
+}
+.breadcrumbs li.leaf {
+  color: var(--text);
+}
+.breadcrumb-actions {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+}
+.breadcrumb-actions .icon {
+  width: 15px;
+  height: 15px;
+}
+.diff-sides {
+  margin-right: 6px;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.editor-note {
+  margin: 0;
+  padding: 12px 18px;
+  color: var(--muted);
+}
+.editor-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 12px;
+  background: var(--warn-bg);
+  border-bottom: 1px solid var(--warn-line);
+  color: var(--text-strong);
+}
+/* A failed action's reason, above the status bar */
+.problem-notice {
+  position: fixed;
+  right: 14px;
+  bottom: 34px;
+  z-index: 50;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  max-width: 460px;
+  padding: 8px 10px 8px 12px;
+  background: var(--warn-bg);
+  border: 1px solid var(--warn-line);
+  border-radius: var(--radius);
+  color: var(--text-strong);
+  overflow-wrap: anywhere;
+}
+.code-editor {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+.code-editor .cm-editor,
+.diff-editor .cm-editor {
+  font-size: 14px;
+}
+.code-editor .cm-editor {
+  height: 100%;
+}
+.code-editor .cm-scroller,
+.diff-editor .cm-scroller {
+  font-family: var(--mono);
+  line-height: 19px;
+}
+.diff-editor {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.diff-editor.inline .cm-editor {
+  height: 100%;
+}
+.diff-editor .cm-mergeView {
+  min-height: 100%;
+}
+.diff-editor .cm-mergeViewEditors {
+  min-height: 100%;
+}
+.diff-editor .cm-mergeViewEditor + .cm-mergeViewEditor,
+.diff-editor .cm-merge-revert + .cm-mergeViewEditor {
+  border-left: 1px solid var(--line);
+}
+
+/* Empty states */
+.empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  padding: 32px;
+  text-align: center;
+  color: var(--muted);
+}
+
+/* Splash (login) */
+.splash {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  height: 100vh;
+  padding: 32px;
+  text-align: center;
+}
+.splash h1 {
+  font-size: 28px;
+  margin: 0 0 8px;
+  font-weight: 400;
+}
+.splash p {
+  margin: 0;
+  max-width: 460px;
+}
+
+/* Status bar */
+.statusbar {
+  flex: none;
+  height: 22px;
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  padding-right: 8px;
+  font-size: 12px;
+  color: var(--text);
+  background: var(--panel);
+  border-top: 1px solid var(--line);
+}
+.statusbar > * {
+  display: flex;
+  align-items: center;
+}
+.status-brand {
+  padding: 0 10px;
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+.status-item {
+  gap: 4px;
+  padding: 0 6px;
+  background: none;
+  border: none;
+  border-radius: 0;
+  color: inherit;
+  white-space: nowrap;
+  flex: none;
+}
+.status-item.status-where {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.status-where > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+button.status-item:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.12);
+}

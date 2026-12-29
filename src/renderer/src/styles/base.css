@@ -1,0 +1,240 @@
+/* VS Code "Dark Modern" colours and metrics. */
+:root {
+  --bg: #1f1f1f;
+  --panel: #181818;
+  --panel-2: #2a2d2e;
+  --hover: #2a2d2e;
+  --selected: #37373d;
+  --focus-row: #04395e;
+  --line: #2b2b2b;
+  --text: #cccccc;
+  --text-strong: #e7e7e7;
+  --muted: #9d9d9d;
+  --faint: #6e7681;
+  --accent: #0078d4;
+  --accent-hover: #026ec1;
+  --accent-ink: #ffffff;
+  --focus: #0078d4;
+  --input: #313131;
+  --input-line: #3c3c3c;
+  --badge: #616161;
+  --running: #3794ff;
+  --approval: #cca700;
+  --failed: #f85149;
+  --ok: #2ea043;
+  --git-modified: #e2c08d;
+  --git-added: #73c991;
+  --git-deleted: #c74e39;
+  --git-renamed: #73c991;
+  --link: #4daafc;
+  --button: #313131;
+  --button-hover: #3c3c3c;
+  --hover-overlay: rgba(90, 93, 94, 0.31);
+  --new-job-hover: #ffffff;
+  --card: #252526;
+  --raised: #2b2b2b;
+  --line-soft: #1d1e21;
+  --line-strong: #3a3e46;
+  --ok-text: #73c991;
+  --warn: #f2b84b;
+  --warn-text: #f2cf86;
+  --warn-strong: #f6ead2;
+  --warn-ink: #1b1407;
+  --warn-bg: #1d1a10;
+  --warn-line: #4d3d18;
+  --danger-text: #ffb4b4;
+  --danger-bg: #1d1414;
+  --danger-line: #4a2427;
+  --info-text: #b8d0ff;
+  --info-bg: #1b2c4a;
+  --info-bg-hover: #22375c;
+  --info-line: #2a4370;
+  --editor-selection: #264f78;
+  /* Syntax colours (VS Code Dark+), for the editors and code blocks. */
+  --syn-keyword: #569cd6;
+  --syn-control: #c586c0;
+  --syn-string: #ce9178;
+  --syn-regexp: #d16969;
+  --syn-number: #b5cea8;
+  --syn-comment: #6a9955;
+  --syn-function: #dcdcaa;
+  --syn-type: #4ec9b0;
+  --syn-variable: #9cdcfe;
+  --syn-constant: #4fc1ff;
+  --syn-punctuation: #cccccc;
+  --syn-operator: #d4d4d4;
+  /* Headings: a theme can give them its own typeface. */
+  --display: inherit;
+  /* Theme marks: the sidebar emblem and the working duel's two blades. */
+  --emblem: var(--text-strong);
+  --blade-a: #4aa8ff;
+  --blade-b: #ff3b3b;
+  --sidebar-w: 260px;
+  --rightbar-w: 300px;
+  --radius: 4px;
+  --mono: 'Cascadia Code', Consolas, ui-monospace, 'SF Mono', Menlo, 'Courier New', monospace;
+  color-scheme: dark;
+  font: 13px/1.4 -apple-system, BlinkMacSystemFont, 'Segoe WPC', 'Segoe UI', system-ui, Ubuntu, sans-serif;
+  color: var(--text);
+  background: var(--bg);
+}
+
+@font-face {
+  font-family: seti;
+  src: url('../assets/seti/seti.woff') format('woff');
+  font-display: block;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  overflow: hidden;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  background: var(--button);
+  border: 1px solid var(--input-line);
+  border-radius: var(--radius);
+  padding: 4px 12px;
+  cursor: pointer;
+}
+button:hover:not(:disabled) {
+  background: var(--button-hover);
+}
+button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+summary:focus-visible,
+[role='tab']:focus-visible {
+  outline: 1px solid var(--focus);
+  outline-offset: -1px;
+}
+button.primary {
+  background: var(--accent);
+  border-color: transparent;
+  color: var(--accent-ink);
+}
+button.primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+button.danger {
+  color: var(--failed);
+}
+button.ghost {
+  background: transparent;
+  border-color: transparent;
+}
+button.ghost:hover:not(:disabled) {
+  background: var(--hover-overlay);
+}
+button.small {
+  padding: 0 6px;
+  line-height: 20px;
+}
+button.link {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--link);
+}
+button.link:hover:not(:disabled) {
+  background: none;
+  text-decoration: underline;
+}
+.icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 3px;
+  background: transparent;
+  border: none;
+  border-radius: 5px;
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1;
+}
+.icon-button:hover:not(:disabled) {
+  background: var(--hover-overlay);
+}
+.icon-button.danger {
+  color: var(--failed);
+  font-size: 12px;
+}
+.icon {
+  flex: none;
+  display: block;
+}
+
+input,
+select,
+textarea {
+  background: var(--input);
+  border: 1px solid var(--input-line);
+  border-radius: var(--radius);
+  padding: 6px 8px;
+  width: 100%;
+}
+input:focus,
+textarea:focus,
+select:focus {
+  border-color: var(--focus);
+  outline: none;
+}
+textarea {
+  resize: vertical;
+}
+
+code,
+pre {
+  font-family: var(--mono);
+  font-size: 12px;
+}
+kbd {
+  font-family: inherit;
+  font-size: 11px;
+  background: rgba(128, 128, 128, 0.17);
+  border: 1px solid rgba(51, 51, 51, 0.6);
+  border-bottom-color: rgba(68, 68, 68, 0.6);
+  border-radius: 3px;
+  padding: 1px 5px;
+  box-shadow: inset 0 -1px 0 rgba(0, 0, 0, 0.36);
+}
+
+.muted {
+  color: var(--muted);
+}
+.row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.spacer {
+  flex: 1;
+}
+.error-text {
+  color: var(--failed);
+  white-space: pre-wrap;
+  margin: 0;
+}
+.warn {
+  color: var(--approval);
+}
