@@ -107,7 +107,7 @@ describe('real Claude Code', () => {
     expect(lastReply && 'text' in lastReply ? lastReply.text.toLowerCase() : '').toContain('loom')
   })
   const say = async (prompt: string, branch?: string) => {
-    const [project] = (await handlers['projects.list']()).projects
+    const project = (await handlers['projects.list']()).projects[0] ?? (await handlers['projects.add']())
     return handlers['jobs.create']({ projectId: project!.id, kind: 'chat', prompt, branch, ...choices })
   }
   const waitFor = async (what: string, ready: () => boolean) => {
@@ -133,6 +133,10 @@ describe('real Claude Code', () => {
     await waitFor('the first words', () => events.some((e) => e.type === 'delta' && e.jobId === job.id))
     await handlers['jobs.stop'](job.id)
     expect(await waitForIdle(job.id)).toMatchObject({ status: 'idle', lastOutcome: 'stopped' })
+    // What Claude had written so far stays in the conversation.
+    const streamed = events.flatMap((e) => (e.type === 'delta' && e.jobId === job.id ? [e.text] : [])).join('')
+    expect(await replies(job.id)).toContain(streamed.trim().slice(0, 40))
+    console.log('kept:', (await replies(job.id)).length, 'of', streamed.length)
     await handlers['jobs.send'](job.id, 'Forget the story. Reply with only the word MANGO.')
     expect(await waitForIdle(job.id)).toMatchObject({ status: 'idle', lastOutcome: 'done' })
     expect(await replies(job.id)).toContain('MANGO')
