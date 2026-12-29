@@ -136,7 +136,7 @@ describe('foundChats', () => {
     c: fakeJob('c', { projectId: 'p1', updatedAt: at(17, 1) }),
     hidden: fakeJob('hidden', { projectId: 'standup', updatedAt: at(18, 1) }),
   }
-  const matches = ['a', 'hidden', 'b', 'deleted', 'c'].map((jobId) => ({ jobId, snippet: 'cache', matches: [] }))
+  const matches = ['a', 'hidden', 'b', 'deleted', 'c'].map((jobId) => ({ jobId, snippet: 'cache', matches: [], message: 1 }))
   const found = (projectId: string | null) => {
     const groups = historyGroups(Object.values(jobs), projects, { query: 'cache', projectId }, NOW)
     return foundChats(matches, jobs, projects, projectId, groups).map((chat) => chat.job.id)

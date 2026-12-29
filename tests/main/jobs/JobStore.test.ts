@@ -187,7 +187,7 @@ describe('JobStore', () => {
 
     it('returns the best message of each job, with where the words are', () => {
       const job = said('a long remark that mentions the cache once among many other words about nothing', 'cache')
-      expect(store.search('cache', null)).toEqual([{ jobId: job, snippet: 'cache', matches: [[0, 5]] }])
+      expect(store.search('cache', null)).toEqual([{ jobId: job, snippet: 'cache', matches: [[0, 5]], message: 2 }])
     })
 
     it('takes any input as words, never as search syntax', () => {

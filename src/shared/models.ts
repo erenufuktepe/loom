@@ -222,6 +222,8 @@ export interface ChatMatch {
   snippet: string
   /** Where those words are in `snippet`: start and end (exclusive), in order. */
   matches: [number, number][]
+  /** Which of the conversation's messages with text it is, counted from 1. */
+  message: number
 }
 
 export type TranscriptItem =

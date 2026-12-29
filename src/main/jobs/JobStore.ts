@@ -207,6 +207,16 @@ export class JobStore {
     return rows.map((row) => ({ seq: row.seq, item: JSON.parse(row.json) as TranscriptItem }))
   }
 
+  /** The last thing you sent. */
+  lastUserMessage(jobId: string): Extract<TranscriptItem, { kind: 'user' }> | null {
+    const row = this.database
+      .prepare(
+        `SELECT json FROM transcript_items WHERE job_id = ? AND json_extract(json, '$.kind') = 'user' ORDER BY seq DESC LIMIT 1`,
+      )
+      .get(jobId) as { json: string } | undefined
+    return row ? (JSON.parse(row.json) as Extract<TranscriptItem, { kind: 'user' }>) : null
+  }
+
   /**
    * The jobs whose conversation has a message with every word of `query`, the most recently updated first, each with
    * its best such message. Leaves out jobs no list shows (hidden projects), which would use up the limit.
@@ -233,7 +243,13 @@ export class JobStore {
       )
       .all(MATCH_START, MATCH_END, terms, JSON.stringify(best.map((row) => row.id))) as unknown as { id: number; text: string }[]
     const texts = new Map(marked.map((row) => [row.id, row.text]))
-    return best.map((row) => ({ jobId: row.job_id, ...toSnippet(texts.get(row.id) ?? '') }))
+    // A job's messages get their ids in the order they were said.
+    const place = this.database.prepare('SELECT COUNT(*) AS n FROM chat_messages WHERE job_id = ? AND id <= ?')
+    return best.map((row) => ({
+      jobId: row.job_id,
+      ...toSnippet(texts.get(row.id) ?? ''),
+      message: (place.get(row.job_id, row.id) as { n: number }).n,
+    }))
   }
 }
 

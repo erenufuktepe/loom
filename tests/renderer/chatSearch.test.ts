@@ -3,7 +3,7 @@ import type { ChatMatch } from '@shared/models'
 import { SEARCH_DELAY_MS, snippetParts, useChatSearch } from '../../src/renderer/src/state/chatSearch'
 import { useLoom } from '../../src/renderer/src/state/store'
 
-const match = (jobId: string): ChatMatch => ({ jobId, snippet: jobId, matches: [] })
+const match = (jobId: string): ChatMatch => ({ jobId, snippet: jobId, matches: [], message: 1 })
 const state = () => useChatSearch.getState()
 const type = (query: string, projectId: string | null = null) => state().search({ query, projectId })
 
