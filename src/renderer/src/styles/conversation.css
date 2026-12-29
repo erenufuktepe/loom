@@ -403,15 +403,15 @@ pre.msg.error-text {
   color: var(--text);
 }
 .tool-fields {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
+  display: grid;
+  grid-template-columns: fit-content(200px) minmax(0, 1fr);
+  gap: 4px 16px;
   margin: 0;
 }
 .tool-fields > div {
   display: grid;
-  grid-template-columns: minmax(80px, 120px) minmax(0, 1fr);
-  gap: 12px;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
 }
 .tool-fields dt {
   color: var(--muted);
@@ -444,6 +444,8 @@ pre.msg.error-text {
 .ask-details > * {
   flex: none;
   margin: 0;
+}
+.ask-details > :is(.tool-code, .tool-file, .tool-plan) {
   background: var(--bg);
 }
 .ask-details > .tool-code,
