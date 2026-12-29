@@ -1,4 +1,8 @@
-import type { Machine } from '../machines/Machine'
+import { isUnreadable, type Machine } from '../machines/Machine'
+import { mapLimit } from '../platform/mapLimit'
+
+/** Folders checked at once: on a workspace each check is a command of its own. */
+const MAX_CHECKS = 16
 
 /** Finds the git repositories directly inside a folder, for linked project folders. */
 export class RepoScanner {
@@ -12,13 +16,18 @@ export class RepoScanner {
       .filter((entry) => entry.kind === 'dir' && !entry.name.startsWith('.'))
       .map((entry) => entry.name)
       .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }))
-    const repos = await Promise.all(
-      folders.map(async (name) => ((await this.isRepo(this.machine.path.join(root, name))) ? this.machine.path.join(root, name) : null)),
-    )
-    return repos.filter((path): path is string => path !== null)
+    const paths = folders.map((name) => this.machine.path.join(root, name))
+    const isRepo = await mapLimit(paths, MAX_CHECKS, (path) => this.isRepo(path))
+    return paths.filter((_, index) => isRepo[index])
   }
 
   private async isRepo(folder: string): Promise<boolean> {
-    return (await this.machine.stat(this.machine.path.join(folder, '.git'))) !== null
+    try {
+      return (await this.machine.stat(this.machine.path.join(folder, '.git'))) !== null
+    } catch (error) {
+      // One private folder (`lost+found`) must not fail the scan; a lost connection must, or its repos would seem gone.
+      if (isUnreadable(error)) return false
+      throw error
+    }
   }
 }

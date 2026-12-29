@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -138,5 +138,86 @@ describe('FileService', () => {
       const path = folder()
       await expect(service.write(path, '../x.txt', 'x', 0)).rejects.toThrow('outside')
     })
+  })
+
+  describe('line endings and encoding', () => {
+    const files = new FileService(machine, new Git(machine))
+    const save = async (before: string | Buffer, text: string) => {
+      const path = folder()
+      writeFileSync(join(path, 'a.txt'), before)
+      await files.write(path, 'a.txt', text, statSync(join(path, 'a.txt')).mtimeMs)
+      return readFileSync(join(path, 'a.txt'), 'utf8')
+    }
+
+    it('keeps Windows line endings, which the editor hands back as plain ones', async () => {
+      await expect(save('one\r\ntwo\r\n', 'one\n2\nthree\n')).resolves.toBe('one\r\n2\r\nthree\r\n')
+      await expect(save('one\r\ntwo\r\n', 'one\r\n2\r\n')).resolves.toBe('one\r\n2\r\n')
+    })
+
+    it('leaves plain line endings alone', async () => {
+      await expect(save('one\ntwo\n', 'one\n2\n')).resolves.toBe('one\n2\n')
+    })
+
+    it('refuses to save over text in another encoding', async () => {
+      const latin1 = Buffer.from('caf\u00e9\n', 'latin1')
+      const path = folder()
+      writeFileSync(join(path, 'a.txt'), latin1)
+      const { mtimeMs } = statSync(join(path, 'a.txt'))
+      await expect(files.write(path, 'a.txt', 'caf\ufffd!\n', mtimeMs)).rejects.toThrow("isn't UTF-8")
+      expect(readFileSync(join(path, 'a.txt'))).toEqual(latin1)
+    })
+  })
+
+  describe('links', () => {
+    it('neither reads nor saves through a link that leaves the folder', async () => {
+      const outside = folder()
+      writeFileSync(join(outside, 'secret.txt'), 'secret')
+      const path = folder()
+      // A junction needs no rights on Windows; elsewhere it is a plain symlink.
+      symlinkSync(outside, join(path, 'link'), 'junction')
+      await expect(service.read(path, 'link/secret.txt')).rejects.toThrow('outside')
+      const { mtimeMs } = statSync(join(outside, 'secret.txt'))
+      await expect(service.write(path, 'link/secret.txt', 'x', mtimeMs)).rejects.toThrow('outside')
+      expect(readFileSync(join(outside, 'secret.txt'), 'utf8')).toBe('secret')
+    })
+
+    it('follows links that stay inside, also when the folder itself is reached through one', async () => {
+      const path = folder()
+      mkdirSync(join(path, 'real'))
+      writeFileSync(join(path, 'real', 'a.txt'), 'a')
+      symlinkSync(join(path, 'real'), join(path, 'link'), 'junction')
+      await expect(service.read(path, 'link/a.txt')).resolves.toMatchObject({ kind: 'text', text: 'a' })
+      await expect(service.read(join(path, 'link'), 'a.txt')).resolves.toMatchObject({ kind: 'text', text: 'a' })
+    })
+  })
+
+  it('opens names that only start with two dots', async () => {
+    const path = folder()
+    writeFileSync(join(path, '..notes'), 'a')
+    await expect(service.read(path, '..notes')).resolves.toMatchObject({ kind: 'text', text: 'a' })
+  })
+
+  it('leaves out a repository inside the repository, and shows a folder as binary', async () => {
+    const { path, git } = repo({ 'a.txt': 'a' })
+    git('init', '-q', 'nested')
+    await expect(service.list(path)).resolves.toEqual({ files: ['a.txt'], truncated: false })
+    await expect(service.read(path, 'nested')).resolves.toEqual({ kind: 'binary' })
+  })
+
+  it('lists a plain folder without the private folders in it, but not after a lost connection', async () => {
+    const path = folder()
+    mkdirSync(join(path, 'private'))
+    writeFileSync(join(path, 'a.txt'), '')
+    const walking = (error: Error) => {
+      class PrivateMachine extends LocalMachine {
+        override readdir(dir: string) {
+          return dir.endsWith('private') ? Promise.reject(error) : super.readdir(dir)
+        }
+      }
+      const some = new PrivateMachine()
+      return new FileService(some, new Git(some)).list(path)
+    }
+    await expect(walking(Object.assign(new Error('denied'), { code: 'EACCES' }))).resolves.toMatchObject({ files: ['a.txt'] })
+    await expect(walking(new Error('Not connected'))).rejects.toThrow('Not connected')
   })
 })

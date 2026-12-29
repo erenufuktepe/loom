@@ -4,7 +4,7 @@ import { PassThrough } from 'node:stream'
 import type { SpawnedProcess } from '@anthropic-ai/claude-agent-sdk'
 import type { Host } from '../../shared/models'
 import { CommandError } from '../platform/runCommand'
-import type { DirEntry, FileInfo, MachineSpawnOptions, ProcessMachine } from './Machine'
+import type { DirEntry, FileInfo, FileMachine, MachineSpawnOptions, ProcessMachine } from './Machine'
 import { shellQuote } from './shellQuote'
 import type { SshExec, SshSession } from './SshSession'
 
@@ -95,7 +95,7 @@ class ChannelProcess extends EventEmitter implements SpawnedProcess {
 }
 
 /** A Coder workspace reached over one SSH connection: commands through exec, files through SFTP. */
-export class CoderMachine implements ProcessMachine {
+export class CoderMachine implements ProcessMachine, FileMachine {
   readonly path = path.posix
   private home: Promise<string> | null = null
 
@@ -159,6 +159,20 @@ export class CoderMachine implements ProcessMachine {
       name: entry.filename,
       kind: entry.attrs.isDirectory() ? 'dir' : entry.attrs.isFile() ? 'file' : 'other',
     }))
+  }
+
+  /** Through `readlink`: Coder's SFTP server only makes a path absolute, it doesn't follow links. */
+  async realpath(file: string): Promise<string | null> {
+    try {
+      return (await this.exec('readlink', ['-f', '--', file])).replace(/\n$/, '')
+    } catch (error) {
+      if (error instanceof CommandError && error.exitCode !== null) return null
+      throw error
+    }
+  }
+
+  async removeDir(dir: string): Promise<void> {
+    await this.exec('rm', ['-rf', '--', dir])
   }
 
   /** `options.env` is added to the remote login's environment; `options.signal` is not used (kill instead). */

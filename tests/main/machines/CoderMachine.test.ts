@@ -157,6 +157,20 @@ describe('CoderMachine', () => {
     ])
   })
 
+  it('resolves links with readlink, and gives null for a missing path', async () => {
+    const exec = vi.fn().mockResolvedValueOnce(fakeExec('/real/a b\n', '', 0)).mockResolvedValueOnce(fakeExec('', '', 1))
+    const machine = new CoderMachine(host, fakeSession({}, exec))
+    expect(await machine.realpath('/w/a b')).toBe('/real/a b')
+    expect(exec).toHaveBeenCalledWith("'readlink' '-f' '--' '/w/a b'")
+    expect(await machine.realpath('/w/none/x')).toBeNull()
+  })
+
+  it('deletes a folder with a quoted rm', async () => {
+    const exec = vi.fn().mockResolvedValue(fakeExec('', '', 0))
+    await new CoderMachine(host, fakeSession({}, exec)).removeDir('/w/a b')
+    expect(exec).toHaveBeenCalledWith("'rm' '-rf' '--' '/w/a b'")
+  })
+
   it('caches the home directory', async () => {
     const realpath = vi.fn().mockResolvedValue('/home/coder')
     const machine = new CoderMachine(host, fakeSession({ realpath }))

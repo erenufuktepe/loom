@@ -33,4 +33,28 @@ describe('RepoScanner', () => {
     writeFileSync(join(root, 'file'), 'x')
     await expect(scanner.listRepos(join(root, 'file'))).resolves.toBeNull()
   })
+
+  describe('folders that cannot be checked', () => {
+    class FailingMachine extends LocalMachine {
+      constructor(private readonly error: Error) {
+        super()
+      }
+      override stat(file: string) {
+        return file.includes('lost+found') ? Promise.reject(this.error) : super.stat(file)
+      }
+    }
+    const scan = (error: Error) => {
+      mkdirSync(join(root, 'app', '.git'), { recursive: true })
+      mkdirSync(join(root, 'lost+found'))
+      return new RepoScanner(new FailingMachine(error)).listRepos(root)
+    }
+
+    it('skips a private folder', async () => {
+      await expect(scan(Object.assign(new Error('Permission denied'), { code: 3 }))).resolves.toEqual([join(root, 'app')])
+    })
+
+    it('fails when the connection is lost, so no repo seems gone', async () => {
+      await expect(scan(new Error('Not connected'))).rejects.toThrow('Not connected')
+    })
+  })
 })

@@ -1,13 +1,18 @@
 import { spawn } from 'node:child_process'
-import { readdir, readFile, stat, writeFile } from 'node:fs/promises'
+import { realpath } from 'node:fs'
+import { readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import path from 'node:path'
+import { promisify } from 'node:util'
 import type { SpawnedProcess } from '@anthropic-ai/claude-agent-sdk'
 import { runCommand } from '../platform/runCommand'
-import type { DirEntry, FileInfo, MachineSpawnOptions, ProcessMachine } from './Machine'
+import type { DirEntry, FileInfo, FileMachine, MachineSpawnOptions, ProcessMachine } from './Machine'
+
+// Not fs/promises' realpath: the native call it makes fails on some Windows RAM and network drives.
+const resolveLinks = promisify(realpath)
 
 /** This computer: the node:fs and child_process behaviour Loom always had. */
-export class LocalMachine implements ProcessMachine {
+export class LocalMachine implements ProcessMachine, FileMachine {
   readonly hostId = null
   readonly path = path
 
@@ -38,6 +43,21 @@ export class LocalMachine implements ProcessMachine {
       name: entry.name,
       kind: entry.isDirectory() ? 'dir' : entry.isFile() ? 'file' : 'other',
     }))
+  }
+
+  async realpath(file: string): Promise<string | null> {
+    try {
+      return await resolveLinks(file)
+    } catch (error) {
+      const { code } = error as NodeJS.ErrnoException
+      if (code === 'ENOENT' || code === 'ENOTDIR') return null
+      throw error
+    }
+  }
+
+  /** Retries for some seconds: on Windows a folder can't go while a process that is just closing still uses it. */
+  removeDir(dir: string): Promise<void> {
+    return rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
   }
 
   homeDir(): Promise<string> {

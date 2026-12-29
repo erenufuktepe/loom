@@ -8,7 +8,7 @@ import { RepoScanner } from '../projects/RepoScanner'
 import { CoderMachine } from './CoderMachine'
 import { explainCliFailure, type CoderCli } from './CoderCli'
 import type { HostStore } from './HostStore'
-import type { Machine } from './Machine'
+import type { FileMachine, Machine } from './Machine'
 import { connectSsh, type SshSession } from './SshSession'
 
 const IDLE_MS = 10 * 60 * 1000
@@ -50,7 +50,7 @@ export interface Timers {
 }
 
 /** Git, files, worktrees and repo scanning, all on `machine`; worktrees go under `worktreesDir`. */
-export function machineTools(machine: Machine, worktreesDir: string): MachineTools {
+export function machineTools(machine: FileMachine, worktreesDir: string): MachineTools {
   const git = new Git(machine)
   return {
     machine,

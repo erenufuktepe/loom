@@ -40,12 +40,17 @@ export class ProjectStore {
     return row ? toProject(row as unknown as ProjectRow) : null
   }
 
-  /** Adding a folder that is already a project returns the existing one. */
+  /** Adding a folder that is already a project returns the existing one, shown again if it was hidden. */
   add(path: string, hostId: string | null = null): Project {
     // NULLs are distinct in UNIQUE constraints, so the same local path is caught here rather than by the table.
     const existing = this.database.db.prepare('SELECT * FROM projects WHERE path = ? AND host_id IS ?').get(path, hostId)
-    if (existing) return toProject(existing as unknown as ProjectRow)
-    return this.insert(path, null, hostId)
+    if (!existing) return this.insert(path, null, hostId)
+    const row = existing as unknown as ProjectRow
+    if (!row.hidden) return toProject(row)
+    // A general chat's folder becomes an ordinary project, with the folder's own name.
+    const name = row.role === 'general' ? basename(path) || path : row.name
+    this.database.db.prepare('UPDATE projects SET hidden = 0, role = NULL, name = ? WHERE id = ?').run(name, row.id)
+    return { ...toProject(row), name }
   }
 
   /** A hidden project on this computer for Loom's own jobs (the standup); the same folder returns the same one. */
@@ -122,8 +127,11 @@ export class ProjectStore {
    */
   sync(rootId: string, repoPaths: string[], hasJobs: HasJobs): boolean {
     return this.database.transaction(() => {
+      const root = this.getRoot(rootId)
+      // Unlinked while its folder was being scanned.
+      if (!root) return false
       let changed = false
-      const hostId = this.getRoot(rootId)?.hostId ?? null
+      const { hostId } = root
       const found = new Set(repoPaths)
       for (const path of repoPaths) {
         const row = this.database.db

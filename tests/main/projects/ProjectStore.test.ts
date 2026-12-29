@@ -177,4 +177,28 @@ describe('ProjectStore', () => {
       expect(store.roots()).toEqual([])
     })
   })
+
+  it('shows a hidden project again when its folder is added', () => {
+    const store = new ProjectStore(memoryDatabase())
+    const project = store.add('/work/app')
+    store.hide(project.id)
+    expect(store.add('/work/app')).toEqual(project)
+    expect(store.list()).toEqual([project])
+  })
+
+  it("turns a general chat's folder into an ordinary project when it is added", () => {
+    const store = new ProjectStore(memoryDatabase())
+    const general = store.generalProject('/work', null)
+    expect(store.add('/work')).toMatchObject({ id: general.id, name: 'work' })
+    expect(store.list().map((project) => project.name)).toEqual(['work'])
+    expect(store.generalProjects()).toEqual([])
+  })
+
+  it('adds nothing for a folder unlinked while it was being scanned', () => {
+    const store = new ProjectStore(memoryDatabase())
+    const root = store.addRoot('/work')
+    store.removeRoot(root.id, () => false)
+    expect(store.sync(root.id, ['/work/app'], () => false)).toBe(false)
+    expect(store.list()).toEqual([])
+  })
 })
