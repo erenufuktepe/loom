@@ -80,6 +80,19 @@ export function closeTabs(
   return { tabs: kept, active: next ? tabKey(next) : null }
 }
 
+/** The tab `step` places from the active one, wrapping round; with none active, the first or the last. */
+export function neighbourTab(tabs: EditorTab[], active: string | null, step: 1 | -1): string | null {
+  const at = tabs.findIndex((tab) => tabKey(tab) === active)
+  const next = at < 0 ? (step === 1 ? 0 : tabs.length - 1) : (at + step + tabs.length) % tabs.length
+  return tabs[next] ? tabKey(tabs[next]) : null
+}
+
+/** The tab Ctrl/Cmd+1 to 9 picks: 9 is the last one, however many there are. */
+export function numberedTab(tabs: EditorTab[], digit: number): string | null {
+  const tab = digit === 9 ? tabs[tabs.length - 1] : tabs[digit - 1]
+  return tab ? tabKey(tab) : null
+}
+
 /** A path's last part, and the folder it's in. */
 export function fileName(path: string): { name: string; folder: string } {
   const slash = path.lastIndexOf('/')

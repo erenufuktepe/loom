@@ -43,6 +43,12 @@ export function sidebarGroups(jobs: Job[], visibleProjectIds: Set<string>, now: 
   return { needsYou, working: sections.working, recent }
 }
 
+/** The next of the jobs that need you after the one on screen, wrapping round; the first when it isn't one of them. */
+export function nextNeedingYou(needsYou: Job[], currentId: string | null): Job | null {
+  const at = needsYou.findIndex((job) => job.id === currentId)
+  return needsYou[(at + 1) % needsYou.length] ?? null
+}
+
 /** One line saying what a permission request would do: the command, the file, or the first text it was given. */
 export function permissionSummary(request: PermissionRequest): string {
   const input = request.input

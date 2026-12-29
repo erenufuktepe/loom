@@ -5,7 +5,6 @@ import {
   historyChips,
   historyGroups,
   historyRepos,
-  isChatsShortcut,
   projectDisplayName,
   type HistoryFilter,
 } from '../../src/renderer/src/state/history'
@@ -126,27 +125,6 @@ describe('historyChips', () => {
   it('lists repos with jobs as historyRepos does when there are several', () => {
     const more = [...jobs, fakeJob('b', { projectId: 'p2', updatedAt: 9 })]
     expect(historyChips(more, [p1, p2], null)).toEqual([p2, p1])
-  })
-})
-
-describe('isChatsShortcut', () => {
-  const key = (patch: Partial<KeyboardEvent>) =>
-    ({ key: 'k', ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, ...patch }) as KeyboardEvent
-
-  it('is Cmd+K on macOS, never Ctrl+K (that deletes to the line end in text)', () => {
-    expect(isChatsShortcut(key({ metaKey: true }), true)).toBe(true)
-    expect(isChatsShortcut(key({ ctrlKey: true }), true)).toBe(false)
-  })
-
-  it('is Ctrl+K elsewhere', () => {
-    expect(isChatsShortcut(key({ ctrlKey: true }), false)).toBe(true)
-    expect(isChatsShortcut(key({ key: 'K', ctrlKey: true }), false)).toBe(true)
-  })
-
-  it('ignores Shift or Alt and other keys', () => {
-    expect(isChatsShortcut(key({ ctrlKey: true, shiftKey: true }), false)).toBe(false)
-    expect(isChatsShortcut(key({ metaKey: true, altKey: true }), true)).toBe(false)
-    expect(isChatsShortcut(key({ key: 'j', ctrlKey: true }), false)).toBe(false)
   })
 })
 

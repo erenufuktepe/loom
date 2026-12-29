@@ -102,9 +102,3 @@ export function historyChips(jobs: Job[], projects: Project[], picked: string | 
   const chips = extra ? [extra, ...repos] : repos
   return picked === null && chips.length < 2 ? [] : chips
 }
-
-/** Ctrl/Cmd+K: Cmd on macOS only, where Ctrl+K deletes to the end of the line in text fields and editors. */
-export function isChatsShortcut(event: KeyboardEvent, mac: boolean): boolean {
-  if (event.key.toLowerCase() !== 'k' || event.shiftKey || event.altKey) return false
-  return mac ? event.metaKey : event.ctrlKey
-}

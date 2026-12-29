@@ -4,7 +4,9 @@ import {
   closesWithProject,
   fileName,
   latestJobId,
+  neighbourTab,
   newChatProjectId,
+  numberedTab,
   openTab,
   sameScope,
   tabKey,
@@ -142,5 +144,28 @@ describe('newChatProjectId', () => {
 
   it('is null with no repos', () => {
     expect(newChatProjectId({ activeJobId: null, jobs: {}, projects: [] })).toBeNull()
+  })
+})
+
+describe('neighbourTab', () => {
+  it('goes to the next or previous tab, wrapping round', () => {
+    expect(neighbourTab([job, other, board], 'job:j1', 1)).toBe('job:j2')
+    expect(neighbourTab([job, other, board], 'board', 1)).toBe('job:j1')
+    expect(neighbourTab([job, other, board], 'job:j1', -1)).toBe('board')
+  })
+
+  it('starts at an end with none active, and has nowhere to go without tabs', () => {
+    expect(neighbourTab([job, other], null, 1)).toBe('job:j1')
+    expect(neighbourTab([job, other], null, -1)).toBe('job:j2')
+    expect(neighbourTab([], null, 1)).toBeNull()
+  })
+})
+
+describe('numberedTab', () => {
+  it('picks by place, 9 being the last', () => {
+    expect(numberedTab([job, other], 2)).toBe('job:j2')
+    expect(numberedTab([job, other], 3)).toBeNull()
+    expect(numberedTab([job, other], 9)).toBe('job:j2')
+    expect(numberedTab([], 9)).toBeNull()
   })
 })

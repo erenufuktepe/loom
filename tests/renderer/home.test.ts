@@ -5,6 +5,7 @@ import {
   homeJiraCards,
   homeSections,
   jobForCard,
+  nextNeedingYou,
   permissionSummary,
   RECENT_MS,
   sidebarGroups,
@@ -132,5 +133,20 @@ describe('jobForCard', () => {
     ]
     expect(jobForCard(jobs, 'A-1')?.id).toBe('new')
     expect(jobForCard(jobs, 'A-9')).toBeNull()
+  })
+})
+
+describe('nextNeedingYou', () => {
+  const jobs = [fakeJob('a'), fakeJob('b')]
+
+  it('starts at the first, then goes round', () => {
+    expect(nextNeedingYou(jobs, null)?.id).toBe('a')
+    expect(nextNeedingYou(jobs, 'other')?.id).toBe('a')
+    expect(nextNeedingYou(jobs, 'a')?.id).toBe('b')
+    expect(nextNeedingYou(jobs, 'b')?.id).toBe('a')
+  })
+
+  it('is null when nothing needs you', () => {
+    expect(nextNeedingYou([], 'a')).toBeNull()
   })
 })

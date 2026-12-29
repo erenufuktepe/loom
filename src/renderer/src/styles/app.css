@@ -3598,3 +3598,148 @@ button.history-row:hover {
   gap: 10px;
   padding: 12px 10px;
 }
+
+/* Dialogs over the app: the command palette and the keyboard shortcuts */
+.overlay {
+  margin: 12vh auto auto;
+  padding: 0;
+  width: min(620px, calc(100vw - 48px));
+  max-height: 70vh;
+  overflow: hidden;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.6);
+}
+.overlay[open] {
+  display: flex;
+  flex-direction: column;
+}
+.overlay::backdrop {
+  background: rgba(0, 0, 0, 0.45);
+}
+.palette-input {
+  flex: none;
+  padding: 12px 16px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: transparent;
+  color: var(--text-strong);
+  font-size: 14px;
+}
+/* It always has the focus while the palette is open. */
+.palette-input:focus-visible {
+  outline: none;
+}
+.palette-input::placeholder {
+  color: var(--muted);
+}
+.palette-list {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  padding: 6px;
+}
+.palette-list:empty {
+  display: none;
+}
+.palette-list .app-group-title {
+  margin-top: 8px;
+}
+.palette-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 30px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.palette-option[aria-selected='true'] {
+  background: var(--focus-row);
+}
+.palette-label,
+.palette-detail {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.palette-label {
+  color: var(--text-strong);
+}
+.palette-detail {
+  flex-shrink: 2;
+  font-size: 12px;
+  color: var(--muted);
+}
+.palette-option mark {
+  background: none;
+  color: var(--link);
+  font-weight: 700;
+}
+.palette-group {
+  flex: none;
+  font-size: 11px;
+  color: var(--muted);
+}
+.palette-option[aria-selected='true'] :is(.palette-detail, .palette-group) {
+  color: var(--text);
+}
+.palette-option kbd {
+  flex: none;
+}
+.palette-empty {
+  margin: 0;
+  padding: 16px;
+  color: var(--muted);
+}
+.overlay.shortcuts {
+  width: min(480px, calc(100vw - 48px));
+  max-height: 80vh;
+  margin-top: 8vh;
+}
+.shortcuts-body {
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  padding: 18px 20px;
+}
+.shortcuts-body h2 {
+  margin: 0;
+  font-size: 18px;
+  color: var(--text-strong);
+}
+.shortcuts-body .app-group-title {
+  padding: 0;
+}
+.shortcuts-body dl {
+  margin: 0;
+}
+.shortcuts-body dl > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 4px 0;
+}
+.shortcuts-body dd {
+  display: flex;
+  flex: none;
+  gap: 6px;
+  margin: 0;
+}
+/* It takes the focus when it scrolls, so the arrow keys work; the dialog's edge already frames it. */
+.shortcuts-body:focus-visible {
+  outline: none;
+}
+.shortcuts-foot {
+  display: flex;
+  justify-content: flex-end;
+  padding: 10px 20px;
+  border-top: 1px solid var(--line);
+}
