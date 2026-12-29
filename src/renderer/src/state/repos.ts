@@ -33,6 +33,30 @@ export function repoGroups({ roots, projects }: MachineSection): RepoGroup[] {
   return alone.length > 0 ? [...linked, { root: null, projects: alone }] : linked
 }
 
+/** A foldable part of the sidebar's repos: one workspace, or a machine's repos added one by one. */
+export interface SidebarRepos {
+  key: string
+  name: string
+  /** Its machine; null while every repo is on the same one. */
+  machine: string | null
+  projects: Project[]
+}
+
+/** The sidebar's repos by machine, then workspace; ones without repos are left out. */
+export function sidebarRepos(projects: Project[], roots: ProjectRoot[], hosts: Host[]): SidebarRepos[] {
+  const sections = machineSections(projects, roots, hosts).filter((section) => section.projects.length > 0)
+  return sections.flatMap((section) =>
+    repoGroups(section)
+      .filter((group) => group.projects.length > 0)
+      .map((group) => ({
+        key: group.root?.id ?? `alone:${section.hostId ?? 'local'}`,
+        name: group.root?.name ?? 'Other repos',
+        machine: sections.length > 1 ? section.name : null,
+        projects: group.projects,
+      })),
+  )
+}
+
 /** What a folded machine tool says about itself; `attention` opens it. */
 export interface ToolLabel extends TicketLabel {
   attention: boolean

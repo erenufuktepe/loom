@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Host, HostState, Job, KerberosStatus, KubeFolder, Project, ProjectRoot } from '@shared/models'
-import { jobCounts, kerberosTool, kubeTool, machineSections, machineState, readable, repoGroups } from '../../src/renderer/src/state/repos'
+import { jobCounts, kerberosTool, kubeTool, machineSections, machineState, readable, repoGroups, sidebarRepos } from '../../src/renderer/src/state/repos'
 
 const project = (id: string, hostId: string | null) => ({ id, name: id, hostId }) as Project
 const root = (id: string, hostId: string | null) => ({ id, name: id, path: `/${id}`, hiddenCount: 0, hostId }) as ProjectRoot
@@ -62,6 +62,27 @@ it('groups repos by linked folder, an empty one included, then the ones added on
     ['r2', []],
     [null, ['b', 'c']],
   ])
+})
+
+describe('sidebarRepos', () => {
+  const inRoot = (id: string, hostId: string | null, rootId: string | null) => ({ ...project(id, hostId), rootId })
+  const local = [inRoot('a', null, 'r1'), inRoot('b', null, null)]
+
+  it('groups by workspace and leaves out empty ones, without naming the only machine', () => {
+    expect(sidebarRepos(local, [root('r1', null), root('r2', null)], [host('h1', 'dev')])).toEqual([
+      { key: 'r1', name: 'r1', machine: null, projects: [local[0]] },
+      { key: 'alone:local', name: 'Other repos', machine: null, projects: [local[1]] },
+    ])
+  })
+
+  it('names the machines once repos are on several', () => {
+    const groups = sidebarRepos([...local, inRoot('c', 'h1', 'r3')], [root('r1', null), root('r3', 'h1')], [host('h1', 'dev')])
+    expect(groups.map((group) => [group.name, group.machine])).toEqual([
+      ['r1', 'This computer'],
+      ['Other repos', 'This computer'],
+      ['r3', 'dev'],
+    ])
+  })
 })
 
 describe('kerberosTool', () => {

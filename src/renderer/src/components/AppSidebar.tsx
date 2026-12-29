@@ -1,11 +1,13 @@
-import { useEffect, useMemo, type CSSProperties, type ReactElement } from 'react'
-import type { Job } from '@shared/models'
+import { useEffect, useMemo, useState, type CSSProperties, type ReactElement } from 'react'
+import type { Job, Project } from '@shared/models'
 import { sidebarGroups } from '../state/home'
 import { projectDisplayName } from '../state/history'
 import { billedCost, connectionText, needsStart } from '../state/hosts'
 import { agentsLabel } from '../state/agents'
 import { jobLabel } from '../state/jobLabel'
 import { projectColour } from '../state/projectColour'
+import { sidebarRepos } from '../state/repos'
+import { readStored, writeStored } from '../state/storage'
 import { useOverlay } from '../state/overlay'
 import { IS_MAC, keysText } from '../state/shortcuts'
 import { projectById, useLoom } from '../state/store'
@@ -13,6 +15,7 @@ import { useNow } from '../state/useNow'
 import {
   BoardIcon,
   ChatsIcon,
+  ChevronIcon,
   HomeIcon,
   KeyIcon,
   LinkFolderIcon,
@@ -250,11 +253,22 @@ function JobRow({ job, delay }: { job: Job; delay?: string }) {
   )
 }
 
+const FOLDED_KEY = 'loom.sidebarFolded'
+
+/** Repos under their workspace, each foldable; a single workspace needs no heading. */
 function RepoList() {
   const homeOpen = useLoom((s) => s.homeOpen)
   const projects = useLoom((s) => s.projects)
-  const showHistory = useLoom((s) => s.showHistory)
-  const newChat = useLoom((s) => s.newChat)
+  const roots = useLoom((s) => s.roots)
+  const hosts = useLoom((s) => s.hosts)
+  const [folded, setFolded] = useState(() => new Set(readStored(FOLDED_KEY)?.split(' ')))
+  const groups = useMemo(() => sidebarRepos(projects, roots, hosts), [projects, roots, hosts])
+  const toggle = (key: string) => {
+    const next = new Set(folded)
+    if (!next.delete(key)) next.add(key)
+    setFolded(next)
+    writeStored(FOLDED_KEY, [...next].join(' '))
+  }
   const showLocationPicker = useLoom((s) => s.showLocationPicker)
   return (
     <section className="app-group">
@@ -269,27 +283,44 @@ function RepoList() {
         </button>
       </h2>
       {projects.length === 0 && !homeOpen && <p className="app-note">Add a workspace or a repo to start.</p>}
-      {projects.map((project) => (
-        <div key={project.id} className="app-repo-row" style={{ '--repo-colour': projectColour(project.id) } as CSSProperties}>
-          <button
-            className="app-repo"
-            onClick={() => showHistory(project.id)}
-            title={`All chats in ${project.name}`}
-          >
-            <span className="app-repo-swatch" aria-hidden />
-            {project.name}
-          </button>
-          <button
-            className="icon-button app-repo-new"
-            onClick={() => newChat(project.id)}
-            title={`New chat in ${project.name}`}
-            aria-label={`New chat in ${project.name}`}
-          >
-            <PlusIcon size={12} />
-          </button>
-        </div>
-      ))}
+      {groups.length === 1
+        ? groups[0]!.projects.map((project) => <RepoItem key={project.id} project={project} />)
+        : groups.map(({ key, name, machine, projects: repos }) => {
+            const open = !folded.has(key)
+            return (
+              <div key={key}>
+                <button className="app-workspace" aria-expanded={open} onClick={() => toggle(key)}>
+                  <ChevronIcon open={open} size={14} />
+                  <span className="app-workspace-name">{name}</span>
+                  {machine && <span className="app-workspace-machine">{machine}</span>}
+                  {!open && <span className="app-workspace-count">{repos.length}</span>}
+                </button>
+                {open && repos.map((project) => <RepoItem key={project.id} project={project} />)}
+              </div>
+            )
+          })}
     </section>
+  )
+}
+
+function RepoItem({ project }: { project: Project }) {
+  const showHistory = useLoom((s) => s.showHistory)
+  const newChat = useLoom((s) => s.newChat)
+  return (
+    <div className="app-repo-row" style={{ '--repo-colour': projectColour(project.id) } as CSSProperties}>
+      <button className="app-repo" onClick={() => showHistory(project.id)} title={`All chats in ${project.name}`}>
+        <span className="app-repo-swatch" aria-hidden />
+        {project.name}
+      </button>
+      <button
+        className="icon-button app-repo-new"
+        onClick={() => newChat(project.id)}
+        title={`New chat in ${project.name}`}
+        aria-label={`New chat in ${project.name}`}
+      >
+        <PlusIcon size={12} />
+      </button>
+    </div>
   )
 }
 

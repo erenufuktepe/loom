@@ -175,6 +175,46 @@ button.app-job.unread .app-job-title {
   font-weight: 600;
   color: var(--repo-colour);
 }
+button.app-workspace {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  min-width: 0;
+  padding: 4px 8px 4px 4px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  font-size: 12px;
+  text-align: left;
+}
+button.app-workspace:hover:not(:disabled) {
+  background: var(--hover);
+}
+.app-workspace .icon {
+  flex-shrink: 0;
+  color: var(--muted);
+}
+.app-workspace-name,
+.app-workspace-machine {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.app-workspace-name {
+  font-weight: 600;
+}
+.app-workspace-machine,
+.app-workspace-count {
+  color: var(--muted);
+}
+.app-workspace-count {
+  margin-left: auto;
+}
+.app-workspace ~ .app-repo-row button.app-repo {
+  padding-left: 23px;
+}
 .app-repo-row {
   position: relative;
 }

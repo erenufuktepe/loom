@@ -60,6 +60,16 @@ describe('Your own servers', () => {
     for (const name of ['alpha', 'beta', 'gamma']) await machine().getByRole('button', { name, exact: true }).waitFor()
   })
 
+  it('groups the sidebar by workspace, and folds one', async () => {
+    const lab = loom.page.locator('.app-workspace', { hasText: 'lablab box' })
+    const gamma = loom.page.locator('.app-repo', { hasText: 'gamma' })
+    await gamma.waitFor()
+    await lab.click()
+    await expect.poll(() => gamma.count()).toBe(0)
+    await lab.click()
+    await gamma.waitFor()
+  })
+
   it('changes and removes a server', async () => {
     const pick = async (item: string) => {
       await machine().getByRole('button', { name: 'More for lab box' }).click()
