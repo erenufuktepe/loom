@@ -2,26 +2,53 @@
 
 One window for many projects and many Claude Code jobs, on macOS and Windows.
 
-Add your project folders, start jobs in them — a chat, or one of your Claude Code skills — and let several run at once. Each job is a real Claude Code session in that folder, so your `CLAUDE.md`, settings, skills and plugins all apply. Jobs run in Claude Code's auto mode by default: safe actions go through and Loom asks you only when Claude Code isn't sure. Switch to "Accept edits" or "Ask me" from the status bar.
+Add your repos, start jobs in them (a chat, a Jira card or one of your Claude Code skills) and let several run at once. Each job is a real Claude Code session in that folder, so your `CLAUDE.md`, settings, skills and plugins all apply. Jobs run in Claude Code's auto mode by default: safe actions go through, and Loom asks you only when Claude Code isn't sure.
 
 Works with [Claude Code](https://code.claude.com); not an Anthropic product.
 
 ## What it does
 
-- **Projects**: any folder on your machine.
-- **Jobs**: chat jobs, or skill jobs picked from the skills and commands Claude Code sees in that folder.
-- **Several at once**: up to 3 jobs work at the same time; the rest wait in a queue.
-- **Approvals**: tool calls show up as cards — allow once, allow that tool for the rest of the job, or deny.
-- **Picks up where it stopped**: jobs and transcripts are saved locally; after a restart a job continues its Claude Code session.
-- **Separate branches**: for a project in a git repository, a job can run on its own branch in its own git worktree (kept in Loom's data folder), so several jobs can change the same repo at once without touching your checkout. The **Changes** tab shows everything the job changed since the branch started: commits, edits and new files. Deleting the job removes the worktree and keeps the branch; Loom asks first if there are uncommitted changes. Needs `git` on your PATH.
-- **Search**: Ctrl+K (Cmd+K on macOS) finds an old chat by its title, repo, branch or Jira key, or by anything you or Claude said in it.
-- **Keyboard first**: Ctrl+P (Cmd+P on macOS) opens a command palette to find any job, repo, page or action. Ctrl+Tab and Ctrl+1–9 switch tabs, Ctrl+N starts a job and Ctrl+J goes to the next one that needs you; "Keyboard shortcuts" in the palette lists them all.
-- **Notifications** when a job finishes or needs you, if Loom isn't in front.
-- **Jira** (optional): connect one Atlassian site and the sidebar lists the cards assigned to you that are in progress. Click one to start a job about it in the folder you last used for that Jira project. Loom signs in to Atlassian's hosted MCP server in your browser (OAuth); the tokens are kept encrypted by the OS (Keychain / DPAPI). Your Atlassian admin may need to allow the Atlassian MCP connector first.
+**Run jobs**
+
+- **New job** starts a general chat above your repos. It can answer questions, or start jobs in your repos for you.
+- **Job in a repo** starts from a description, a Jira card or a skill, optionally on its own branch.
+- **Separate branches**: such a job works in its own git worktree, so several jobs can change one repo without touching your checkout. Deleting the job keeps the branch.
+- **Three at a time**: more jobs wait in a queue. Jobs and conversations are saved, and continue after a restart.
+- **Model, effort and mode** per job: Auto, Accept edits, Ask me or Plan.
+- **Files and images**: paste, drop or pick them into a message.
+- **Outside chats**: continue a Claude Code chat you started in a terminal or an IDE.
+
+**Keep track**
+
+- **Home** shows what needs you, what's working and what's ready to review, with your Jira cards and pull requests.
+- **Approvals**: allow once, allow for the rest of the job, or deny, from Home, Watch or the job itself.
+- **Watch** shows up to four jobs side by side, live.
+- **Notifications** when a job finishes or needs you while Loom is in the background, a count on the taskbar or Dock icon, and a mark in the sidebar on jobs you haven't looked at since they ended.
+- **Subagents** show as they run: what each one does, its steps and its report.
+
+**Review the work**
+
+- **Changes** beside the conversation: every edit, commit and new file of the job as a diff you can edit.
+- **Files**: browse, edit and save. Loom never overwrites what Claude changed meanwhile.
+- **Open PR** asks Claude to push the branch and open a draft pull request.
+
+**Find things**
+
+- **Command palette** (Ctrl+P, Cmd+P on macOS): any job, repo, page or action. "Keyboard shortcuts" in it lists all keys.
+- **Chats** (Ctrl+K, Cmd+K on macOS): every chat, by title, repo, branch, Jira key or what was said in it.
+
+**Connect** (all optional)
+
+- **Jira**: your cards on Home and on a board; drag a card to move it, or start working on it in one click. You sign in to Atlassian in your browser, and the tokens are encrypted by the OS. Your Atlassian admin may have to allow the Atlassian MCP connector first.
+- **GitHub**: your open pull requests and the ones to review, through the [`gh`](https://cli.github.com) CLI and its login.
+- **Coder workspaces**: add repos that live in a [Coder](https://coder.com) workspace; their jobs run there.
+- **Kerberos and kubeconfigs** per machine: renew a ticket; see the kubeconfigs in folders you pick, and add or merge new ones.
+
+Four themes: Dark Modern, Hyperspace, Spellbook and Ancient Realm.
 
 ## Requirements
 
-Claude Code must be logged in on the machine: run `claude`, then `/login`. Loom has no login of its own — it uses whatever Claude Code uses (your subscription login, an API key, or Bedrock/Vertex settings). The status bar shows which account is active, and warns if `ANTHROPIC_API_KEY` is set in the environment, since that key then pays for usage.
+Git, and Claude Code logged in on the machine: run `claude`, then `/login`. Loom has no login of its own — it uses whatever Claude Code uses (your subscription login, an API key, or Bedrock/Vertex settings). The status bar shows which account is active, and warns if `ANTHROPIC_API_KEY` is set in the environment, since that key then pays for usage.
 
 ## Install
 
