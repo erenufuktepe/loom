@@ -43,8 +43,9 @@ export class OAuthCallbackServer {
       this.abort = (error) => finish(error)
 
       this.server = createServer((request, response) => {
-        const url = new URL(request.url ?? '/', this.redirectUrl)
-        if (url.pathname !== this.path) {
+        // Null for a target like `//`, which any page or program on this computer can send.
+        const url = URL.parse(request.url ?? '/', this.redirectUrl)
+        if (url?.pathname !== this.path) {
           response.writeHead(404).end()
           return
         }

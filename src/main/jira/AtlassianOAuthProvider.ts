@@ -20,6 +20,12 @@ const KEYS = {
  * sends the user to the browser.
  */
 export class AtlassianOAuthProvider implements OAuthClientProvider {
+  /**
+   * On only while the user is signing in. Otherwise the SDK would open the browser on its own when the sign-in can't be
+   * renewed, with nothing listening for the answer.
+   */
+  mayOpenBrowser = false
+
   constructor(
     private readonly secrets: SecretStore,
     readonly redirectUrl: string,
@@ -63,7 +69,9 @@ export class AtlassianOAuthProvider implements OAuthClientProvider {
   }
 
   redirectToAuthorization(authorizationUrl: URL): void {
-    this.openBrowser(authorizationUrl.toString())
+    if (this.mayOpenBrowser) return this.openBrowser(authorizationUrl.toString())
+    // A refused renewal has dropped the tokens by now; with them still here it was the network or a server error.
+    if (this.tokens()?.refresh_token) throw new Error("Couldn't renew the Jira sign-in. Try again in a moment.")
   }
 
   saveCodeVerifier(verifier: string): void {

@@ -1,3 +1,4 @@
+import { get } from 'node:http'
 import { afterEach, describe, expect, it } from 'vitest'
 import { OAuthCallbackServer } from '../../../src/main/jira/OAuthCallbackServer'
 
@@ -35,6 +36,17 @@ describe('OAuthCallbackServer', () => {
   it('ignores a redirect with the wrong state and keeps waiting', async () => {
     const code = server.waitForCode(() => 's1')
     expect((await visit('code=evil&state=other')).status).toBe(400)
+    await visit('code=good&state=s1')
+    await expect(code).resolves.toBe('good')
+  })
+
+  it('survives a request whose target is not a URL', async () => {
+    const code = server.waitForCode(() => 's1')
+    await visit('state=other')
+    const status = await new Promise((resolve, reject) => {
+      get({ port: PORT, host: 'localhost', path: '//' }, (response) => resolve(response.resume().statusCode)).on('error', reject)
+    })
+    expect(status).toBe(404)
     await visit('code=good&state=s1')
     await expect(code).resolves.toBe('good')
   })

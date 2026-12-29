@@ -1,6 +1,6 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { UnauthorizedError } from '@modelcontextprotocol/sdk/client/auth.js'
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
+import { StreamableHTTPClientTransport, StreamableHTTPError } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import type { AtlassianOAuthProvider } from './AtlassianOAuthProvider'
 import type { OAuthCallbackServer } from './OAuthCallbackServer'
 
@@ -25,6 +25,11 @@ export class NotSignedInError extends Error {
  */
 export class AtlassianMcpClient implements ToolCaller {
   private client: Client | null = null
+  /** A connection being opened with the stored sign-in, shared by the calls that need it. */
+  private connecting: Promise<void> | null = null
+
+  /** Counts `close` calls, so a connection still opening then isn't kept. */
+  private closes = 0
 
   constructor(
     private readonly provider: AtlassianOAuthProvider,
@@ -34,29 +39,53 @@ export class AtlassianMcpClient implements ToolCaller {
 
   async connect({ interactive }: { interactive: boolean }): Promise<void> {
     if (this.client) return
-    if (!interactive && !this.provider.hasTokens()) throw new NotSignedInError()
+    if (interactive) return this.signIn()
+    this.connecting ??= this.reconnect().finally(() => (this.connecting = null))
+    return this.connecting
+  }
 
+  /** Opens a connection with the stored sign-in; never opens the browser. */
+  private async reconnect(): Promise<void> {
+    if (!this.provider.hasTokens()) throw new NotSignedInError()
+    const { closes } = this
+    try {
+      const client = await this.open(this.transport())
+      if (closes === this.closes) this.client = client
+      else await client.close()
+    } catch (error) {
+      throw error instanceof UnauthorizedError ? new NotSignedInError() : error
+    }
+    if (!this.client) throw new Error('The connection to Jira was closed.')
+  }
+
+  private async signIn(): Promise<void> {
     // Listen before connecting: when the browser already has a session, the redirect comes back fast.
-    const code = interactive ? this.callback.waitForCode(() => this.provider.lastState()) : null
-    code?.catch(() => {})
+    const code = this.callback.waitForCode(() => this.provider.lastState())
+    this.provider.mayOpenBrowser = true
+    // Cancelled, or the port is busy: signing in in the browser would lead nowhere.
+    code.catch(() => (this.provider.mayOpenBrowser = false))
     const transport = this.transport()
     try {
       this.client = await this.open(transport)
       this.callback.cancel('Already signed in')
     } catch (error) {
-      if (!(error instanceof UnauthorizedError)) {
-        this.callback.cancel()
-        throw error
+      // With the listener gone, why it went is the reason to show.
+      if (error instanceof UnauthorizedError || !this.provider.mayOpenBrowser) {
+        await transport.finishAuth(await code)
+        this.provider.mayOpenBrowser = false
+        this.client = await this.open(this.transport())
+        return
       }
-      if (!code) throw new NotSignedInError()
-      await transport.finishAuth(await code)
-      this.client = await this.open(this.transport())
+      this.callback.cancel()
+      throw error
+    } finally {
+      this.provider.mayOpenBrowser = false
     }
   }
 
   async callTool(name: string, args: Record<string, unknown>): Promise<unknown> {
     if (!this.client) await this.connect({ interactive: false })
-    const result = await this.client!.callTool({ name, arguments: args })
+    const result = await this.call(name, args)
     const text = (result.content as { type: string; text?: string }[])
       .filter((part) => part.type === 'text')
       .map((part) => part.text ?? '')
@@ -71,7 +100,22 @@ export class AtlassianMcpClient implements ToolCaller {
     }
   }
 
+  /** The server forgets a session after a while (404, before running anything): then a new one is opened, once. */
+  private async call(name: string, args: Record<string, unknown>) {
+    const client = this.client!
+    try {
+      return await client.callTool({ name, arguments: args })
+    } catch (error) {
+      if (!(error instanceof StreamableHTTPError && error.code === 404)) throw error
+      if (this.client === client) this.client = null
+      void client.close().catch(() => {})
+      await this.connect({ interactive: false })
+      return this.client!.callTool({ name, arguments: args })
+    }
+  }
+
   async close(): Promise<void> {
+    this.closes++
     this.callback.cancel()
     const client = this.client
     this.client = null

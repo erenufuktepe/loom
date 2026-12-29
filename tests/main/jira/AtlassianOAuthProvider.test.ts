@@ -38,8 +38,19 @@ describe('AtlassianOAuthProvider', () => {
 
   it('opens the browser to sign in', async () => {
     const { provider, opened } = await setup()
+    provider.mayOpenBrowser = true
     provider.redirectToAuthorization(new URL('https://auth.example/authorize?x=1'))
     expect(opened).toEqual(['https://auth.example/authorize?x=1'])
+  })
+
+  it('never opens the browser outside a sign-in, and tells a failed renewal from a refused one', async () => {
+    const { provider, opened } = await setup()
+    const url = new URL('https://auth.example/authorize')
+    provider.saveTokens({ access_token: 't', refresh_token: 'r', token_type: 'Bearer' })
+    expect(() => provider.redirectToAuthorization(url)).toThrow("Couldn't renew")
+    provider.invalidateCredentials('tokens')
+    provider.redirectToAuthorization(url)
+    expect(opened).toEqual([])
   })
 
   it('forgets everything on sign out, and only tokens when told to', async () => {
