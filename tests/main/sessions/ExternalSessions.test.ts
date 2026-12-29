@@ -67,6 +67,21 @@ describe.each([
     ])
   })
 
+  it("doesn't let Loom's own sessions crowd out the others", async () => {
+    write('outside', [prompt('Mine')], 1_000)
+    for (let i = 0; i < 50; i++) {
+      write(`loom-${i}`, [prompt('Loom')], 2_000 + i)
+      known.add(`loom-${i}`)
+    }
+    expect((await sessions.list({ path: REPO, hostId: null })).map((row) => row.sessionId)).toEqual(['outside'])
+  })
+
+  it('reads the title from the end of a long session', async () => {
+    const lines = [prompt('First'), ...Array.from({ length: 100 }, () => reply('x')), line({ type: 'custom-title', customTitle: 'Named' })]
+    write('s1', lines, 1_000)
+    await expect(sessions.list({ path: REPO, hostId: null })).resolves.toMatchObject([{ title: 'Named', firstPrompt: 'First' }])
+  })
+
   it('lists nothing when the repo has no Claude Code folder', async () => {
     await expect(sessions.list({ path: '/work/other', hostId: null })).resolves.toEqual([])
   })
