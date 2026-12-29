@@ -20,6 +20,8 @@ export type CompareFile =
       mtimeMs: number | null
       version: number
       conflict: boolean
+      /** Why the last save failed. */
+      saveError?: string
     })
   | (ChangeRef & { status: 'unviewable'; reason: 'binary' | 'too-large' })
   | (ChangeRef & { status: 'error'; message: string })

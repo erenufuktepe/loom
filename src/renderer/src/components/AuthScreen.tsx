@@ -4,6 +4,23 @@ export function AuthScreen() {
   const auth = useLoom((s) => s.auth)
   const checkAuth = useLoom((s) => s.checkAuth)
   const bypassAuth = useLoom((s) => s.bypassAuth)
+  const loadError = useLoom((s) => s.loadError)
+  const loadApp = useLoom((s) => s.loadApp)
+
+  if (loadError !== null) {
+    return (
+      <div className="splash">
+        <h1>Loom</h1>
+        <p>Couldn't load your repos and jobs.</p>
+        <pre className="error-text">{loadError}</pre>
+        <div className="row">
+          <button className="primary" onClick={() => void loadApp()}>
+            Try again
+          </button>
+        </div>
+      </div>
+    )
+  }
 
   if (auth.status === 'checking') {
     return (

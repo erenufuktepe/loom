@@ -33,6 +33,15 @@ export function readHouse(storage: Storage | undefined): HouseId {
   return HOUSES.some((house) => house.id === value) ? (value as HouseId) : DEFAULT_HOUSE
 }
 
+/** A full or blocked localStorage only means the choice lasts until Loom closes. */
+function remember(storage: Storage | undefined, key: string, value: string): void {
+  try {
+    storage?.setItem(key, value)
+  } catch {
+    // Applied all the same.
+  }
+}
+
 /** `data-theme` on <html> picks the theme's CSS variables; `data-house` only exists while Spellbook is on. */
 export function applyTheme(root: Root | undefined, theme: ThemeId, house: HouseId): void {
   if (!root) return
@@ -57,12 +66,12 @@ export function createThemeStore(storage: Storage | undefined, root: Root | unde
       theme,
       house,
       setTheme: (next) => {
-        storage?.setItem(THEME_KEY, next)
+        remember(storage, THEME_KEY, next)
         applyTheme(root, next, get().house)
         set({ theme: next })
       },
       setHouse: (next) => {
-        storage?.setItem(HOUSE_KEY, next)
+        remember(storage, HOUSE_KEY, next)
         applyTheme(root, get().theme, next)
         set({ house: next })
       },

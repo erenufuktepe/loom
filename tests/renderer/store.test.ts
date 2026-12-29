@@ -258,9 +258,10 @@ describe('store start working', () => {
     await useLoom.getState().startWorking(card('APP-1', 'p1'))
     expect(moves).toEqual(['APP-1'])
     expect(useLoom.getState().jobs.new).toBeDefined()
-    expect(useLoom.getState().cardErrors).toEqual({
-      'APP-1': "Started, but couldn't open the conversation: transcript unreadable",
-    })
+    expect(useLoom.getState().cardErrors).toEqual({})
+    expect(useLoom.getState().transcripts.new).toEqual([
+      { seq: -1, item: { kind: 'error', message: expect.stringContaining('transcript unreadable') } },
+    ])
   })
   it('moves a To do card when its job is started from the form', async () => {
     const input = { projectId: 'p1', kind: 'chat' as const, prompt: 'Go', jiraKey: 'APP-1' }

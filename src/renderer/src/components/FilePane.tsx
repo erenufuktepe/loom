@@ -31,6 +31,11 @@ export function FilePane({ tabId, scope, path }: { tabId: string; scope: Compare
         <p className="editor-note error-text">{file.message}</p>
       ) : (
         <>
+          {file.saveError && (
+            <div className="editor-banner" role="alert">
+              <span>Couldn't save: {file.saveError}</span>
+            </div>
+          )}
           {file.conflict && (
             <div className="editor-banner" role="alert">
               <span>This file changed on disk after you opened it, so your edits weren't saved.</span>

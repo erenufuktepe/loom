@@ -56,6 +56,11 @@ export function DiffPane({ tabId, scope, path }: { tabId: string; scope: Compare
         <p className="editor-note">{file.reason === 'binary' ? 'Binary file' : 'Too large to compare'}: {path}</p>
       ) : (
         <>
+          {file.saveError && (
+            <div className="editor-banner" role="alert">
+              <span>Couldn't save: {file.saveError}</span>
+            </div>
+          )}
           {file.conflict && (
             <div className="editor-banner" role="alert">
               <span>This file changed on disk since you opened it, so your edits weren't saved.</span>

@@ -31,6 +31,7 @@ import type {
   ProjectRoot,
   RemoteFolder,
   RepoInfo,
+  SaveResult,
   SkillInfo,
   TranscriptEntry,
 } from '@shared/models'
@@ -42,10 +43,12 @@ import { hostsToDropOnLeave } from './picker'
 import { defaultGeneralRoot } from './general'
 import { dropAction, withCardIn, type BoardColumn } from './board'
 import { jobOfWorkKey, keyKept, NO_SELECTION, workKey, type WorkSelection } from './workspace'
-import { toggleWatched, watchCandidates, watchedJobs } from './watch'
+import { toggleWatched, WATCH_MAX, watchCandidates, watchedJobs } from './watch'
 import { readable } from './repos'
 import { jobForCard } from './home'
 import type { HistoryFilter } from './history'
+import { useDrafts } from './drafts'
+import { readStored, writeStored } from './storage'
 import { settlePending, withChoicesOf } from './chatChoices'
 
 export interface JobDraft {
@@ -60,7 +63,10 @@ type JiraCardsView =
   | { status: 'ready'; cards: JiraCard[] } | { status: 'error'; message: string }
 
 /** `null` repo = the folder isn't in a git repository. */
-type RepoView = { status: 'loading' } | { status: 'ready'; repo: RepoInfo | null }
+type RepoView =
+  | { status: 'loading' }
+  /** `failed`: it couldn't be read just now (a workspace that is off), so the next look tries again. */
+  | { status: 'ready'; repo: RepoInfo | null; failed?: true }
 
 type ChangesView =
   | { status: 'loading'; files?: FileChange[] }
@@ -75,7 +81,17 @@ type FilesView =
 /** A file open in an editor tab. `version` changes whenever the text is replaced from disk. */
 export type OpenFile =
   | { path: string; status: 'loading' }
-  | { path: string; status: 'text'; text: string; saved: string; mtimeMs: number; version: number; conflict: boolean }
+  | {
+      path: string
+      status: 'text'
+      text: string
+      saved: string
+      mtimeMs: number
+      version: number
+      conflict: boolean
+      /** Why the last save failed. */
+      saveError?: string
+    }
   | { path: string; status: 'binary' }
   | { path: string; status: 'too-large'; size: number }
   | { path: string; status: 'error'; message: string }
@@ -126,6 +142,8 @@ export interface LoomState {
   /** Login per machine: a host id, or 'local'. */
   auths: Record<string, AuthView>
   authBypassed: boolean
+  /** Why the repos and jobs couldn't be loaded at startup; the login screen shows it with a retry. */
+  loadError: string | null
   hosts: Host[]
   hostStates: Record<string, HostState>
   coder: CoderStatus | null
@@ -207,6 +225,8 @@ export interface LoomState {
   standupStarting: boolean
   /** The last /scrum:daily job Write update started; it runs without a tab. */
   standupJobId: string | null
+  /** The day that job was started (`YYYY-MM-DD`): on the next one Home writes a new standup. */
+  standupDate: string | null
   /** The post from that job's last reply. */
   standupDraft: string | null
   /** Each repo's Claude Code sessions that Loom didn't start, for the empty chat's picker; loaded on request. */
@@ -221,6 +241,8 @@ export interface LoomState {
   homeOpen: boolean
 
   init(): Promise<void>
+  /** Loads the repos and jobs, then everything Home shows; run again from the login screen when it failed. */
+  loadApp(): Promise<void>
   checkAuth(): Promise<void>
   loadHosts(): Promise<void>
   checkHostAuth(hostId: string): Promise<void>
@@ -375,6 +397,7 @@ export const useLoom = create<LoomState>()((set, get) => ({
   auth: { status: 'checking' },
   auths: { local: { status: 'checking' } },
   authBypassed: false,
+  loadError: null,
   hosts: [],
   hostStates: {},
   coder: null,
@@ -400,15 +423,14 @@ export const useLoom = create<LoomState>()((set, get) => ({
   files: {},
   openFiles: {},
   workSelection: {},
-  workPaneOpen: globalThis.localStorage?.getItem(WORK_PANE_KEY) !== 'closed',
+  workPaneOpen: readStored(WORK_PANE_KEY) !== 'closed',
   watched: readWatched(),
   compares: {},
   tabs: [],
   activeTab: null,
   activeJobId: null,
   sideBarOpen: true,
-  // Absent in unit tests, which import the store's helpers.
-  workDiffLayout: globalThis.localStorage?.getItem(WORK_DIFF_LAYOUT_KEY) === 'split' ? 'split' : 'inline',
+  workDiffLayout: readStored(WORK_DIFF_LAYOUT_KEY) === 'split' ? 'split' : 'inline',
   newJobProjectId: null,
   newJobDraft: null,
   jira: null,
@@ -426,6 +448,7 @@ export const useLoom = create<LoomState>()((set, get) => ({
   standupError: null,
   standupStarting: false,
   standupJobId: null,
+  standupDate: null,
   standupDraft: null,
   standupPost: null,
   outsideSessions: {},
@@ -434,28 +457,47 @@ export const useLoom = create<LoomState>()((set, get) => ({
   homeOpen: true,
 
   async init() {
-    api().onEvent((event) => get().apply(event))
-    const [lists, jobs, pending, chatChoices] = await Promise.all([
-      api().projects.list(),
-      api().jobs.list(),
-      api().permissions.pending(),
-      api().settings.chatChoices(),
-    ])
-    set({
-      chatChoices,
-      draftChoices: chatChoices,
-      draftTouched: false,
-      projects: lists.projects,
-      roots: lists.roots,
-      generalProjects: lists.general,
-      jobs: Object.fromEntries(jobs.map((job) => [job.id, job])),
-      permissions: Object.fromEntries(pending.map((request) => [request.id, request])),
+    api().onEvent((event) => {
+      if (heldEvents) heldEvents.push(event)
+      else get().apply(event)
     })
+    await get().loadApp()
+  },
+
+  async loadApp() {
+    set({ loadError: null, auth: { status: 'checking' } })
+    // The lists replace what's in the store, so events that come before them wait and go on top.
+    const held: LoomEvent[] = []
+    heldEvents = held
+    try {
+      const [lists, jobs, pending, chatChoices] = await Promise.all([
+        api().projects.list(),
+        api().jobs.list(),
+        api().permissions.pending(),
+        api().settings.chatChoices(),
+      ])
+      set({
+        chatChoices,
+        draftChoices: chatChoices,
+        draftTouched: false,
+        projects: lists.projects,
+        roots: lists.roots,
+        generalProjects: lists.general,
+        jobs: Object.fromEntries(jobs.map((job) => [job.id, job])),
+        permissions: Object.fromEntries(pending.map((request) => [request.id, request])),
+      })
+    } catch (error) {
+      set({ loadError: errorText(error) })
+      return
+    } finally {
+      heldEvents = null
+      for (const event of held) get().apply(event)
+    }
     void get().loadPullRequests()
     if (get().homeOpen) void get().ensureStandup()
     void get()
       .loadHosts()
-      .then(() => get().loadAllKerberos())
+      .finally(() => get().loadAllKerberos())
     void api()
       .jira.status()
       .then((jira) => {
@@ -467,13 +509,23 @@ export const useLoom = create<LoomState>()((set, get) => ({
 
   async checkAuth() {
     set((state) => ({ auth: { status: 'checking' }, auths: { ...state.auths, local: { status: 'checking' } } }))
-    const auth = await api().auth.check()
+    let auth: AuthView
+    try {
+      auth = await api().auth.check()
+    } catch (error) {
+      auth = { status: 'error', message: errorText(error) }
+    }
     set((state) => ({ auth, auths: { ...state.auths, local: auth } }))
   },
 
   async loadHosts() {
-    const [{ hosts, states }, coder] = await Promise.all([api().hosts.list(), api().coder.status()])
-    set({ hosts, coder, hostStates: Object.fromEntries(states.map((state) => [state.hostId, state])) })
+    const { hosts, states } = await api().hosts.list()
+    set({ hosts, hostStates: Object.fromEntries(states.map((state) => [state.hostId, state])) })
+    // Asked on its own: the CLI can take seconds, and workspaces connect meanwhile.
+    const coder = await api()
+      .coder.status()
+      .catch(() => null)
+    if (coder) set({ coder })
   },
 
   async checkHostAuth(hostId) {
@@ -513,6 +565,8 @@ export const useLoom = create<LoomState>()((set, get) => ({
     const known = new Set(get().hosts.map((host) => host.id))
     const host = await get().addHost(workspace, agent)
     if (!known.has(host.id)) set((state) => ({ pickerHosts: [...state.pickerHosts, host.id] }))
+    // The picker was left while the host was being added, so nobody else would remove it.
+    if (!get().activeTab?.startsWith('location-picker:')) get().leavePicker()
     return host
   },
 
@@ -582,33 +636,38 @@ export const useLoom = create<LoomState>()((set, get) => ({
 
   async loadRepo(projectId, fresh = false) {
     const current = get().repos[projectId]
-    if (current?.status === 'loading' || (current && !fresh)) return
+    if (current?.status === 'loading' || (current && !current.failed && !fresh)) return
     set((state) => ({ repos: { ...state.repos, [projectId]: { status: 'loading' } } }))
     // A folder git can't read is treated like one without git: no worktree option.
-    const repo = await api()
+    const view: RepoView = await api()
       .projects.repo(projectId)
-      .catch(() => null)
-    set((state) => ({ repos: { ...state.repos, [projectId]: { status: 'ready', repo } } }))
+      .then(
+        (repo) => ({ status: 'ready', repo }),
+        () => ({ status: 'ready', repo: null, failed: true }),
+      )
+    set((state) => ({ repos: { ...state.repos, [projectId]: view } }))
   },
 
   async loadChanges(scope) {
     const key = compareKey(scope)
-    const current = get().changes[key]
-    if (current?.status === 'loading') return
-    const files = current?.status === 'ready' ? current.files : undefined
-    const put = (view: ChangesView) => set((state) => ({ changes: { ...state.changes, [key]: view } }))
-    put({ status: 'loading', files })
-    try {
-      put({ status: 'ready', files: await (scope.kind === 'job' ? api().jobs.changes(scope.id) : api().projects.changes(scope.id)) })
-    } catch (error) {
-      put({ status: 'error', message: messageOf(error) })
-      return
-    }
-    // Open diffs show the latest version too, unless that would drop unsaved edits.
-    for (const key of workKeysOf(get(), scope, 'changes')) {
-      const file = get().compares[key]
-      if (file && file.status !== 'loading' && !isDirty(file)) void get().reloadCompare(key)
-    }
+    await readAgainWhileAsked(`changes ${key}`, async () => {
+      const current = get().changes[key]
+      const put = (view: ChangesView) => {
+        if (scopeExists(get(), scope)) set((state) => ({ changes: { ...state.changes, [key]: view } }))
+      }
+      put({ status: 'loading', files: current?.status === 'error' ? undefined : current?.files })
+      try {
+        put({ status: 'ready', files: await (scope.kind === 'job' ? api().jobs.changes(scope.id) : api().projects.changes(scope.id)) })
+      } catch (error) {
+        put({ status: 'error', message: messageOf(error) })
+        return
+      }
+      // Open diffs show the latest version too, unless that would drop unsaved edits.
+      for (const workKey of workKeysOf(get(), scope, 'changes')) {
+        const file = get().compares[workKey]
+        if (file && !isDirty(file)) void get().reloadCompare(workKey)
+      }
+    })
   },
 
   editCompare(key, text) {
@@ -618,27 +677,25 @@ export const useLoom = create<LoomState>()((set, get) => ({
   },
 
   async saveCompare(key) {
-    const file = get().compares[key]
-    const scope = scopeOfTab(get(), key)
-    if (!scope || file?.status !== 'ready' || file.mtimeMs === null || !isDirty(file)) return
-    const result = await api().compare.save(scope, file.path, file.text, file.mtimeMs)
-    const latest = get().compares[key]
-    if (latest?.status !== 'ready') return
-    putCompare(
-      set,
-      key,
-      result.ok ? { ...latest, saved: file.text, mtimeMs: result.mtimeMs, conflict: false } : { ...latest, conflict: true },
-    )
-    // The change list's line counts now include the saved edit.
-    if (result.ok) void get().loadChanges(scope)
+    await saveInTurn(key, async () => {
+      const file = get().compares[key]
+      const scope = scopeOfTab(get(), key)
+      if (!scope || file?.status !== 'ready' || file.mtimeMs === null || !isDirty(file)) return
+      const outcome = await saveOutcome(api().compare.save(scope, file.path, file.text, file.mtimeMs), file.text)
+      const latest = get().compares[key]
+      // Another file may be shown by now, or this one read again.
+      if (latest?.status === 'ready' && latest.path === file.path && latest.version === file.version) {
+        putCompare(set, key, { ...latest, ...outcome })
+      }
+      // The change list's line counts now include the saved edit.
+      if ('saved' in outcome) void get().loadChanges(scope)
+    })
   },
 
   async reloadCompare(key) {
     const file = get().compares[key]
     const scope = scopeOfTab(get(), key)
-    if (!file || !scope) return
-    const change = { path: file.path, oldPath: file.oldPath }
-    await readCompare(set, key, scope, change, file.status === 'ready' ? file.version + 1 : 0)
+    if (file && scope) await readCompare(set, get, key, scope, { path: file.path, oldPath: file.oldPath })
   },
 
   newChat(projectId) {
@@ -663,12 +720,12 @@ export const useLoom = create<LoomState>()((set, get) => ({
     set((current) => {
       const closed = closeTabs(current.tabs, current.activeTab, (tab) => tab.kind === 'general')
       return {
-        jobs: { ...current.jobs, [job.id]: job },
-        tabs: closed.tabs,
-        activeTab: closed.active,
+        jobs: withJob(current.jobs, job),
+        ...withTabs(current, closed),
         ...remembered({ ...current, draftTouched: false }, job),
       }
     })
+    useDrafts.getState().move('general', tabKey({ kind: 'job', jobId: job.id }))
     await get().openJob(job.id)
   },
 
@@ -683,33 +740,37 @@ export const useLoom = create<LoomState>()((set, get) => ({
     set((state) => {
       const closed = closeTabs(state.tabs, state.activeTab, (tab) => tab.kind === 'chat' && tab.projectId === projectId)
       return {
-        jobs: { ...state.jobs, [job.id]: job },
-        tabs: closed.tabs,
-        activeTab: closed.active,
+        jobs: withJob(state.jobs, job),
+        ...withTabs(state, closed),
         ...remembered({ ...state, draftTouched: false }, job),
       }
     })
+    useDrafts.getState().move(tabKey({ kind: 'chat', projectId }), tabKey({ kind: 'job', jobId: job.id }))
     await get().openJob(job.id)
   },
 
   async loadFiles(scope) {
     const key = compareKey(scope)
-    const current = get().files[key]
-    if (current?.status === 'loading') return
-    const list = current?.status === 'ready' ? current.list : undefined
-    const put = (view: FilesView) => set((state) => ({ files: { ...state.files, [key]: view } }))
-    put({ status: 'loading', list })
-    try {
-      put({ status: 'ready', list: await api().files.list(scope) })
-    } catch (error) {
-      put({ status: 'error', message: messageOf(error) })
-    }
+    await readAgainWhileAsked(`files ${key}`, async () => {
+      const current = get().files[key]
+      const put = (view: FilesView) => {
+        if (scopeExists(get(), scope)) set((state) => ({ files: { ...state.files, [key]: view } }))
+      }
+      put({ status: 'loading', list: current?.status === 'error' ? undefined : current?.list })
+      try {
+        put({ status: 'ready', list: await api().files.list(scope) })
+      } catch (error) {
+        put({ status: 'error', message: messageOf(error) })
+      }
+    })
   },
 
   toggleWorkPane() {
     const workPaneOpen = !get().workPaneOpen
-    globalThis.localStorage?.setItem(WORK_PANE_KEY, workPaneOpen ? 'open' : 'closed')
+    writeStored(WORK_PANE_KEY, workPaneOpen ? 'open' : 'closed')
     set({ workPaneOpen })
+    const jobId = get().activeJobId
+    if (jobId) loadWorkList(get, jobId)
   },
 
   showWorkPane(jobId, pane) {
@@ -730,22 +791,20 @@ export const useLoom = create<LoomState>()((set, get) => ({
     const job = get().jobs[jobId]
     if (!job) return
     const current = get().workSelection[jobId] ?? NO_SELECTION
-    if (current.path === path) return
+    const shown = current.pane === 'changes' ? get().compares[workKey(jobId)] : get().openFiles[workKey(jobId)]
+    // Picking a file that couldn't be read tries again.
+    if (current.path === path && shown && shown.status !== 'error') return
     if (!dropWorkFile(set, get, jobId)) return
     set((state) => ({ workSelection: { ...state.workSelection, [jobId]: { ...current, path, oldPath } } }))
     const key = workKey(jobId)
     const scope = jobScope(job)
     if (current.pane === 'changes') {
       putCompare(set, key, { path, oldPath, status: 'loading' })
-      await readCompare(set, key, scope, { path, oldPath }, 0)
+      await readCompare(set, get, key, scope, { path, oldPath })
       return
     }
     putFile(set, key, { path, status: 'loading' })
-    try {
-      putFile(set, key, fromDisk(path, await api().files.read(scope, path), 0))
-    } catch (error) {
-      putFile(set, key, { path, status: 'error', message: messageOf(error) })
-    }
+    await readFile(set, get, key, scope, path)
   },
 
   editFile(key, text) {
@@ -755,30 +814,24 @@ export const useLoom = create<LoomState>()((set, get) => ({
   },
 
   async saveFile(key) {
-    const file = get().openFiles[key]
-    const scope = scopeOfTab(get(), key)
-    if (!scope || file?.status !== 'text' || file.text === file.saved) return
-    const result = await api().files.write(scope, file.path, file.text, file.mtimeMs)
-    const latest = get().openFiles[key]
-    if (latest?.status !== 'text') return
-    putFile(
-      set,
-      key,
-      result.ok ? { ...latest, saved: file.text, mtimeMs: result.mtimeMs, conflict: false } : { ...latest, conflict: true },
-    )
-    if (result.ok && get().changes[compareKey(scope)]) void get().loadChanges(scope)
+    await saveInTurn(key, async () => {
+      const file = get().openFiles[key]
+      const scope = scopeOfTab(get(), key)
+      if (!scope || file?.status !== 'text' || file.text === file.saved) return
+      const outcome = await saveOutcome(api().files.write(scope, file.path, file.text, file.mtimeMs), file.text)
+      const latest = get().openFiles[key]
+      // Another file may be shown by now, or this one read again.
+      if (latest?.status === 'text' && latest.path === file.path && latest.version === file.version) {
+        putFile(set, key, { ...latest, ...outcome })
+      }
+      if ('saved' in outcome && get().changes[compareKey(scope)]) void get().loadChanges(scope)
+    })
   },
 
   async reloadFile(key) {
     const file = get().openFiles[key]
     const scope = scopeOfTab(get(), key)
-    if (!file || !scope) return
-    const version = file.status === 'text' ? file.version + 1 : 0
-    try {
-      putFile(set, key, fromDisk(file.path, await api().files.read(scope, file.path), version))
-    } catch (error) {
-      putFile(set, key, { path: file.path, status: 'error', message: messageOf(error) })
-    }
+    if (file && scope) await readFile(set, get, key, scope, file.path)
   },
 
   async openFolder(jobId) {
@@ -842,7 +895,8 @@ export const useLoom = create<LoomState>()((set, get) => ({
 
   activateTab(key) {
     const tab = get().tabs.find((open) => tabKey(open) === key)
-    if (tab) showTab(set, get, tab)
+    if (tab?.kind === 'job') void get().openJob(tab.jobId)
+    else if (tab) showTab(set, get, tab)
   },
 
   closeTab(key) {
@@ -851,16 +905,22 @@ export const useLoom = create<LoomState>()((set, get) => ({
     const work = key.startsWith('job:') ? workKey(key.slice('job:'.length)) : null
     const dirty = (k: string | null) => k !== null && (isDirty(get().compares[k]) || isOpenFileDirty(get().openFiles[k]))
     if ((dirty(key) || dirty(work)) && !window.confirm('This file has unsaved changes. Close it anyway and lose them?')) return
+    // What was typed in a chat or form that never started goes with its tab; a job keeps its unsent message.
+    if (key === 'general' || key.startsWith('chat:')) useDrafts.getState().drop(key)
+    if (key === 'new-job') useDrafts.getState().dropNewJob()
+    const wasActive = get().activeTab === key
     set((state) => {
       const closed = closeTabs(state.tabs, state.activeTab, (tab) => tabKey(tab) === key)
       const gone = (entry: [string, unknown]) => entry[0] !== key && entry[0] !== work
       const openFiles = Object.fromEntries(Object.entries(state.openFiles).filter(gone))
       const compares = Object.fromEntries(Object.entries(state.compares).filter(gone))
-      return { tabs: closed.tabs, activeTab: closed.active, openFiles, compares }
+      const workSelection = work ? withoutKey(state.workSelection, key.slice('job:'.length)) : state.workSelection
+      return { ...withTabs(state, closed), openFiles, compares, workSelection }
     })
     const next = get().activeTab
-    if (next) get().activateTab(next)
-    else set({ homeOpen: true })
+    if (!next) get().showHome()
+    // Closing a tab in the background leaves the one showing alone.
+    else if (wasActive) get().activateTab(next)
   },
 
   toggleSideBar() {
@@ -868,7 +928,7 @@ export const useLoom = create<LoomState>()((set, get) => ({
   },
 
   setWorkDiffLayout(layout) {
-    globalThis.localStorage?.setItem(WORK_DIFF_LAYOUT_KEY, layout)
+    writeStored(WORK_DIFF_LAYOUT_KEY, layout)
     set({ workDiffLayout: layout })
   },
 
@@ -955,11 +1015,12 @@ export const useLoom = create<LoomState>()((set, get) => ({
   toggleWatch(jobId) {
     const state = get()
     // With nothing picked Watch shows its own picks, so the first toggle starts from those.
-    const current = state.watched.length
-      ? state.watched
+    const picked = state.watched.filter((id) => state.jobs[id])
+    const current = picked.length
+      ? picked
       : watchedJobs([], watchCandidates(Object.values(state.jobs), visibleIds(state)), state.jobs).map((job) => job.id)
     const watched = toggleWatched(current, jobId)
-    globalThis.localStorage?.setItem(WATCH_KEY, JSON.stringify(watched))
+    writeStored(WATCH_KEY, JSON.stringify(watched))
     set({ watched })
     if (watched.includes(jobId)) void loadTranscript(set, get, jobId)
   },
@@ -1035,10 +1096,7 @@ export const useLoom = create<LoomState>()((set, get) => ({
     if (!trimmed || trimmed === get().jobs[jobId]?.title) return
     const job = await api().jobs.rename(jobId, trimmed)
     // A job event that came in meanwhile (its turn ending) is newer than this reply.
-    set((state) => {
-      const current = state.jobs[job.id]
-      return current && current.updatedAt > job.updatedAt ? {} : { jobs: { ...state.jobs, [job.id]: job } }
-    })
+    set((state) => ({ jobs: withJob(state.jobs, job) }))
   },
 
   async respond(requestId, decision) {
@@ -1063,7 +1121,7 @@ export const useLoom = create<LoomState>()((set, get) => ({
           // Claude may have edited open files; take its version unless you have unsaved edits.
           for (const fileKey of workKeysOf(get(), scope, 'files')) {
             const open = get().openFiles[fileKey]
-            if (open?.status === 'text' && open.text === open.saved) void get().reloadFile(fileKey)
+            if (open && !isOpenFileDirty(open)) void get().reloadFile(fileKey)
           }
         }
         return
@@ -1071,7 +1129,8 @@ export const useLoom = create<LoomState>()((set, get) => ({
       case 'open-job':
         void get().openJob(event.jobId)
         return
-      case 'job-removed':
+      case 'job-removed': {
+        const showing = get().activeTab
         set((state) => {
           const scope: CompareScope = { kind: 'job', id: event.jobId }
           const scopeKey = compareKey(scope)
@@ -1087,7 +1146,9 @@ export const useLoom = create<LoomState>()((set, get) => ({
           const kept = ([key]: [string, unknown]) => keyKept(closed.tabs, openKeys, key)
           const openFiles = Object.fromEntries(Object.entries(state.openFiles).filter(kept))
           const compares = Object.fromEntries(Object.entries(state.compares).filter(kept))
-          const activeJobId = state.activeJobId === event.jobId ? null : state.activeJobId
+          const permissions = Object.fromEntries(
+            Object.entries(state.permissions).filter(([, request]) => request.jobId !== event.jobId),
+          )
           return {
             jobs,
             transcripts,
@@ -1098,12 +1159,23 @@ export const useLoom = create<LoomState>()((set, get) => ({
             files,
             openFiles,
             compares,
-            tabs: closed.tabs,
-            activeTab: closed.active,
-            activeJobId,
+            permissions,
+            streaming: withoutKey(state.streaming, event.jobId),
+            workSelection: withoutKey(state.workSelection, event.jobId),
+            pendingChoices: withoutKey(state.pendingChoices, event.jobId),
+            ...withTabs(state, closed),
           }
         })
+        useDrafts.getState().drop(tabKey({ kind: 'job', jobId: event.jobId }))
+        const { watched, activeTab, homeOpen } = get()
+        if (watched.includes(event.jobId)) {
+          const left = watched.filter((id) => id !== event.jobId)
+          writeStored(WATCH_KEY, JSON.stringify(left))
+          set({ watched: left })
+        }
+        if (activeTab && activeTab !== showing && !homeOpen) get().activateTab(activeTab)
         return
+      }
       case 'item':
         set((state) => {
           const streaming =
@@ -1176,7 +1248,7 @@ export const useLoom = create<LoomState>()((set, get) => ({
         const wasConnected = get().jira?.state === 'connected'
         set({ jira: event.status })
         if (event.status.state === 'connected' && !wasConnected) void get().loadJiraCards(true)
-        if (event.status.state !== 'connected') set({ jiraCards: { status: 'idle' } })
+        if (event.status.state !== 'connected') forgetJiraCards(set)
         return
       }
     }
@@ -1195,20 +1267,38 @@ export const useLoom = create<LoomState>()((set, get) => ({
   },
 
   async disconnectJira() {
-    set({ jira: await api().jira.disconnect(), jiraCards: { status: 'idle' } })
+    set({ jira: await api().jira.disconnect() })
+    forgetJiraCards(set)
   },
 
-  async loadJiraCards(refresh) {
-    if (get().jiraBusy) return
+  loadJiraCards(refresh) {
+    if (get().jiraBusy) {
+      // What a running load brings may be older than the change this refresh is for, so another follows it.
+      if (refresh) jiraAgain = true
+      return jiraLoad
+    }
+    const load = async (fresh: boolean) => {
+      const asked = jiraSession
+      try {
+        const cards = await api().jira.cards(fresh)
+        // Signed out meanwhile: these cards are the old account's.
+        if (asked === jiraSession) set({ jiraCards: { status: 'ready', cards }, cardErrors: {} })
+      } catch (error) {
+        if (asked === jiraSession) set({ jiraCards: { status: 'error', message: messageOf(error) } })
+      }
+    }
+    jiraAgain = false
     // Old cards stay on screen during a refresh.
     set((state) => ({ jiraBusy: true, jiraCards: state.jiraCards.status === 'ready' ? state.jiraCards : { status: 'loading' } }))
-    try {
-      set({ jiraCards: { status: 'ready', cards: await api().jira.cards(refresh) }, cardErrors: {} })
-    } catch (error) {
-      set({ jiraCards: { status: 'error', message: error instanceof Error ? error.message : String(error) } })
-    } finally {
+    jiraLoad = (async () => {
+      await load(refresh)
+      while (jiraAgain) {
+        jiraAgain = false
+        await load(true)
+      }
       set({ jiraBusy: false })
-    }
+    })()
+    return jiraLoad
   },
 
   async loadPullRequests() {
@@ -1225,14 +1315,17 @@ export const useLoom = create<LoomState>()((set, get) => ({
   },
 
   async ensureStandup() {
-    if (get().standupJobId || get().standupStarting) return
+    const { standupJobId, standupDate, standupStarting, standupPost } = get()
+    if (standupStarting || standupPost?.status === 'posting') return
+    // Loom may stay open overnight: yesterday's doesn't count for today.
+    if (standupJobId && (standupDate ?? localDay()) === localDay()) return
     const saved = savedStandup()
     const job = saved && saved.date === localDay() ? get().jobs[saved.jobId] : undefined
     // A run cut off by a restart, stopped or failed is written again.
     if (!job || job.lastOutcome === 'stopped' || job.lastOutcome === 'failed') {
       return get().writeStandup()
     }
-    set({ standupJobId: job.id, standupPost: saved?.posted ? { status: 'posted', link: saved.posted } : null })
+    set({ standupJobId: job.id, standupDate: localDay(), standupPost: saved?.posted ? { status: 'posted', link: saved.posted } : null })
     // Still running: its turn end loads the post.
     if (job.status === 'idle' || job.status === 'failed') await loadStandupDraft(set, job.id)
   },
@@ -1255,9 +1348,8 @@ export const useLoom = create<LoomState>()((set, get) => ({
       const closed = closeTabs(state.tabs, state.activeTab, (tab) => tab.kind === 'chat' && tab.projectId === projectId)
       const listed = state.outsideSessions[projectId]
       return {
-        jobs: { ...state.jobs, [job.id]: job },
-        tabs: closed.tabs,
-        activeTab: closed.active,
+        jobs: withJob(state.jobs, job),
+        ...withTabs(state, closed),
         outsideSessions:
           listed?.status === 'ok'
             ? {
@@ -1267,12 +1359,16 @@ export const useLoom = create<LoomState>()((set, get) => ({
             : state.outsideSessions,
       }
     })
+    useDrafts.getState().move(tabKey({ kind: 'chat', projectId }), tabKey({ kind: 'job', jobId: job.id }))
     await get().openJob(job.id)
   },
 
   async postStandup() {
-    const { standupJobId, standupDraft, standupPost } = get()
+    const { standupJobId, standupDate, standupDraft, standupPost } = get()
     if (!standupJobId || standupDraft === null || standupPost?.status === 'posting') return
+    if ((standupDate ?? localDay()) !== localDay()) {
+      return set({ standupPost: { status: 'not-posted', message: 'This standup is from an earlier day. Press ↻ to write a new one.' } })
+    }
     const posted = postedToday()
     if (posted) return set({ standupPost: { status: 'posted', link: posted } })
     set({ standupPost: { status: 'posting' } })
@@ -1308,8 +1404,9 @@ export const useLoom = create<LoomState>()((set, get) => ({
       // Posted already today: the new draft can't be posted again.
       const posted = postedToday()
       set((state) => ({
-        jobs: { ...state.jobs, [job.id]: job },
+        jobs: withJob(state.jobs, job),
         standupJobId: job.id,
+        standupDate: localDay(),
         standupDraft: null,
         standupPost: posted ? { status: 'posted', link: posted } : null,
       }))
@@ -1359,15 +1456,8 @@ export const useLoom = create<LoomState>()((set, get) => ({
       }
       // The job exists from here on, so the card moves even if its conversation fails to open.
       putCreatedJob(set, job)
-      const problems: string[] = []
-      try {
-        await get().openJob(job.id)
-      } catch (error) {
-        problems.push(`Started, but couldn't open the conversation: ${errorText(error)}`)
-      }
-      const moveProblem = await moveToInProgress(set, get, card.key, false)
-      if (moveProblem) problems.push(moveProblem)
-      if (problems.length) showError(problems.join('\n'))
+      await get().openJob(job.id)
+      await moveToInProgress(set, get, card.key)
     } finally {
       set((state) => ({ startingCards: withoutKey(state.startingCards, card.key) }))
     }
@@ -1385,13 +1475,13 @@ function putCreatedJob(set: Setter, job: Job): void {
   set((state) => {
     const closed = closeTabs(state.tabs, state.activeTab, (tab) => tab.kind === 'new-job')
     return {
-      jobs: { ...state.jobs, [job.id]: job },
-      tabs: closed.tabs,
-      activeTab: closed.active,
+      jobs: withJob(state.jobs, job),
+      ...withTabs(state, closed),
       newJobProjectId: null,
       ...remembered({ ...state, draftTouched: false }, job),
     }
   })
+  useDrafts.getState().dropNewJob()
 }
 
 function movedToInProgress(view: JiraCardsView, key: string): JiraCardsView {
@@ -1408,6 +1498,82 @@ function withoutKey<T>(record: Record<string, T>, key: string): Record<string, T
   return rest
 }
 
+/** Adds a job main returned, unless an event that came in meanwhile holds a newer one. */
+function withJob(jobs: Record<string, Job>, job: Job): Record<string, Job> {
+  const current = jobs[job.id]
+  return current && current.updatedAt > job.updatedAt ? jobs : { ...jobs, [job.id]: job }
+}
+
+/** The tabs left after closing some: the open job follows the tab now active, and with none left Home shows. */
+function withTabs(
+  state: LoomState,
+  closed: { tabs: EditorTab[]; active: string | null },
+): Pick<LoomState, 'tabs' | 'activeTab' | 'activeJobId' | 'homeOpen'> {
+  const active = closed.tabs.find((tab) => tabKey(tab) === closed.active)
+  return {
+    tabs: closed.tabs,
+    activeTab: closed.active,
+    activeJobId: active?.kind === 'job' ? active.jobId : null,
+    homeOpen: state.homeOpen || !active,
+  }
+}
+
+/** False once a job is deleted, so a read that ends after that stores nothing. */
+function scopeExists(state: LoomState, scope: CompareScope): boolean {
+  return scope.kind === 'project' || Boolean(state.jobs[scope.id])
+}
+
+/** Reads under way, by what they read; true when it was asked for again meanwhile. */
+const reading = new Map<string, boolean>()
+
+/** Runs `read`, and once more if it's asked for while it runs: what the running one brings may already be old. */
+async function readAgainWhileAsked(key: string, read: () => Promise<void>): Promise<void> {
+  if (reading.has(key)) {
+    reading.set(key, true)
+    return
+  }
+  try {
+    do {
+      reading.set(key, false)
+      await read()
+    } while (reading.get(key))
+  } finally {
+    reading.delete(key)
+  }
+}
+
+/** One save per file at a time: a second one sent with the first's mtime would report a conflict with ourselves. */
+function saveInTurn(key: string, save: () => Promise<void>): Promise<void> {
+  return readAgainWhileAsked(`save ${key}`, save)
+}
+
+/** How a save changes the open file. */
+async function saveOutcome(
+  save: Promise<SaveResult>,
+  text: string,
+): Promise<{ saved: string; mtimeMs: number; conflict: false; saveError: undefined } | { conflict: true } | { saveError: string }> {
+  try {
+    const result = await save
+    return result.ok ? { saved: text, mtimeMs: result.mtimeMs, conflict: false, saveError: undefined } : { conflict: true }
+  } catch (error) {
+    return { saveError: errorText(error) }
+  }
+}
+
+/** Events held back while the lists load; null once they go straight to the store. */
+let heldEvents: LoomEvent[] | null = null
+
+/** Bumped when Jira is signed out, so cards still on their way are dropped. */
+let jiraSession = 0
+let jiraLoad: Promise<void> = Promise.resolve()
+let jiraAgain = false
+
+function forgetJiraCards(set: Setter): void {
+  jiraSession++
+  jiraAgain = false
+  set(() => ({ jiraCards: { status: 'idle' } }))
+}
+
 type Setter = (update: (state: LoomState) => Partial<LoomState>) => void
 
 /** Takes new project lists, closing the tabs of projects that are gone or hidden. */
@@ -1419,8 +1585,7 @@ function putProjectLists(set: Setter, lists: ProjectLists): void {
       projects: lists.projects,
       roots: lists.roots,
       generalProjects: lists.general,
-      tabs: closed.tabs,
-      activeTab: closed.active,
+      ...withTabs(state, closed),
     }
   })
 }
@@ -1485,9 +1650,23 @@ function showTab(set: Setter, get: () => LoomState, tab: EditorTab): void {
     activeJobId: tab.kind === 'job' ? tab.jobId : null,
   }))
   checkHostAuthOnce(get, tabScope(tab))
+  if (tab.kind === 'job') loadWorkList(get, tab.jobId)
   // A conversation's Model dropdown lists what its project's machine offers.
   const projectId = tab.kind === 'job' ? get().jobs[tab.jobId]?.projectId : tab.kind === 'chat' ? tab.projectId : undefined
   if (projectId) void get().loadModels(projectId)
+}
+
+/** Reads the list a job's Work pane shows, unless it has it; a general chat has no Work pane. */
+function loadWorkList(get: () => LoomState, jobId: string): void {
+  const state = get()
+  const job = state.jobs[jobId]
+  if (!job || !state.workPaneOpen || state.generalProjects.some((project) => project.id === job.projectId)) return
+  const scope = jobScope(job)
+  const key = compareKey(scope)
+  const filesPane = state.workSelection[jobId]?.pane === 'files'
+  const view = filesPane ? state.files[key] : state.changes[key]
+  if (view && view.status !== 'error') return
+  void (filesPane ? state.loadFiles(scope) : state.loadChanges(scope))
 }
 
 /** The Coder workspace a job's or project's folder lives on; null on this computer. */
@@ -1522,13 +1701,58 @@ function checkHostAuthOnce(get: () => LoomState, scope: CompareScope | null): vo
   if (hostId && !get().auths[hostId]) void get().checkHostAuth(hostId)
 }
 
-async function readCompare(set: Setter, key: string, scope: CompareScope, change: ChangeRef, version: number) {
+/** The latest read per Work pane key: an earlier one that ends later is dropped. */
+const latestRead = new Map<string, number>()
+
+function startRead(key: string): () => boolean {
+  const id = (latestRead.get(key) ?? 0) + 1
+  latestRead.set(key, id)
+  return () => latestRead.get(key) === id
+}
+
+/**
+ * Reads both sides of the diff under `key`. Dropped when its tab closed, another file was picked or a newer read
+ * started meanwhile, or when you typed since. Unchanged text keeps its `version`, so the editor keeps its place.
+ */
+async function readCompare(set: Setter, get: () => LoomState, key: string, scope: CompareScope, change: ChangeRef) {
+  const started = get().compares[key]
+  const isLatest = startRead(key)
+  let file: CompareFile
   try {
-    const sides = await api().compare.read(scope, change.path, change.oldPath)
-    putCompare(set, key, toCompareFile(change, sides, version))
+    file = toCompareFile(change, await api().compare.read(scope, change.path, change.oldPath), 0)
   } catch (error) {
-    putCompare(set, key, { ...change, status: 'error', message: messageOf(error) })
+    file = { ...change, status: 'error', message: messageOf(error) }
   }
+  const current = get().compares[key]
+  if (!isLatest() || current?.path !== change.path) return
+  if (current.status === 'ready') {
+    if (started?.status === 'ready' && started.text !== current.text) return
+    if (file.status === 'ready') {
+      const same =
+        file.before === current.before && file.text === current.text && (file.mtimeMs === null) === (current.mtimeMs === null)
+      file = { ...file, version: same ? current.version : current.version + 1 }
+    }
+  }
+  putCompare(set, key, file)
+}
+
+/** Reads the file under `key` from disk; dropped, or keeping its place, as `readCompare` does. */
+async function readFile(set: Setter, get: () => LoomState, key: string, scope: CompareScope, path: string) {
+  const started = get().openFiles[key]
+  const isLatest = startRead(key)
+  let file: OpenFile
+  try {
+    file = fromDisk(path, await api().files.read(scope, path), 0)
+  } catch (error) {
+    file = { path, status: 'error', message: messageOf(error) }
+  }
+  const current = get().openFiles[key]
+  if (!isLatest() || current?.path !== path) return
+  if (current.status === 'text') {
+    if (started?.status === 'text' && started.text !== current.text) return
+    if (file.status === 'text') file = { ...file, version: file.text === current.text ? current.version : current.version + 1 }
+  }
+  putFile(set, key, file)
 }
 
 function fromDisk(path: string, content: FileContent, version: number): OpenFile {
@@ -1545,7 +1769,7 @@ function messageOf(error: unknown): string {
 /** The day's standup job, saved so a restart shows its post instead of running the skill again. */
 function savedStandup(): SavedStandup | null {
   try {
-    const value = JSON.parse(globalThis.localStorage?.getItem(STANDUP_KEY) ?? 'null') as unknown
+    const value = JSON.parse(readStored(STANDUP_KEY) ?? 'null') as unknown
     if (typeof value !== 'object' || value === null) return null
     const { date, jobId, posted } = value as Record<string, unknown>
     if (typeof date !== 'string' || typeof jobId !== 'string') return null
@@ -1562,20 +1786,22 @@ function postedToday(): string | null {
 }
 
 function saveStandup(entry: SavedStandup): void {
-  globalThis.localStorage?.setItem(STANDUP_KEY, JSON.stringify(entry))
+  writeStored(STANDUP_KEY, JSON.stringify(entry))
 }
 
 /** After a post request: the reply's Slack link, else the skill's answer saying why it didn't post. */
 async function loadPostResult(set: Setter, jobId: string): Promise<void> {
+  // The standup may have been written again meanwhile, by another job.
+  const put = (standupPost: StandupPost) => set((state) => (state.standupJobId === jobId ? { standupPost } : {}))
   try {
     const reply = lastReply(await api().jobs.transcript(jobId)) ?? ''
     const link = postedLink(reply)
-    if (!link) return set(() => ({ standupPost: { status: 'not-posted', message: notPostedReason(reply) } }))
-    set(() => ({ standupPost: { status: 'posted', link } }))
+    if (!link) return put({ status: 'not-posted', message: notPostedReason(reply) })
+    put({ status: 'posted', link })
     const saved = savedStandup()
     if (saved?.jobId === jobId) saveStandup({ ...saved, posted: link })
   } catch (error) {
-    set(() => ({ standupPost: { status: 'not-posted', message: errorText(error) } }))
+    put({ status: 'not-posted', message: errorText(error) })
   }
 }
 
@@ -1590,7 +1816,7 @@ function localDay(): string {
 async function loadStandupDraft(set: Setter, jobId: string): Promise<void> {
   try {
     const draft = standupDraft(await api().jobs.transcript(jobId))
-    if (draft !== null) set(() => ({ standupDraft: draft }))
+    if (draft !== null) set((state) => (state.standupJobId === jobId ? { standupDraft: draft } : {}))
   } catch {
     // The Open link still shows the conversation.
   }
@@ -1627,14 +1853,30 @@ function dropWorkFile(set: Setter, get: () => LoomState, jobId: string): boolean
   return true
 }
 
-/** Loads a job's conversation once; an empty list marks it loading, so live events start collecting now. */
+/** Main numbers entries from 1; this one stands in for a conversation that couldn't be read. */
+const LOAD_FAILED_SEQ = -1
+
+/**
+ * Loads a job's conversation once; an empty list marks it loading, so live events start collecting now. A failure
+ * shows in the conversation, and opening the job again retries.
+ */
 async function loadTranscript(set: Setter, get: () => LoomState, jobId: string): Promise<void> {
-  if (get().transcripts[jobId]) return
-  set((state) => ({ transcripts: { ...state.transcripts, [jobId]: [] } }))
-  const entries = await api().jobs.transcript(jobId)
+  const loaded = get().transcripts[jobId]
+  if (loaded && !loaded.some((entry) => entry.seq === LOAD_FAILED_SEQ)) return
+  const live = (loaded ?? []).filter((entry) => entry.seq !== LOAD_FAILED_SEQ)
+  set((state) => ({ transcripts: { ...state.transcripts, [jobId]: live } }))
+  let entries: TranscriptEntry[]
+  try {
+    entries = await api().jobs.transcript(jobId)
+  } catch (error) {
+    const message = `Couldn't load this conversation: ${errorText(error)}\nOpen the job again to retry.`
+    entries = [{ seq: LOAD_FAILED_SEQ, item: { kind: 'error', message } }]
+  }
   set((state) => {
-    const live = state.transcripts[jobId] ?? []
-    return { transcripts: { ...state.transcripts, [jobId]: mergeEntries(entries, live) } }
+    const current = state.transcripts[jobId]
+    // Deleted meanwhile.
+    if (!current) return {}
+    return { transcripts: { ...state.transcripts, [jobId]: mergeEntries(entries, current) } }
   })
 }
 
@@ -1645,27 +1887,22 @@ export function visibleIds(state: Pick<LoomState, 'projects' | 'generalProjects'
 
 function readWatched(): string[] {
   try {
-    const value: unknown = JSON.parse(globalThis.localStorage?.getItem(WATCH_KEY) ?? '[]')
-    return Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string') : []
+    const value: unknown = JSON.parse(readStored(WATCH_KEY) ?? '[]')
+    return Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string').slice(-WATCH_MAX) : []
   } catch {
     return []
   }
 }
 
-/**
- * Moves a card a job was just started for to In progress. Returns what went wrong, also shown on the card unless
- * `show` is false (the caller shows it with its own problems).
- */
-async function moveToInProgress(set: Setter, get: () => LoomState, key: string, show = true): Promise<string | null> {
+/** Moves a card a job was just started for to In progress; what went wrong shows on the card. */
+async function moveToInProgress(set: Setter, get: () => LoomState, key: string): Promise<void> {
   try {
     await api().jira.moveToInProgress(key)
     // Shown in its new list now; a refresh already running would otherwise skip ours.
     set((state) => ({ jiraCards: movedToInProgress(state.jiraCards, key) }))
     await get().loadJiraCards(true)
-    return null
   } catch (error) {
     const problem = `Started, but couldn't move it to In Progress: ${errorText(error)}`
-    if (show) set((state) => ({ cardErrors: { ...state.cardErrors, [key]: problem } }))
-    return problem
+    set((state) => ({ cardErrors: { ...state.cardErrors, [key]: problem } }))
   }
 }
