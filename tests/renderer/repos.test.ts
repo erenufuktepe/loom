@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { Host, HostState, Project, ProjectRoot } from '@shared/models'
-import { machineSections, machineState, readable } from '../../src/renderer/src/state/repos'
+import type { Host, HostState, Job, Project, ProjectRoot } from '@shared/models'
+import { jobCounts, machineSections, machineState, readable } from '../../src/renderer/src/state/repos'
 
 const project = (id: string, hostId: string | null) => ({ id, name: id, hostId }) as Project
 const root = (id: string, hostId: string | null) => ({ id, name: id, path: `/${id}`, hiddenCount: 0, hostId }) as ProjectRoot
@@ -45,4 +45,10 @@ describe('machineState', () => {
     expect(machineState(section('h1', 2), states('stopped'))).toBe('Stopped')
     expect(machineState(section('h1', 2), {})).toBe('not connected · 2 repos')
   })
+})
+
+it("counts each repo's jobs and the ones still working", () => {
+  const job = (projectId: string, status: Job['status']) => ({ projectId, status }) as Job
+  const counts = jobCounts([job('a', 'idle'), job('a', 'queued'), job('a', 'needs-approval'), job('b', 'failed')])
+  expect(Object.fromEntries(counts)).toEqual({ a: { jobs: 3, working: 2 }, b: { jobs: 1, working: 0 } })
 })

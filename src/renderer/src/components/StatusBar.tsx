@@ -38,9 +38,9 @@ export function StatusBar() {
     <footer className="statusbar">
       <span className="status-brand">Loom</span>
       {where && (
-        <span className="status-item">
+        <span className="status-item status-where" title={where}>
           <BranchIcon size={13} />
-          {where}
+          <span>{where}</span>
           {changed ? ` · ${changed} changed` : ''}
         </span>
       )}

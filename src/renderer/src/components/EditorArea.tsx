@@ -1,8 +1,9 @@
-import { Suspense, type CSSProperties, type MouseEvent } from 'react'
+import { Suspense, useEffect, useRef, type CSSProperties, type MouseEvent } from 'react'
 import { isDirty } from '../state/compare'
 import { pickerTitle, tabKey, type EditorTab } from '../state/editors'
 import { workKey } from '../state/workspace'
 import { projectColour, tabProjectId } from '../state/projectColour'
+import { IS_MAC, keysText } from '../state/shortcuts'
 import { projectById, useLoom } from '../state/store'
 import { CloseIcon } from './Icons'
 import { StatusDot } from './StatusDot'
@@ -52,6 +53,11 @@ function Tab({ tab, active }: { tab: EditorTab; active: boolean }) {
   // Each project's tabs share a colour, so they're easy to pick out.
   const projectId = useLoom((s) => tabProjectId(tab, s.jobs))
   const style = projectId ? ({ '--tab-colour': projectColour(projectId) } as CSSProperties) : undefined
+  const element = useRef<HTMLDivElement>(null)
+  // Opened or switched to while the strip has more tabs than it can show.
+  useEffect(() => {
+    if (active) element.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }, [active])
   const close = (event: MouseEvent) => {
     event.stopPropagation()
     closeTab(key)
@@ -59,6 +65,7 @@ function Tab({ tab, active }: { tab: EditorTab; active: boolean }) {
 
   return (
     <div
+      ref={element}
       className={['tab', active ? 'active' : '', dirty ? 'dirty' : '', projectId ? 'coloured' : ''].join(' ')}
       style={style}
       role="tab"
@@ -68,7 +75,7 @@ function Tab({ tab, active }: { tab: EditorTab; active: boolean }) {
       onAuxClick={(event) => event.button === 1 && close(event)}
     >
       <TabLabel tab={tab} projectId={projectId} />
-      <button className="tab-close" onClick={close} aria-label="Close" title="Close (Ctrl+W)">
+      <button className="tab-close" onClick={close} aria-label="Close" title={`Close (${keysText('Mod+W', IS_MAC)})`}>
         <span className="tab-dirty" aria-hidden>
           ●
         </span>

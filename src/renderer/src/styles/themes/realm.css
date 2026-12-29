@@ -87,3 +87,14 @@
 [data-theme='realm'] button.app-new-job:hover:not(:disabled) {
   background: var(--accent-hover);
 }
+
+.vine-ornament {
+  display: block;
+}
+
+/* A low window needs the room for jobs. */
+@media (max-height: 640px) {
+  .vine-ornament {
+    display: none;
+  }
+}

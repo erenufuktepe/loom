@@ -11,7 +11,6 @@ export function VineOrnament({ width = 180 }: { width?: number }): JSX.Element {
       width={width}
       height={Math.round((width * 26) / 160)}
       aria-hidden="true"
-      style={{ display: 'block' }}
     >
       <path d="M4 18C26 6 46 24 80 13S134 4 156 16" fill="none" stroke="var(--accent)" strokeWidth="1.2" strokeLinecap="round" />
       <path

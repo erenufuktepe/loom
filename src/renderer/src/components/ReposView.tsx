@@ -1,6 +1,6 @@
-import { useState, type CSSProperties } from 'react'
-import type { Job, Project } from '@shared/models'
-import { machineSections, machineState, readable, type MachineSection } from '../state/repos'
+import { useMemo, useState, type CSSProperties } from 'react'
+import type { Project } from '@shared/models'
+import { jobCounts, machineSections, machineState, readable, type JobCount, type MachineSection } from '../state/repos'
 import { projectColour } from '../state/projectColour'
 import { useLoom } from '../state/store'
 import { ConfirmButton } from './ConfirmButton'
@@ -8,8 +8,6 @@ import { OutsideSessions } from './DraftChat'
 import { KerberosRow } from './KerberosRow'
 import { KubeSection } from './KubeSection'
 import { HostDot } from './StatusDot'
-
-const ACTIVE: Job['status'][] = ['running', 'queued', 'needs-approval']
 
 /** Your repos by machine, with their branch, uncommitted files and jobs; beside them, a repo's outside chats. */
 export function ReposView() {
@@ -20,6 +18,8 @@ export function ReposView() {
   const refreshRepos = useLoom((s) => s.refreshRepos)
   const loadOutsideSessions = useLoom((s) => s.loadOutsideSessions)
   const [selected, setSelected] = useState<string | null>(null)
+  const jobs = useLoom((s) => s.jobs)
+  const counts = useMemo(() => jobCounts(Object.values(jobs)), [jobs])
   const sections = machineSections(projects, roots, hosts)
   const chosen = projects.find((project) => project.id === selected) ?? null
 
@@ -48,7 +48,7 @@ export function ReposView() {
       <div className="repos-body">
         <div className="repos-machines">
           {sections.map((section) => (
-            <Machine key={section.hostId ?? 'local'} section={section} selected={selected} onSelect={select} />
+            <Machine key={section.hostId ?? 'local'} section={section} counts={counts} selected={selected} onSelect={select} />
           ))}
         </div>
         <aside className="repos-aside">
@@ -69,7 +69,12 @@ export function ReposView() {
   )
 }
 
-function Machine(props: { section: MachineSection; selected: string | null; onSelect: (project: Project) => void }) {
+function Machine(props: {
+  section: MachineSection
+  counts: Map<string, JobCount>
+  selected: string | null
+  onSelect: (project: Project) => void
+}) {
   const { section } = props
   const hostStates = useLoom((s) => s.hostStates)
   const startHost = useLoom((s) => s.startHost)
@@ -129,6 +134,7 @@ function Machine(props: { section: MachineSection; selected: string | null; onSe
         <RepoRow
           key={project.id}
           project={project}
+          count={props.counts.get(project.id)}
           readable={readable(section.hostId, hostStates)}
           on={props.selected === project.id}
           onSelect={() => props.onSelect(project)}
@@ -145,17 +151,22 @@ function Machine(props: { section: MachineSection; selected: string | null; onSe
   )
 }
 
-function RepoRow(props: { project: Project; readable: boolean; on: boolean; onSelect: () => void }) {
+function RepoRow(props: {
+  project: Project
+  /** Undefined without jobs. */
+  count: JobCount | undefined
+  readable: boolean
+  on: boolean
+  onSelect: () => void
+}) {
   const { project } = props
   const repo = useLoom((s) => s.repos[project.id])
-  const jobs = useLoom((s) => Object.values(s.jobs).filter((job) => job.projectId === project.id).length)
+  const jobs = props.count?.jobs ?? 0
   const openProjectChat = useLoom((s) => s.openProjectChat)
   const newChat = useLoom((s) => s.newChat)
   const showNewJob = useLoom((s) => s.showNewJob)
   const removeProject = useLoom((s) => s.removeProject)
-  const working = useLoom((s) =>
-    Object.values(s.jobs).some((job) => job.projectId === project.id && ACTIVE.includes(job.status)),
-  )
+  const working = (props.count?.working ?? 0) > 0
   const linked = project.rootId !== null
   const info = repo?.status === 'ready' ? repo.repo : undefined
 

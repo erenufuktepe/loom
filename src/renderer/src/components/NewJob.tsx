@@ -3,6 +3,7 @@ import type { JiraCard, SkillInfo } from '@shared/models'
 import { useDrafts, type NewJobForm } from '../state/drafts'
 import { errorText, hostLabel } from '../state/hosts'
 import { cardInput, cardTitle, canStartJob, defaultBranch, offeredCards, SOURCES, startLabel, type JobSource } from '../state/newJob'
+import { IS_MAC } from '../state/shortcuts'
 import { rememberedProject, useLoom, type JobDraft } from '../state/store'
 import { ChatControls } from './ChatControls'
 
@@ -202,7 +203,7 @@ export function NewJob({ projectId: initialProjectId, draft }: { projectId: stri
           <span className="spacer" />
           <button className="primary new-job-start" disabled={!canStart || submitting} onClick={() => void start()}>
             {submitting && useWorktree ? 'Creating worktree…' : startLabel(card)}
-            <kbd>Ctrl ↵</kbd>
+            <kbd>{IS_MAC ? '⌘ ↵' : 'Ctrl ↵'}</kbd>
           </button>
         </div>
       </div>

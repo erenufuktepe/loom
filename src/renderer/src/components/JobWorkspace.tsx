@@ -72,7 +72,7 @@ function WorkspaceHeader({ job, canShowPane }: { job: Job; canShowPane: boolean 
             {project?.name}
           </span>
           {job.worktree && (
-            <span title={`Worktree: ${job.worktree.root}`}>
+            <span title={`${job.worktree.branch} · worktree: ${job.worktree.root}`}>
               · {job.worktree.branch} from {shortRef(job.worktree.baseRef)}
             </span>
           )}

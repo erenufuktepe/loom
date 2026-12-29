@@ -1,4 +1,4 @@
-import type { Host, HostState, Project, ProjectRoot } from '@shared/models'
+import type { Host, HostState, Job, Project, ProjectRoot } from '@shared/models'
 
 /** One machine on the Repos screen: its linked folders and its repos. */
 export interface MachineSection {
@@ -17,6 +17,24 @@ export function machineSections(projects: Project[], roots: ProjectRoot[], hosts
     projects: projects.filter((project) => project.hostId === hostId),
   })
   return [section(null, 'This computer'), ...hosts.map((host) => section(host.id, host.label))]
+}
+
+export interface JobCount {
+  jobs: number
+  /** Running, queued or waiting for an approval. */
+  working: number
+}
+
+/** Each repo's jobs, counted in one go for the whole list. */
+export function jobCounts(jobs: Job[]): Map<string, JobCount> {
+  const counts = new Map<string, JobCount>()
+  for (const job of jobs) {
+    const count = counts.get(job.projectId) ?? { jobs: 0, working: 0 }
+    count.jobs++
+    if (job.status === 'running' || job.status === 'queued' || job.status === 'needs-approval') count.working++
+    counts.set(job.projectId, count)
+  }
+  return counts
 }
 
 /** Whether Loom may read a machine's repos now: this computer, or a workspace it is already connected to. */
