@@ -31,6 +31,8 @@ class FakeMachine {
   runs: { command: string; args: string[]; stdin: string }[] = []
   code = 0
   output = ''
+  /** The output arrives after the exit, as it can from a real process. */
+  lateOutput = false
   klist = ''
 
   spawn(command: string, args: string[]) {
@@ -39,8 +41,15 @@ class FakeMachine {
     this.runs.push(run)
     child.stdin.on('data', (chunk: Buffer) => (run.stdin += chunk.toString()))
     child.stdin.on('finish', () => {
-      child.stderr.write(this.output)
-      setImmediate(() => child.emit('exit', this.code))
+      const say = () => {
+        child.stderr.end(this.output)
+        child.stdout.end()
+      }
+      if (!this.lateOutput) say()
+      setImmediate(() => {
+        child.emit('exit', this.code)
+        if (this.lateOutput) setImmediate(say)
+      })
     })
     return child
   }
@@ -115,6 +124,31 @@ describe('KerberosService', () => {
     expect(String(error)).not.toContain('hunter2')
     expect(secrets.size).toBe(0)
     expect(await kerberos.status('h1')).toMatchObject({ principal: null, hasPassword: false })
+  })
+
+  it('gives the reason kinit failed even when it arrives after the exit', async () => {
+    machine.code = 1
+    machine.output = 'kinit: Password incorrect while getting initial credentials'
+    machine.lateOutput = true
+    await expect(kerberos.setup('h1', 'me@EXAMPLE.COM', 'x')).rejects.toThrow('Kerberos refused the password.')
+  })
+
+  it('keeps no principal when the password cannot be stored', async () => {
+    const noStorage: SecretValues = {
+      get: () => undefined,
+      set: () => {
+        throw new Error('no secure storage')
+      },
+      delete: () => {},
+    }
+    const service = new KerberosService(settings, noStorage, () => Promise.resolve(machine as unknown as ProcessMachine))
+    await expect(service.setup('h1', 'me@EXAMPLE.COM', 'x')).rejects.toThrow('no secure storage')
+    expect(settings.values.size).toBe(0)
+  })
+
+  it('refuses a principal kinit would read as an option', async () => {
+    await expect(kerberos.setup('h1', '-k', 'x')).rejects.toThrow('Enter your Kerberos principal')
+    expect(machine.runs).toEqual([])
   })
 
   it('renews with what is stored, and asks for setup first', async () => {

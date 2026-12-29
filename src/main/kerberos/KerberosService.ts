@@ -1,3 +1,5 @@
+import type { Readable } from 'node:stream'
+import { setTimeout as delay } from 'node:timers/promises'
 import type { KerberosStatus, KerberosTicket } from '../../shared/models'
 import type { ProcessMachine } from '../machines/Machine'
 import type { SettingsStore } from '../settings/SettingsStore'
@@ -10,6 +12,7 @@ export interface SecretValues {
 }
 
 const KINIT_TIMEOUT_MS = 30_000
+const OUTPUT_GRACE_MS = 500
 
 /**
  * Gets Kerberos tickets with `kinit` on this computer or a Coder workspace, with a password stored once (encrypted).
@@ -35,11 +38,13 @@ export class KerberosService {
   /** Saves the principal and password, then gets a ticket with them; nothing is kept if kinit refuses them. */
   async setup(hostId: string | null, principal: string, password: string): Promise<KerberosStatus> {
     const name = principal.trim()
-    if (!name) throw new Error('Enter your Kerberos principal, like you@EXAMPLE.COM.')
+    // One starting with a dash would be an option to kinit.
+    if (!name || name.startsWith('-')) throw new Error('Enter your Kerberos principal, like you@EXAMPLE.COM.')
     if (!password) throw new Error('Enter your password.')
     await this.kinit(hostId, name, password)
-    this.settings.set(principalKey(hostId), name)
+    // First, since it throws on a system without secure storage: a principal alone would look set up.
     this.secrets.set(passwordKey(hostId), password)
+    this.settings.set(principalKey(hostId), name)
     this.settings.set(renewedKey(hostId), this.now())
     return this.status(hostId)
   }
@@ -69,8 +74,11 @@ export class KerberosService {
     const collect = (chunk: Buffer | string) => {
       output = (output + chunk.toString()).slice(-2000)
     }
+    const { stderr } = child as { stderr?: Readable }
     child.stdout.on('data', collect)
-    ;(child as { stderr?: NodeJS.ReadableStream }).stderr?.on('data', collect)
+    stderr?.on('data', collect)
+    // kinit can end without reading the password (a bad principal); its exit says why.
+    child.stdin.on('error', () => {})
     const exited = new Promise<number | null>((resolve, reject) => {
       const timer = setTimeout(() => {
         child.kill('SIGTERM')
@@ -87,6 +95,8 @@ export class KerberosService {
     })
     child.stdin.end(`${password}\n`)
     const code = await exited
+    // The exit can come before the last of its output, which is the reason it failed.
+    if (code !== 0) await Promise.race([Promise.all([ended(child.stdout), ended(stderr)]), delay(OUTPUT_GRACE_MS)])
     if (code !== 0) throw new Error(kinitFailure(output.split(password).join('•••'), hostId))
   }
 
@@ -165,6 +175,13 @@ function kinitFailure(output: string, hostId: string | null): string {
   if (/not found in kerberos database|client not found/i.test(text)) return "Kerberos doesn't know that principal."
   if (/command not found|not recognized/i.test(text)) return `kinit isn't installed on ${where(hostId)}.`
   return text ? `kinit failed: ${text}` : 'kinit failed.'
+}
+
+function ended(stream: Readable | undefined): Promise<void> {
+  return new Promise((resolve) => {
+    if (!stream || stream.readableEnded || stream.destroyed) resolve()
+    else stream.once('end', resolve).once('close', resolve)
+  })
 }
 
 function missing(error: Error): boolean {
