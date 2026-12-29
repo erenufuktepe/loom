@@ -23,7 +23,7 @@ describe('LoomDatabase', () => {
     const database = new LoomDatabase(file)
     const job = database.db.prepare('SELECT title, jira_key, turn_started_at, last_outcome FROM jobs').get()
     expect({ ...job }).toEqual({ title: 'Old job', jira_key: null, turn_started_at: null, last_outcome: null })
-    expect({ ...database.db.prepare('PRAGMA user_version').get() }).toEqual({ user_version: 11 })
+    expect({ ...database.db.prepare('PRAGMA user_version').get() }).toEqual({ user_version: 12 })
     database.close()
   })
 
@@ -50,7 +50,7 @@ describe('LoomDatabase', () => {
 
     const database = new LoomDatabase(file)
     const one = (sql: string) => ({ ...database.db.prepare(sql).get() })
-    expect(one('PRAGMA user_version')).toEqual({ user_version: 11 })
+    expect(one('PRAGMA user_version')).toEqual({ user_version: 12 })
     expect(one('SELECT id, root_id, hidden, host_id FROM projects')).toEqual({ id: 'p', root_id: 'r', hidden: 1, host_id: null })
     expect(one('SELECT id, host_id FROM project_roots')).toEqual({ id: 'r', host_id: null })
     expect(one('SELECT id, project_id FROM jobs')).toEqual({ id: 'j', project_id: 'p' })
@@ -63,6 +63,7 @@ describe('LoomDatabase', () => {
     const file = join(mkdtempSync(join(tmpdir(), 'loom-db-')), 'loom.db')
     const old = new DatabaseSync(file)
     old.exec(`
+      CREATE TABLE transcript_items (job_id TEXT NOT NULL, seq INTEGER NOT NULL, json TEXT NOT NULL, PRIMARY KEY (job_id, seq));
       CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
       CREATE TABLE projects (id TEXT PRIMARY KEY, name TEXT NOT NULL, path TEXT NOT NULL, created_at INTEGER NOT NULL);
       CREATE TABLE jobs (id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE, title TEXT NOT NULL,
@@ -75,7 +76,7 @@ describe('LoomDatabase', () => {
     old.close()
 
     const database = new LoomDatabase(file)
-    expect({ ...database.db.prepare('PRAGMA user_version').get() }).toEqual({ user_version: 11 })
+    expect({ ...database.db.prepare('PRAGMA user_version').get() }).toEqual({ user_version: 12 })
     expect({ ...database.db.prepare('SELECT title, model, effort, mode FROM jobs').get() }).toEqual({
       title: 'Old job',
       model: 'opus',
@@ -89,6 +90,7 @@ describe('LoomDatabase', () => {
     const file = join(mkdtempSync(join(tmpdir(), 'loom-db-')), 'loom.db')
     const old = new DatabaseSync(file)
     old.exec(`
+      CREATE TABLE transcript_items (job_id TEXT NOT NULL, seq INTEGER NOT NULL, json TEXT NOT NULL, PRIMARY KEY (job_id, seq));
       CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
       CREATE TABLE projects (id TEXT PRIMARY KEY, name TEXT NOT NULL, path TEXT NOT NULL, created_at INTEGER NOT NULL);
       CREATE TABLE jobs (id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE, title TEXT NOT NULL,
@@ -130,6 +132,7 @@ describe('LoomDatabase', () => {
     const file = join(mkdtempSync(join(tmpdir(), 'loom-db-')), 'loom.db')
     const old = new DatabaseSync(file)
     old.exec(`
+      CREATE TABLE transcript_items (job_id TEXT NOT NULL, seq INTEGER NOT NULL, json TEXT NOT NULL, PRIMARY KEY (job_id, seq));
       CREATE TABLE projects (id TEXT PRIMARY KEY, name TEXT NOT NULL, path TEXT NOT NULL, created_at INTEGER NOT NULL);
       CREATE TABLE jobs (id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE, title TEXT NOT NULL,
         kind TEXT NOT NULL, skill TEXT, session_id TEXT, status TEXT NOT NULL, cost_usd REAL NOT NULL DEFAULT 0,
@@ -143,7 +146,7 @@ describe('LoomDatabase', () => {
     `)
     old.close()
     const database = new LoomDatabase(file)
-    expect({ ...database.db.prepare('PRAGMA user_version').get() }).toEqual({ user_version: 11 })
+    expect({ ...database.db.prepare('PRAGMA user_version').get() }).toEqual({ user_version: 12 })
     const rows = database.db.prepare('SELECT id, title, title_source FROM jobs ORDER BY id').all().map((row) => ({ ...row }))
     expect(rows).toEqual([
       { id: 'card', title: 'APP-1 Login', title_source: 'jira' },
@@ -156,6 +159,7 @@ describe('LoomDatabase', () => {
     const file = join(mkdtempSync(join(tmpdir(), 'loom-db-')), 'loom.db')
     const old = new DatabaseSync(file)
     old.exec(`
+      CREATE TABLE transcript_items (job_id TEXT NOT NULL, seq INTEGER NOT NULL, json TEXT NOT NULL, PRIMARY KEY (job_id, seq));
       CREATE TABLE projects (id TEXT PRIMARY KEY, name TEXT NOT NULL, path TEXT NOT NULL, created_at INTEGER NOT NULL, role TEXT);
       CREATE TABLE jobs (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, title TEXT NOT NULL, kind TEXT NOT NULL, status TEXT NOT NULL,
         created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, model TEXT, effort TEXT);
@@ -173,6 +177,36 @@ describe('LoomDatabase', () => {
       { id: 'high', model: 'opus', effort: 'high' },
       { id: 'plain', model: 'opus', effort: 'medium' },
     ])
+    database.close()
+  })
+
+  it('indexes what was said in the conversations a version 11 database already has', () => {
+    const file = join(mkdtempSync(join(tmpdir(), 'loom-db-')), 'loom.db')
+    const old = new LoomDatabase(file)
+    // Back to version 11: without the index.
+    old.db.exec(`
+      DROP TRIGGER transcript_items_said;
+      DROP TABLE chat_search;
+      DROP TABLE chat_messages;
+      PRAGMA user_version = 11;
+      INSERT INTO projects (id, name, path, created_at) VALUES ('p', 'app', '/app', 1);
+      INSERT INTO jobs (id, project_id, title, kind, status, created_at, updated_at) VALUES ('j', 'p', 'Old', 'chat', 'idle', 1, 1);
+      INSERT INTO transcript_items VALUES
+        ('j', 1, '{"kind":"user","text":"why is login slow"}'),
+        ('j', 2, '{"kind":"tool-result","toolUseId":"t","text":"login.ts","isError":false}'),
+        ('j', 3, 'not json'),
+        ('j', 4, '{"kind":"user","text":""}'),
+        ('j', 5, '{"kind":"assistant","text":"the cache is cold"}');
+    `)
+    old.close()
+
+    const database = new LoomDatabase(file)
+    const said = (words: string) =>
+      database.db.prepare('SELECT text FROM chat_messages WHERE id IN (SELECT rowid FROM chat_search WHERE chat_search MATCH ?)').all(words)
+    expect(said('login').map((row) => row.text)).toEqual(['why is login slow'])
+    expect(said('cache').map((row) => row.text)).toEqual(['the cache is cold'])
+    expect({ ...database.db.prepare('SELECT COUNT(*) AS n FROM chat_messages').get() }).toEqual({ n: 2 })
+    database.db.exec("INSERT INTO chat_search (chat_search, rank) VALUES ('integrity-check', 1)")
     database.close()
   })
 })

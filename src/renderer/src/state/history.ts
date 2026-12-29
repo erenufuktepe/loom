@@ -1,4 +1,4 @@
-import type { Job, Project } from '@shared/models'
+import type { ChatMatch, Job, Project } from '@shared/models'
 
 /** The Chats page's filter: words to find, and one project or all. */
 export interface HistoryFilter {
@@ -58,6 +58,29 @@ export function historyGroups(jobs: Job[], projects: Project[], filter: HistoryF
     else groups.push({ title, jobs: [job] })
   }
   return groups
+}
+
+/** A chat found by what was said in it. */
+export interface FoundChat {
+  job: Job
+  match: ChatMatch
+}
+
+/** The chats of `matches` to list under the ones `groups` already shows, with the same projects and repo filter. */
+export function foundChats(
+  matches: ChatMatch[],
+  jobs: Record<string, Job>,
+  projects: Project[],
+  projectId: string | null,
+  groups: HistoryGroup[],
+): FoundChat[] {
+  const listed = new Set(projects.map((project) => project.id))
+  const above = new Set(groups.flatMap((group) => group.jobs.map((job) => job.id)))
+  return matches.flatMap((match) => {
+    const job = jobs[match.jobId]
+    if (!job || above.has(job.id) || !listed.has(job.projectId)) return []
+    return projectId === null || job.projectId === projectId ? [{ job, match }] : []
+  })
 }
 
 /** The projects that have jobs, the most recently used first: the Chats page's repo chips. */

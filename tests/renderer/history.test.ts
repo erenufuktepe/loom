@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Project } from '@shared/models'
 import {
+  foundChats,
   historyChips,
   historyGroups,
   historyRepos,
@@ -146,5 +147,28 @@ describe('isChatsShortcut', () => {
     expect(isChatsShortcut(key({ ctrlKey: true, shiftKey: true }), false)).toBe(false)
     expect(isChatsShortcut(key({ metaKey: true, altKey: true }), true)).toBe(false)
     expect(isChatsShortcut(key({ key: 'j', ctrlKey: true }), false)).toBe(false)
+  })
+})
+
+describe('foundChats', () => {
+  const projects = [project('p1'), project('p2')]
+  const jobs = {
+    a: fakeJob('a', { projectId: 'p1', title: 'Cache', updatedAt: at(18, 1) }),
+    b: fakeJob('b', { projectId: 'p2', updatedAt: at(18, 1) }),
+    c: fakeJob('c', { projectId: 'p1', updatedAt: at(17, 1) }),
+    hidden: fakeJob('hidden', { projectId: 'standup', updatedAt: at(18, 1) }),
+  }
+  const matches = ['a', 'hidden', 'b', 'deleted', 'c'].map((jobId) => ({ jobId, snippet: 'cache', matches: [] }))
+  const found = (projectId: string | null) => {
+    const groups = historyGroups(Object.values(jobs), projects, { query: 'cache', projectId }, NOW)
+    return foundChats(matches, jobs, projects, projectId, groups).map((chat) => chat.job.id)
+  }
+
+  it('keeps the order, without chats listed by title, hidden or deleted', () => {
+    expect(found(null)).toEqual(['b', 'c'])
+  })
+
+  it('keeps to the picked repo', () => {
+    expect(found('p1')).toEqual(['c'])
   })
 })

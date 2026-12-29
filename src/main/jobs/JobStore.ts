@@ -4,6 +4,7 @@ import {
   isEffortLevel,
   isTitleSource,
   type ApprovalMode,
+  type ChatMatch,
   type EffortLevel,
   type Job,
   type JobKind,
@@ -15,6 +16,7 @@ import {
   type Worktree,
 } from '@shared/models'
 import type { LoomDatabase } from '../db/LoomDatabase'
+import { MATCH_END, MATCH_START, searchTerms, toSnippet } from './chatSearch'
 
 interface JobRow {
   id: string
@@ -48,6 +50,9 @@ type PatchableField =
   | 'model'
   | 'effort'
   | 'mode'
+
+/** How many jobs one search returns. */
+const SEARCH_LIMIT = 100
 
 export type JobPatch = Partial<Pick<Job, PatchableField>>
 
@@ -190,6 +195,35 @@ export class JobStore {
       .prepare('SELECT seq, json FROM transcript_items WHERE job_id = ? ORDER BY seq')
       .all(jobId) as unknown as { seq: number; json: string }[]
     return rows.map((row) => ({ seq: row.seq, item: JSON.parse(row.json) as TranscriptItem }))
+  }
+
+  /**
+   * The jobs whose conversation has a message with every word of `query`, the most recently updated first, each with
+   * its best such message. Leaves out jobs no list shows (hidden projects), which would use up the limit.
+   */
+  search(query: string, projectId: string | null): ChatMatch[] {
+    const terms = searchTerms(query)
+    if (!terms) return []
+    const best = this.database
+      .prepare(
+        `SELECT m.id, m.job_id, MIN(s.rank) FROM chat_search s
+         JOIN chat_messages m ON m.id = s.rowid
+         JOIN jobs j ON j.id = m.job_id
+         JOIN projects p ON p.id = j.project_id
+         WHERE chat_search MATCH ?1 AND (p.hidden = 0 OR p.role = 'general') AND (?2 IS NULL OR p.id = ?2)
+         GROUP BY m.job_id ORDER BY j.updated_at DESC LIMIT ${SEARCH_LIMIT}`,
+      )
+      .all(terms, projectId) as unknown as { id: number; job_id: string }[]
+    if (best.length === 0) return []
+    // The + keeps SQLite from running the whole match again for each id, which is slow for short prefixes.
+    const marked = this.database
+      .prepare(
+        `SELECT rowid AS id, snippet(chat_search, 0, ?, ?, '…', 24) AS text FROM chat_search
+         WHERE chat_search MATCH ? AND +rowid IN (SELECT value FROM json_each(?))`,
+      )
+      .all(MATCH_START, MATCH_END, terms, JSON.stringify(best.map((row) => row.id))) as unknown as { id: number; text: string }[]
+    const texts = new Map(marked.map((row) => [row.id, row.text]))
+    return best.map((row) => ({ jobId: row.job_id, ...toSnippet(texts.get(row.id) ?? '') }))
   }
 }
 

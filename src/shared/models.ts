@@ -213,6 +213,15 @@ export interface FileChange {
   truncated: boolean
 }
 
+/** A job found by what was said in it. */
+export interface ChatMatch {
+  jobId: string
+  /** The part of the best message around the words found, on one line. */
+  snippet: string
+  /** Where those words are in `snippet`: start and end (exclusive), in order. */
+  matches: [number, number][]
+}
+
 export type TranscriptItem =
   | { kind: 'user'; text: string; attachments?: Attachment[] }
   | { kind: 'assistant'; text: string }

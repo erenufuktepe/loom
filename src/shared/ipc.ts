@@ -2,6 +2,7 @@ import type { AttachmentInput } from './attachments'
 import type {
   AuthState,
   ChatChoices,
+  ChatMatch,
   CoderStatus,
   CoderWorkspace,
   CompareScope,
@@ -114,6 +115,8 @@ export interface LoomApi {
     /** Gives the job the user's own title (trimmed, never empty), which Claude Code's titles no longer replace. */
     rename(jobId: string, title: string): Promise<Job>
     transcript(jobId: string): Promise<TranscriptEntry[]>
+    /** Jobs in which you or Claude said every word of `query` (the last may be unfinished), newest first, at most 100. */
+    search(query: string, projectId: string | null): Promise<ChatMatch[]>
     changes(jobId: string): Promise<FileChange[]>
     openFolder(jobId: string): Promise<void>
   }
@@ -216,6 +219,7 @@ export const INVOKE_CHANNELS: readonly InvokeChannel[] = [
   'jobs.setChoices',
   'jobs.rename',
   'jobs.transcript',
+  'jobs.search',
   'jobs.changes',
   'jobs.openFolder',
   'compare.read',

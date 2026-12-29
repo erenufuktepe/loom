@@ -46,6 +46,7 @@ import { jobOfWorkKey, keyKept, NO_SELECTION, workKey, type WorkSelection } from
 import { toggleWatched, WATCH_MAX, watchCandidates, watchedJobs } from './watch'
 import { readable } from './repos'
 import { jobForCard } from './home'
+import { useChatSearch } from './chatSearch'
 import type { HistoryFilter } from './history'
 import { useDrafts } from './drafts'
 import { readStored, writeStored } from './storage'
@@ -948,10 +949,12 @@ export const useLoom = create<LoomState>()((set, get) => ({
       historyFocus: state.historyFocus + 1,
       ...(projectId === undefined ? {} : { historyFilter: { query: '', projectId } }),
     }))
+    useChatSearch.getState().search(get().historyFilter)
   },
 
   setHistoryFilter(patch) {
     set((state) => ({ historyFilter: { ...state.historyFilter, ...patch } }))
+    useChatSearch.getState().search(get().historyFilter)
   },
 
   refreshRepos() {

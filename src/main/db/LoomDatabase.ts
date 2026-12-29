@@ -117,6 +117,36 @@ const MIGRATIONS: readonly string[] = [
   `
   UPDATE jobs SET model = 'opus', effort = COALESCE(effort, 'medium') WHERE model IS NULL;
   `,
+  // What you and Claude said, indexed for Chats' search. chat_messages has ids of its own because transcript_items'
+  // rowids may change in a VACUUM. Triggers keep both in step however items are added or their job is deleted.
+  `
+  CREATE TABLE chat_messages (
+    id INTEGER PRIMARY KEY,
+    job_id TEXT NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+    text TEXT NOT NULL
+  );
+  CREATE INDEX chat_messages_job ON chat_messages (job_id);
+  CREATE VIRTUAL TABLE chat_search USING fts5 (
+    text, content = 'chat_messages', content_rowid = 'id', tokenize = 'unicode61 remove_diacritics 2'
+  );
+  INSERT INTO chat_messages (job_id, text)
+    SELECT job_id, text FROM (
+      SELECT job_id, seq, json_extract(json, '$.text') AS text FROM transcript_items
+        WHERE CASE WHEN json_valid(json) THEN json_extract(json, '$.kind') END IN ('user', 'assistant')
+    ) WHERE text <> '' ORDER BY job_id, seq;
+  INSERT INTO chat_search (chat_search) VALUES ('rebuild');
+  CREATE TRIGGER transcript_items_said AFTER INSERT ON transcript_items
+    WHEN json_extract(new.json, '$.kind') IN ('user', 'assistant') AND json_extract(new.json, '$.text') <> ''
+  BEGIN
+    INSERT INTO chat_messages (job_id, text) VALUES (new.job_id, json_extract(new.json, '$.text'));
+  END;
+  CREATE TRIGGER chat_messages_added AFTER INSERT ON chat_messages BEGIN
+    INSERT INTO chat_search (rowid, text) VALUES (new.id, new.text);
+  END;
+  CREATE TRIGGER chat_messages_removed AFTER DELETE ON chat_messages BEGIN
+    INSERT INTO chat_search (chat_search, rowid, text) VALUES ('delete', old.id, old.text);
+  END;
+  `,
 ]
 
 export class LoomDatabase {

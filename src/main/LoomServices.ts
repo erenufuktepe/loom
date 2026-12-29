@@ -265,6 +265,7 @@ export class LoomServices {
       'jobs.setChoices': (jobId, patch) => this.setChoices(jobId, patch),
       'jobs.rename': (jobId, title) => this.renameJob(jobId, title),
       'jobs.transcript': (jobId) => Promise.resolve(this.jobs.transcript(jobId)),
+      'jobs.search': (query, projectId) => Promise.resolve(this.jobs.search(query, projectId)),
       'jobs.changes': (jobId) => this.changes(jobId),
       'jobs.openFolder': (jobId) => this.openFolder(jobId),
       'files.list': async (scope) => {

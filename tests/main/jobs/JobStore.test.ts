@@ -152,4 +152,85 @@ describe('JobStore', () => {
   it('refuses to update a job that is gone', () => {
     expect(() => store.update('nope', { title: 'x' })).toThrow('not found')
   })
+
+  describe('search', () => {
+    const said = (...texts: string[]) => {
+      const job = newJob()
+      store.appendItems(job.id, texts.map((text) => ({ kind: 'user', text })))
+      return job.id
+    }
+    const found = (query: string, project: string | null = null) => store.search(query, project).map((match) => match.jobId)
+    const indexed = () => {
+      database.db.exec("INSERT INTO chat_search (chat_search, rank) VALUES ('integrity-check', 1)")
+      return (database.db.prepare('SELECT COUNT(*) AS n FROM chat_search').get() as { n: number }).n
+    }
+
+    it('finds what you and Claude said, but not tool calls, their results or errors', () => {
+      const job = newJob()
+      store.appendItem(job.id, { kind: 'user', text: 'fix the parser' })
+      store.appendItem(job.id, { kind: 'tool-use', id: 't', name: 'Read', input: { text: 'zebra' } })
+      store.appendItem(job.id, { kind: 'tool-result', toolUseId: 't', text: 'zebra', isError: false })
+      store.appendItem(job.id, { kind: 'error', message: 'zebra' })
+      store.appendItem(job.id, { kind: 'assistant', text: 'The tokenizer was wrong' })
+      expect(found('parser')).toEqual([job.id])
+      expect(found('tokenizer')).toEqual([job.id])
+      expect(found('zebra')).toEqual([])
+    })
+
+    it('needs every word in one message, the last one as a prefix, ignoring case and accents', () => {
+      const job = said('Déployer the payment service')
+      said('payment', 'service')
+      expect(found('payment SERV')).toEqual([job])
+      expect(found('deployer')).toEqual([job])
+      expect(found('pay service')).toEqual([])
+    })
+
+    it('returns the best message of each job, with where the words are', () => {
+      const job = said('a long remark that mentions the cache once among many other words about nothing', 'cache')
+      expect(store.search('cache', null)).toEqual([{ jobId: job, snippet: 'cache', matches: [[0, 5]] }])
+    })
+
+    it('takes any input as words, never as search syntax', () => {
+      const job = said('C++ says "hello" - a*b (OR) NEAR text:x ^y')
+      for (const query of ['C++', '"hello', 'hello"', '"hello" - a*b', 'a*', '(OR) NEAR', 'text:x', '^y', '- hello', 'hel\0lo hel']) {
+        expect(() => found(query), query).not.toThrow()
+      }
+      expect(found('C++')).toEqual([job])
+      expect(found('"hello" - a*b (OR')).toEqual([job])
+      expect(found('NOT hello')).toEqual([])
+      expect(found('--')).toEqual([])
+      expect(found(' ')).toEqual([])
+      expect(() => found('word '.repeat(5000))).not.toThrow()
+    })
+
+    it('lists the most recently updated jobs first, at most 100', () => {
+      const ids = Array.from({ length: 101 }, () => (clock++, said('needle')))
+      expect(found('needle')).toEqual(ids.reverse().slice(0, 100))
+    })
+
+    it('leaves out hidden projects, keeps general chats, and narrows to one project', () => {
+      const projects = new ProjectStore(database)
+      const inProject = (id: string) => {
+        const job = store.create({ projectId: id, title: 'x', kind: 'chat', skill: null, mode: 'auto' })
+        store.appendItem(job.id, { kind: 'assistant', text: 'needle' })
+        return job.id
+      }
+      const visible = inProject(projectId)
+      const generalId = projects.generalProject('/work', null).id
+      const general = inProject(generalId)
+      inProject(projects.hiddenProject('/data/standup').id)
+      expect(found('needle').sort()).toEqual([visible, general].sort())
+      expect(found('needle', generalId)).toEqual([general])
+    })
+
+    it('forgets a deleted job, and those of a deleted project', () => {
+      const gone = said('needle')
+      const kept = said('needle')
+      store.remove(gone)
+      expect(found('needle')).toEqual([kept])
+      expect(indexed()).toBe(1)
+      new ProjectStore(database).remove(projectId)
+      expect(indexed()).toBe(0)
+    })
+  })
 })
