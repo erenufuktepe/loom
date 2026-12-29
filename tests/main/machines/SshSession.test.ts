@@ -1,5 +1,8 @@
+import { once } from 'node:events'
+import { connect, type AddressInfo } from 'node:net'
+import { Server, utils, type Connection } from 'ssh2'
 import { describe, expect, it, vi } from 'vitest'
-import { reuseChannel } from '../../../src/main/machines/SshSession'
+import { connectSsh, reuseChannel } from '../../../src/main/machines/SshSession'
 
 describe('reuseChannel', () => {
   it('opens once and reuses the open channel', async () => {
@@ -29,5 +32,43 @@ describe('reuseChannel', () => {
     expect(await get()).toBe('sftp2')
     closers[0]!()
     expect(await get()).toBe('sftp2')
+  })
+})
+
+describe('connectSsh', () => {
+  /** An SSH server in this process; `onSftp` answers what the client asks of its SFTP channel. */
+  async function serve(onSftp: (raw: { write(data: Buffer): void }) => void) {
+    const { private: key } = utils.generateKeyPairSync('ed25519')
+    const server = new Server({ hostKeys: [key] }, (client: Connection) => {
+      client.on('error', () => {})
+      client.on('authentication', (auth) => auth.accept())
+      client.on('session', (accept) => {
+        accept().on('subsystem', (acceptSubsystem) => onSftp(acceptSubsystem() as unknown as { write(data: Buffer): void }))
+      })
+    })
+    server.listen(0, '127.0.0.1')
+    await once(server, 'listening')
+    const socket = connect((server.address() as AddressInfo).port, '127.0.0.1')
+    const session = await connectSsh(socket)
+    return { session, stop: () => (session.close(), socket.destroy(), server.close()) }
+  }
+
+  it('fails the waiting call, not the connection, when the SFTP server sends something garbled', async () => {
+    const version = Buffer.from([0, 0, 0, 5, 2, 0, 0, 0, 3])
+    const garbled = Buffer.from([0, 0, 0, 5, 250, 0, 0, 0, 0])
+    const { session, stop } = await serve((channel) => {
+      channel.write(version)
+      setTimeout(() => channel.write(garbled), 100)
+    })
+    try {
+      const closed = vi.fn()
+      session.onClose(closed)
+      const sftp = await session.sftp()
+      await expect(sftp.readFile('/a')).rejects.toThrow()
+      await new Promise((resolve) => setTimeout(resolve, 100))
+      expect(closed).not.toHaveBeenCalled()
+    } finally {
+      stop()
+    }
   })
 })

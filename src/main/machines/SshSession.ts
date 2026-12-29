@@ -100,6 +100,8 @@ export function connectSsh(sock: Duplex): Promise<SshSession> {
             client.sftp((error, wrapper) => {
               if (error) return rejectSftp(error)
               wrapper.on('close', onClosed)
+              // Without a listener a garbled SFTP reply ends the whole connection, jobs and all, not just this channel.
+              wrapper.on('error', () => {})
               resolveSftp(adaptSftp(wrapper))
             })
           }),
