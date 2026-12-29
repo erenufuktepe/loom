@@ -1,13 +1,25 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import type { JiraCard, SkillInfo } from '@shared/models'
 import { useDrafts, type NewJobForm } from '../state/drafts'
 import { errorText, hostLabel } from '../state/hosts'
-import { cardInput, cardTitle, canStartJob, defaultBranch, offeredCards, SOURCES, startLabel, type JobSource } from '../state/newJob'
-import { IS_MAC } from '../state/shortcuts'
+import {
+  cardInput,
+  cardTitle,
+  defaultBranch,
+  offeredCards,
+  SOURCES,
+  startBlocker,
+  startLabel,
+  startPlan,
+  type JobSource,
+} from '../state/newJob'
+import { IS_MAC, keysText } from '../state/shortcuts'
 import { rememberedProject, useLoom, type JobDraft } from '../state/store'
 import { ChatControls } from './ChatControls'
+import { BranchIcon, RefreshIcon } from './Icons'
+import { PageHead } from './Page'
 
-/** The New job page: start from a description, a Jira card or a skill, in a repo, optionally on its own branch. */
+/** The New job page: what Claude should do (your words, a Jira card or a skill), then the repo, optionally on its own branch. */
 export function NewJob({ projectId: initialProjectId, draft }: { projectId: string; draft: JobDraft | null }) {
   const projects = useLoom((s) => s.projects)
   const hosts = useLoom((s) => s.hosts)
@@ -18,7 +30,6 @@ export function NewJob({ projectId: initialProjectId, draft }: { projectId: stri
   const loadJiraCards = useLoom((s) => s.loadJiraCards)
   const jiraCards = useLoom((s) => s.jiraCards)
   const choices = useLoom((s) => s.draftChoices)
-  const lastChoices = useLoom((s) => s.chatChoices)
   const setDraftChoices = useLoom((s) => s.setDraftChoices)
   // Kept in the store: another tab showing takes this page away, and what's filled in must still be there after.
   const formKey = `${initialProjectId}:${draft?.jiraKey ?? ''}`
@@ -42,6 +53,9 @@ export function NewJob({ projectId: initialProjectId, draft }: { projectId: stri
   const change = (patch: Partial<NewJobForm>) => {
     if (!patchNewJob(formKey, patch)) putNewJob(formKey, { ...form, ...patch })
   }
+  const box = useRef<HTMLTextAreaElement>(null)
+  /** The card or skill list shows again, to pick another. */
+  const [picking, setPicking] = useState(false)
   const repoView = useLoom((s) => s.repos[projectId])
   const models = useLoom((s) => s.models[projectId])
 
@@ -52,15 +66,15 @@ export function NewJob({ projectId: initialProjectId, draft }: { projectId: stri
   const jiraKey = card?.key ?? draft?.jiraKey
   const title = card ? cardTitle(card) : draft?.title
   const branch = branchEdit ?? defaultBranch(source, prompt, title, skill)
-  const canStart = canStartJob({
+  const blocker = startBlocker({
+    source,
     hasInput: source === 'skill' ? skill !== null : prompt.trim().length > 0,
     hasCard: source !== 'jira' || card !== null || Boolean(draft?.jiraKey),
     isolate,
     repo: repoView,
     branch,
   })
-  const sameAsLast =
-    choices.model === lastChoices.model && choices.effort === lastChoices.effort && choices.mode === lastChoices.mode
+  const project = projects.find((p) => p.id === projectId)
 
   const changeProject = (id: string) => {
     change({ projectId: id, skill: null })
@@ -70,6 +84,7 @@ export function NewJob({ projectId: initialProjectId, draft }: { projectId: stri
   }
 
   const pickSource = (next: JobSource) => {
+    setPicking(false)
     if (next === 'skill') void loadSkills(projectId)
     if (next === 'jira' && jiraCards.status !== 'ready') void loadJiraCards(false)
     change({
@@ -83,10 +98,17 @@ export function NewJob({ projectId: initialProjectId, draft }: { projectId: stri
     change({ card: picked, prompt: cardInput(picked, source), isolate: true, branchEdit: null })
     const remembered = rememberedProject(picked, projects)
     if (remembered) changeProject(remembered)
+    toPrompt()
+  }
+
+  /** The list folds to the pick, and the prompt is next. */
+  const toPrompt = () => {
+    setPicking(false)
+    box.current?.focus()
   }
 
   const start = async () => {
-    if (!canStart || submitting) return
+    if (blocker || submitting) return
     change({ submitting: true, error: null })
     try {
       await createJob(
@@ -109,105 +131,139 @@ export function NewJob({ projectId: initialProjectId, draft }: { projectId: stri
     }
   }
 
+  const prompting = source === 'skill' ? 'Input for the skill' : 'What should Claude do?'
+  const chosenKey = card?.key ?? draft?.jiraKey ?? null
+
   return (
     <section className="new-job-page">
       <div className="new-job-form">
-        <h2>{jiraKey ? `New job for ${jiraKey}` : 'New job'}</h2>
+        <PageHead title={jiraKey ? `New job for ${jiraKey}` : 'New job'} />
 
-        <div className="new-job-sources" role="radiogroup" aria-label="Start from">
+        <div className="segmented" role="radiogroup" aria-label="Start from">
           {SOURCES.map((option) => (
-            <button
-              key={option.source}
-              role="radio"
-              aria-checked={source === option.source}
-              className={source === option.source ? 'new-job-source on' : 'new-job-source'}
-              onClick={() => pickSource(option.source)}
-            >
-              <span className="new-job-source-label">{option.label}</span>
-              <span className="new-job-source-hint">{option.hint}</span>
-            </button>
+            <label key={option.source}>
+              <input
+                type="radio"
+                name="new-job-source"
+                checked={source === option.source}
+                onChange={() => pickSource(option.source)}
+              />
+              {option.label}
+            </label>
           ))}
         </div>
 
-        <label className="new-job-field">
-          <span>Repo</span>
-          <select value={projectId} onChange={(event) => changeProject(event.target.value)}>
-            {projects.map((project) => (
-              <option key={project.id} value={project.id}>
-                {project.name} · {hostLabel(hosts, project.hostId)}
-                {card?.suggestedProjectId === project.id ? ` (remembered for ${card.projectKey} cards)` : ''}
-              </option>
-            ))}
-          </select>
-        </label>
+        {source === 'jira' &&
+          (chosenKey && !picking ? (
+            <Chosen code={chosenKey} text={card?.summary ?? draft?.title?.replace(`${chosenKey} `, '')} onChange={() => setPicking(true)} />
+          ) : (
+            <CardPicker selected={chosenKey} onPick={pickCard} />
+          ))}
+        {source === 'skill' &&
+          (skill && !picking ? (
+            <Chosen code={`/${skill.name}`} text={skill.description} onChange={() => setPicking(true)} />
+          ) : (
+            <SkillPicker
+              projectId={projectId}
+              selected={skill}
+              onSelect={(chosen) => {
+                change({ skill: chosen })
+                toPrompt()
+              }}
+            />
+          ))}
 
-        {source === 'jira' && <CardPicker selected={card?.key ?? draft?.jiraKey ?? null} onPick={pickCard} />}
-        {source === 'skill' && <SkillPicker projectId={projectId} selected={skill} onSelect={(picked) => change({ skill: picked })} />}
-
-        <label className="new-job-field">
-          <span>
-            {source === 'skill'
-              ? `Input${skill?.argumentHint ? ` (${skill.argumentHint})` : ' (optional)'}`
-              : 'What should Claude do?'}
-          </span>
+        <div className="new-job-box">
           <textarea
+            ref={box}
             value={prompt}
             onChange={(event) => change({ prompt: event.target.value })}
             onKeyDown={(event) => {
               if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) void start()
             }}
-            rows={5}
+            aria-label={prompting}
+            placeholder={source === 'skill' ? (skill?.argumentHint ? `${prompting}: ${skill.argumentHint}` : `${prompting}, if it takes any`) : prompting}
+            rows={source === 'skill' ? 3 : 7}
             autoFocus
           />
-        </label>
-
-        {(repo || (unread && isolate)) && (
-          <div className="new-job-branch">
-            <label className="check">
-              <input type="checkbox" checked={isolate} onChange={(event) => change({ isolate: event.target.checked })} />
-              <span>Work on a separate branch</span>
-            </label>
-            {isolate && !repo && (
-              <p className="error-text">
-                Couldn't read this repo, so its branch can't be made.{' '}
-                <button className="link" onClick={() => void loadRepo(projectId)}>
-                  Try again
-                </button>
-              </p>
+          <div className="new-job-where">
+            <select aria-label="Repo" value={projectId} onChange={(event) => changeProject(event.target.value)}>
+              {projects.map((option) => (
+                <option key={option.id} value={option.id}>
+                  {option.name} · {hostLabel(hosts, option.hostId)}
+                  {card?.suggestedProjectId === option.id ? ` · usual for ${card.projectKey}` : ''}
+                </option>
+              ))}
+            </select>
+            {(repo || (unread && isolate)) && (
+              <label className="check">
+                <input type="checkbox" checked={isolate} onChange={(event) => change({ isolate: event.target.checked })} />
+                Work on a separate branch
+              </label>
             )}
-            {isolate && repo && (
-              <>
+            {useWorktree && (
+              <span className="new-job-branch">
+                <BranchIcon size={14} />
                 <input
-                  className="branch-input"
                   value={branch}
                   onChange={(event) => change({ branchEdit: event.target.value })}
                   aria-label="Branch name"
+                  placeholder="branch-name"
                   spellCheck={false}
                 />
-                <p className="muted hint">
-                  A new worktree from {repo.branch ?? 'the current commit'} in its own folder. Your checkout stays as it is.
-                </p>
-              </>
+              </span>
             )}
           </div>
-        )}
+          <div className="new-job-actions">
+            <ChatControls choices={choices} models={models} onChoices={setDraftChoices} />
+            <span className="spacer" />
+            {blocker && !submitting && (
+              <span className="muted" id="new-job-blocker">
+                {blocker}
+              </span>
+            )}
+            <button
+              className="primary new-job-start"
+              disabled={blocker !== null || submitting}
+              aria-describedby={blocker ? 'new-job-blocker' : undefined}
+              title={keysText('Mod+Enter', IS_MAC)}
+              onClick={() => void start()}
+            >
+              {submitting ? (useWorktree ? 'Creating the branch…' : 'Starting…') : startLabel(card)}
+            </button>
+          </div>
+        </div>
 
+        {isolate && unread ? (
+          <p className="new-job-plan error-text">
+            Couldn't read this repo, so its branch can't be made.{' '}
+            <button className="link" onClick={() => void loadRepo(projectId)}>
+              Try again
+            </button>
+          </p>
+        ) : (
+          project && <p className="new-job-plan">{startPlan(project.name, repoView, isolate)}</p>
+        )}
         {error && (
           <pre className="error-text" role="alert">
             {error}
           </pre>
         )}
-        <div className="new-job-actions">
-          <ChatControls choices={choices} models={models} onChoices={setDraftChoices} />
-          {sameAsLast && <span className="muted">Same as your last job</span>}
-          <span className="spacer" />
-          <button className="primary new-job-start" disabled={!canStart || submitting} onClick={() => void start()}>
-            {submitting && useWorktree ? 'Creating worktree…' : startLabel(card)}
-            <kbd>{IS_MAC ? '⌘ ↵' : 'Ctrl ↵'}</kbd>
-          </button>
-        </div>
       </div>
     </section>
+  )
+}
+
+/** The card or skill picked, in one line above the prompt. */
+function Chosen({ code, text, onChange }: { code: string; text: string | undefined; onChange: () => void }) {
+  return (
+    <div className="new-job-chosen">
+      <span className="start-code">{code}</span>
+      <span className="start-title">{text}</span>
+      <button className="link" onClick={onChange}>
+        Change
+      </button>
+    </div>
   )
 }
 
@@ -215,43 +271,53 @@ function CardPicker({ selected, onPick }: { selected: string | null; onPick: (ca
   const jira = useLoom((s) => s.jira)
   const view = useLoom((s) => s.jiraCards)
   const connectJira = useLoom((s) => s.connectJira)
+  const refresh = useLoom((s) => s.loadJiraCards)
   if (jira?.state !== 'connected') {
     return (
-      <div className="new-job-field">
-        <span>Card</span>
-        <p className="muted">
-          Connect Jira to pick one of your cards.{' '}
-          {jira?.state === 'disconnected' && (
-            <button className="link" onClick={() => void connectJira()}>
-              Connect Jira
-            </button>
-          )}
-        </p>
-      </div>
+      <p className="new-job-note">
+        Connect Jira to start from one of your cards.{' '}
+        {jira?.state === 'disconnected' && (
+          <button className="link" onClick={() => void connectJira()}>
+            Connect Jira
+          </button>
+        )}
+      </p>
     )
   }
-  const cards = view.status === 'ready' ? offeredCards(view.cards) : []
+  if (view.status === 'error') {
+    return (
+      <p className="new-job-note">
+        <span className="error-text">{view.message}</span>{' '}
+        <button className="link" onClick={() => void refresh(true)}>
+          Try again
+        </button>
+      </p>
+    )
+  }
+  if (view.status !== 'ready') return <p className="new-job-note">Loading your cards…</p>
+  const cards = offeredCards(view.cards)
+  if (cards.length === 0) {
+    return (
+      <p className="new-job-note">
+        No To do or In progress cards are assigned to you.{' '}
+        <button className="icon-button" onClick={() => void refresh(true)} title="Look again" aria-label="Look again">
+          <RefreshIcon size={14} />
+        </button>
+      </p>
+    )
+  }
   return (
-    <div className="new-job-field">
-      <span>Card</span>
-      {view.status === 'error' && <p className="error-text">{view.message}</p>}
-      {(view.status === 'loading' || view.status === 'idle') && <p className="muted">Loading your cards…</p>}
-      {view.status === 'ready' && cards.length === 0 && <p className="muted">No To do or In progress cards assigned to you.</p>}
-      <div className="new-job-cards">
-        {cards.map((card) => (
-          <button
-            key={card.key}
-            className={card.key === selected ? 'new-job-card on' : 'new-job-card'}
-            onClick={() => onPick(card)}
-            aria-pressed={card.key === selected}
-          >
-            <span className="new-job-card-key">{card.key}</span>
-            <span className="new-job-card-title">{card.summary}</span>
-            <span className="muted">{card.status}</span>
+    <ul className="start-list new-job-options" aria-label="Your Jira cards">
+      {cards.map((card) => (
+        <li key={card.key}>
+          <button className="start-row" onClick={() => onPick(card)} aria-pressed={card.key === selected}>
+            <span className="start-code">{card.key}</span>
+            <span className="start-title">{card.summary}</span>
+            <span className="start-meta">{card.status}</span>
           </button>
-        ))}
-      </div>
-    </div>
+        </li>
+      ))}
+    </ul>
   )
 }
 
@@ -266,34 +332,38 @@ function SkillPicker(props: { projectId: string; selected: SkillInfo | null; onS
     return skills.filter((s) => s.name.toLowerCase().includes(needle) || s.description.toLowerCase().includes(needle))
   }, [view, filter])
 
-  if (!view || view.status === 'loading') return <p className="muted">Looking up skills for this repo…</p>
+  if (!view || view.status === 'loading') return <p className="new-job-note">Looking up skills for this repo…</p>
   if (view.status === 'error') return <pre className="error-text">{view.message}</pre>
 
   return (
-    <div className="new-job-field">
-      <span>Skill</span>
-      <div className="skill-picker">
-        <input
-          placeholder={`Filter ${view.skills.length} skills and commands`}
-          aria-label="Filter skills"
-          value={filter}
-          onChange={(e) => setFilter(e.target.value)}
-        />
-        <ul>
+    <div className="new-job-skills">
+      <input
+        type="search"
+        placeholder={`Find one of ${view.skills.length} skills and commands`}
+        aria-label="Filter skills"
+        value={filter}
+        autoFocus
+        onChange={(e) => setFilter(e.target.value)}
+      />
+      {visible.length === 0 ? (
+        <p className="new-job-note">No skill matches “{filter.trim()}”.</p>
+      ) : (
+        <ul className="start-list new-job-options" aria-label="Skills">
           {visible.map((skill) => (
             <li key={skill.name}>
               <button
-                className={props.selected?.name === skill.name ? 'skill on' : 'skill'}
+                className="start-row"
                 onClick={() => props.onSelect(skill)}
+                aria-pressed={props.selected?.name === skill.name}
+                title={skill.description}
               >
-                <span className="skill-name">/{skill.name}</span>
-                <span className="skill-desc">{skill.description}</span>
+                <span className="start-code">/{skill.name}</span>
+                <span className="start-title quiet">{skill.description}</span>
               </button>
             </li>
           ))}
-          {visible.length === 0 && <li className="muted">No match.</li>}
         </ul>
-      </div>
+      )}
     </div>
   )
 }

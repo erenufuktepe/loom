@@ -1,5 +1,6 @@
 /* VS Code "Dark Modern" colours and metrics. */
-:root {
+:root,
+[data-theme='modern'] {
   --bg: #1f1f1f;
   --panel: #181818;
   --panel-2: #2a2d2e;

@@ -4,7 +4,8 @@ import { pickerTitle, tabKey } from '../state/editors'
 import { errorText } from '../state/hosts'
 import { agentChoice, hostOfWorkspace } from '../state/picker'
 import { useLoom } from '../state/store'
-import { DesktopIcon, RefreshIcon, RemoteIcon } from './Icons'
+import { FolderOpenIcon, RefreshIcon, RemoteIcon } from './Icons'
+import { PageHead } from './Page'
 import { RemoteFolderBrowser } from './RemoteFolderBrowser'
 import { HostDot } from './StatusDot'
 
@@ -59,12 +60,12 @@ export function LocationPicker({ mode }: { mode: Mode }) {
   }
 
   return (
-    <div className="new-job location-picker">
-      <h2>{pickerTitle(mode)}</h2>
-      <p className="hint muted">
+    <div className="location-picker">
+      <PageHead title={pickerTitle(mode)} />
+      <p className="picker-intro">
         {mode === 'project'
           ? 'Pick the folder of one git repo.'
-          : 'Pick the folder that holds your repos: each git repo directly inside it becomes a project, and new ones show up as you add them.'}
+          : 'Pick the folder that holds your repos. Every git repo directly inside it shows up, new ones too.'}
       </p>
       {browsing ? (
         <RemoteFolderBrowser
@@ -87,12 +88,12 @@ export function LocationPicker({ mode }: { mode: Mode }) {
       ) : (
         <>
           <section className="picker-group">
-            <h3 className="picker-head">This computer</h3>
-            <button className="picker-row" onClick={() => void pickLocal()}>
-              <DesktopIcon />
-              <span className="picker-name">Choose a folder…</span>
+            <h2 className="picker-head">This computer</h2>
+            <button className="primary picker-choose" onClick={() => void pickLocal()}>
+              <FolderOpenIcon />
+              Choose a folder…
             </button>
-            {error && <p className="hint error-text">{error}</p>}
+            {error && <p className="picker-note error-text">{error}</p>}
           </section>
           <CoderWorkspaces onBrowse={setBrowsing} />
         </>
@@ -109,11 +110,12 @@ function CoderWorkspaces({ onBrowse }: { onBrowse: (browsing: Browsing) => void 
 
   return (
     <section className="picker-group">
-      <h3 className="picker-head">
+      <h2 className="picker-head">
         Coder workspaces
         <button
           className="icon-button"
           title="Look again"
+          aria-label="Look again"
           disabled={view.status === 'loading'}
           onClick={() => void loadCoderWorkspaces()}
         >
@@ -121,15 +123,15 @@ function CoderWorkspaces({ onBrowse }: { onBrowse: (browsing: Browsing) => void 
             <RefreshIcon size={14} />
           </span>
         </button>
-      </h3>
+      </h2>
       {view.status === 'error' ? (
-        <p className="hint error-text">{view.message}</p>
+        <p className="picker-note error-text">{view.message}</p>
       ) : coder && coder.state !== 'ready' ? (
-        <p className="hint muted">{coderProblem(coder)}</p>
+        <p className="picker-note">{coderProblem(coder)}</p>
       ) : !workspaces ? (
-        <p className="hint muted">Looking for your workspaces…</p>
+        <p className="picker-note">Looking for your workspaces…</p>
       ) : workspaces.length === 0 ? (
-        <p className="hint muted">You have no Coder workspaces.</p>
+        <p className="picker-note">You have no Coder workspaces.</p>
       ) : (
         <ul className="picker-list">
           {workspaces.map((workspace) => (
@@ -213,8 +215,10 @@ function WorkspaceRow({ workspace, onBrowse }: { workspace: CoderWorkspace; onBr
         <button className="picker-row" disabled={status !== 'running' || busy !== null} onClick={() => run('open')}>
           <RemoteIcon />
           <span className="picker-name">{workspace.workspace}</span>
-          <HostDot connection={WORKSPACE_DOT[status]} />
-          <span className="picker-state">{busy === 'opening' ? 'Opening…' : busy === 'starting' ? 'Starting…' : WORKSPACE_TEXT[status]}</span>
+          <span className="picker-state">
+            <HostDot connection={WORKSPACE_DOT[status]} />
+            {busy === 'opening' ? 'Opening…' : busy === 'starting' ? 'Starting…' : WORKSPACE_TEXT[status]}
+          </span>
         </button>
         {status === 'stopped' && (
           <button className="small" disabled={busy !== null} onClick={() => run('start')}>
@@ -237,7 +241,7 @@ function WorkspaceRow({ workspace, onBrowse }: { workspace: CoderWorkspace; onBr
           ))}
         </div>
       )}
-      {error && <p className="hint error-text">{error}</p>}
+      {error && <p className="picker-note error-text">{error}</p>}
     </li>
   )
 }

@@ -60,6 +60,16 @@ export function historyGroups(jobs: Job[], projects: Project[], filter: HistoryF
   return groups
 }
 
+/** The chips that fit a glance, the picked repo always among them, and the rest for a menu. */
+export function splitChips(chips: Project[], picked: string | null, room: number): { shown: Project[]; more: Project[] } {
+  // One over is shown too: a menu of one repo saves nothing.
+  if (chips.length <= room + 1) return { shown: chips, more: [] }
+  const first = chips.slice(0, room)
+  const chosen = chips.find((project) => project.id === picked)
+  const shown = !chosen || first.includes(chosen) ? first : [...first, chosen]
+  return { shown, more: chips.filter((project) => !shown.includes(project)) }
+}
+
 /** A chat found by what was said in it. */
 export interface FoundChat {
   job: Job

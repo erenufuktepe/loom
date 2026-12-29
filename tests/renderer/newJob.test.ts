@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { JiraCard, SkillInfo } from '@shared/models'
-import { cardInput, canStartJob, cardTitle, defaultBranch, offeredCards, startLabel } from '../../src/renderer/src/state/newJob'
+import { cardInput, cardTitle, defaultBranch, offeredCards, startBlocker, startLabel, startPlan } from '../../src/renderer/src/state/newJob'
 
 const card = (key: string, stage: JiraCard['stage']) =>
   ({ key, summary: 'Fix login', status: 'To Do', stage, type: null, priority: null, url: 'u' }) as JiraCard
@@ -36,21 +36,44 @@ describe('startLabel', () => {
   })
 })
 
-describe('canStartJob', () => {
-  const form = { hasInput: true, hasCard: true, isolate: true, repo: undefined, branch: 'fix' }
+describe('startBlocker', () => {
+  const form = { source: 'prompt' as const, hasInput: true, hasCard: true, isolate: true, repo: undefined, branch: 'fix' }
   const repo = { branch: 'main', changed: 0 }
 
   it('waits for the repo when a separate branch is asked for, so the job never lands in your checkout', () => {
-    expect(canStartJob(form)).toBe(false)
-    expect(canStartJob({ ...form, repo: { status: 'loading' } })).toBe(false)
-    expect(canStartJob({ ...form, repo: { status: 'ready', repo: null, failed: true } })).toBe(false)
-    expect(canStartJob({ ...form, repo: { status: 'ready', repo } })).toBe(true)
-    expect(canStartJob({ ...form, repo: { status: 'ready', repo }, branch: ' ' })).toBe(false)
+    expect(startBlocker(form)).toBe('Reading the repo…')
+    expect(startBlocker({ ...form, repo: { status: 'loading' } })).toBe('Reading the repo…')
+    expect(startBlocker({ ...form, repo: { status: 'ready', repo: null, failed: true } })).toBe("The repo can't be read")
+    expect(startBlocker({ ...form, repo: { status: 'ready', repo } })).toBeNull()
+    expect(startBlocker({ ...form, repo: { status: 'ready', repo }, branch: ' ' })).toBe('Name the branch')
   })
 
   it('needs no repo without a separate branch, or in a folder without git', () => {
-    expect(canStartJob({ ...form, isolate: false })).toBe(true)
-    expect(canStartJob({ ...form, repo: { status: 'ready', repo: null } })).toBe(true)
-    expect(canStartJob({ ...form, isolate: false, hasInput: false })).toBe(false)
+    expect(startBlocker({ ...form, isolate: false })).toBeNull()
+    expect(startBlocker({ ...form, repo: { status: 'ready', repo: null } })).toBeNull()
+  })
+
+  it('says what is missing: the card, the skill or the words', () => {
+    expect(startBlocker({ ...form, source: 'jira', hasCard: false, hasInput: false })).toBe('Pick a card first')
+    expect(startBlocker({ ...form, source: 'skill', hasInput: false })).toBe('Pick a skill first')
+    expect(startBlocker({ ...form, hasInput: false })).toBe('Say what Claude should do')
+  })
+})
+
+describe('startPlan', () => {
+  const ready = (changed: number) => ({ status: 'ready' as const, repo: { branch: 'main', changed } })
+
+  it('says whether your checkout is used, and what waits in it', () => {
+    expect(startPlan('demo', ready(0), false)).toBe('Works in your checkout of demo, on main.')
+    expect(startPlan('demo', ready(1), false)).toBe('Works in your checkout of demo, on main, with your 1 uncommitted file.')
+    expect(startPlan('demo', ready(3), true)).toBe(
+      'Works in a new copy of demo, on its own branch from main. Your checkout stays as it is.',
+    )
+  })
+
+  it('claims no branch for a folder without git or a repo not read yet', () => {
+    expect(startPlan('notes', { status: 'ready', repo: null }, true)).toContain("isn't a git repo")
+    expect(startPlan('demo', { status: 'loading' }, true)).toBe('Works in demo.')
+    expect(startPlan('demo', { status: 'ready', repo: null, failed: true }, false)).toBe('Works in demo.')
   })
 })

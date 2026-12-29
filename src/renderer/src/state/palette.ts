@@ -138,6 +138,15 @@ function matchItem(item: PaletteItem, words: string[]): { result: PaletteResult;
   return { result: { item, labelHits: [...labelHits], detailHits: [...detailHits] }, score: total }
 }
 
+/**
+ * Results under their group: the group of the best row first, and the ranking kept inside each. The first row stays the
+ * best match, so Enter picks the same one.
+ */
+export function groupResults(results: PaletteResult[]): PaletteResult[] {
+  const groups = [...new Set(results.map((result) => result.item.group))]
+  return groups.flatMap((group) => results.filter((result) => result.item.group === group))
+}
+
 /** Splits a text into runs of matched and other letters. */
 export function highlight(text: string, hits: number[]): { text: string; hit: boolean }[] {
   const matched = new Set(hits)

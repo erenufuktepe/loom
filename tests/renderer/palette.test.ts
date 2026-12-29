@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   fuzzyMatch,
+  groupResults,
   highlight,
   moveSelection,
   searchPalette,
@@ -15,6 +16,16 @@ const item = (label: string, fields: Partial<PaletteItem> = {}): PaletteItem => 
   ...fields,
 })
 const found = (items: PaletteItem[], query: string) => searchPalette(items, query).map((result) => result.item.label)
+
+it('groups results under the best one, keeping the ranking in each group', () => {
+  const items = [item('Report'), item('Repos', { group: 'Pages' }), item('Export report'), item('Theme: Realm', { group: 'Actions' })]
+  const ranked = searchPalette(items, 're')
+  const grouped = groupResults(ranked).map((result) => result.item)
+  expect(grouped[0]).toBe(ranked[0]!.item)
+  expect(new Set(grouped.map((row) => row.group)).size).toBe(3)
+  expect(grouped.filter((row, index) => row.group !== grouped[index - 1]?.group)).toHaveLength(3)
+  expect(grouped.filter((row) => row.group === 'Jobs').map((row) => row.label)).toEqual(['Report', 'Export report'])
+})
 
 describe('fuzzyMatch', () => {
   it('needs every letter, in order', () => {

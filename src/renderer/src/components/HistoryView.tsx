@@ -2,12 +2,18 @@ import { useEffect, useMemo, useRef, type CSSProperties, type KeyboardEvent } fr
 import type { ChatMatch, Job, Project } from '@shared/models'
 import { snippetParts, useChatSearch } from '../state/chatSearch'
 import { useFind } from '../state/find'
-import { foundChats, historyChips, historyGroups, projectDisplayName } from '../state/history'
+import { foundChats, historyChips, historyGroups, projectDisplayName, splitChips } from '../state/history'
+import { jobLabel } from '../state/jobLabel'
 import { projectColour } from '../state/projectColour'
 import { useLoom } from '../state/store'
 import { timeAgo } from '../state/timeAgo'
 import { useNow } from '../state/useNow'
+import { SearchIcon } from './Icons'
+import { EmptyState, PageHead } from './Page'
 import { StatusDot } from './StatusDot'
+
+/** Repo chips that show before the rest go in a menu. */
+const CHIPS = 6
 
 /** Chats: every job, newest first, found by title, repo, branch, Jira key or what was said, or narrowed to one repo. */
 export function HistoryView() {
@@ -18,6 +24,7 @@ export function HistoryView() {
   const focus = useLoom((s) => s.historyFocus)
   const setFilter = useLoom((s) => s.setHistoryFilter)
   const newChat = useLoom((s) => s.newChat)
+  const newGeneralChat = useLoom((s) => s.newGeneralChat)
   const openJob = useLoom((s) => s.openJob)
   const matches = useChatSearch((s) => s.matches)
   const searching = useChatSearch((s) => s.searching)
@@ -25,16 +32,11 @@ export function HistoryView() {
   const now = useNow(true, 60_000)
   const input = useRef<HTMLInputElement>(null)
   useEffect(() => input.current?.focus(), [focus])
-  const chips = useRef<HTMLDivElement>(null)
-  // A repo picked in the sidebar can be further down than the rows that show.
-  useEffect(() => {
-    chips.current?.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest' })
-  }, [filter.projectId])
-
   const listed = useMemo(() => [...projects, ...generalProjects], [projects, generalProjects])
   const allJobs = useMemo(() => Object.values(jobs), [jobs])
   const byId = useMemo(() => new Map(listed.map((project) => [project.id, project])), [listed])
   const repos = useMemo(() => historyChips(allJobs, listed, filter.projectId), [allJobs, listed, filter.projectId])
+  const { shown: chips, more } = splitChips(repos, filter.projectId, CHIPS)
   const groups = useMemo(() => historyGroups(allJobs, listed, filter, now), [allJobs, listed, filter, now])
   const found = useMemo(
     () => foundChats(matches, jobs, listed, filter.projectId, groups),
@@ -71,14 +73,49 @@ export function HistoryView() {
     stops[at + (event.key === 'ArrowDown' ? 1 : -1)]?.focus()
   }
 
+  const empty = () => {
+    const query = filter.query.trim()
+    if (!any) {
+      return (
+        <EmptyState title="No chats yet" action={<button className="primary" onClick={newGeneralChat}>New chat</button>}>
+          Every chat and job shows here, to find by its title, repo or what was said.
+        </EmptyState>
+      )
+    }
+    if (query) {
+      if (searching) return <EmptyState title="Searching the conversations…" />
+      return (
+        <EmptyState
+          title={`Nothing matches “${query}”`}
+          action={<button onClick={() => setFilter({ query: '', projectId: null })}>Show all chats</button>}
+        >
+          {chosen && `Only chats in ${projectDisplayName(chosen)} were searched.`}
+        </EmptyState>
+      )
+    }
+    const isRepo = chosen && projects.some((project) => project.id === chosen.id)
+    return (
+      <EmptyState
+        title={`No chats in ${projectDisplayName(chosen) || 'this repo'} yet`}
+        action={
+          isRepo && (
+            <button className="primary" onClick={() => newChat(chosen.id)}>
+              New chat in {projectDisplayName(chosen)}
+            </button>
+          )
+        }
+      />
+    )
+  }
+
   return (
     <section className="history" onKeyDown={onArrow}>
-      <header className="history-head">
-        <h2>Chats</h2>
+      <PageHead title="Chats" />
+      <div className="history-search">
+        <SearchIcon />
         <input
           ref={input}
           type="search"
-          className="history-search"
           placeholder="Search by title, repo, branch, Jira key or what was said"
           aria-label="Search chats"
           value={filter.query}
@@ -92,13 +129,13 @@ export function HistoryView() {
             }
           }}
         />
-      </header>
+      </div>
       {repos.length > 0 && (
-        <div ref={chips} className="history-chips" role="group" aria-label="Repo">
+        <div className="history-chips" role="group" aria-label="Repo">
           <button className="history-chip" aria-pressed={filter.projectId === null} onClick={() => setFilter({ projectId: null })}>
             All
           </button>
-          {repos.map((project) => (
+          {chips.map((project) => (
             <button
               key={project.id}
               className="history-chip"
@@ -111,12 +148,29 @@ export function HistoryView() {
               <span className="history-chip-name">{projectDisplayName(project)}</span>
             </button>
           ))}
+          {more.length > 0 && (
+            <select
+              className="history-more"
+              aria-label="More repos"
+              value=""
+              onChange={(event) => setFilter({ projectId: event.target.value })}
+            >
+              <option value="" hidden>
+                {more.length} more
+              </option>
+              {more.map((project) => (
+                <option key={project.id} value={project.id}>
+                  {projectDisplayName(project)}
+                </option>
+              ))}
+            </select>
+          )}
         </div>
       )}
       <div className="history-list">
         {groups.map((group) => (
           <section key={group.title} className="history-group">
-            <h3 className="app-group-title">{group.title}</h3>
+            <h2>{group.title}</h2>
             {group.jobs.map((job) => (
               <HistoryRow
                 key={job.id}
@@ -130,27 +184,14 @@ export function HistoryView() {
         ))}
         {found.length > 0 && (
           <section className="history-group">
-            <h3 className="app-group-title">In conversations</h3>
+            <h2>In conversations</h2>
             {found.map(({ job, match }) => (
               <HistoryRow key={job.id} job={job} project={byId.get(job.projectId)} now={now} match={match} onOpen={() => void openFound(match)} />
             ))}
           </section>
         )}
-        {searchError && <div className="muted history-empty">Couldn't search the conversations: {searchError}</div>}
-        {groups.length === 0 && found.length === 0 && !searchError && (
-          <div className="muted history-empty">
-            {!any
-              ? 'No chats yet. Start one with New chat.'
-              : filter.query.trim()
-                ? searching
-                  ? 'Searching the conversations…'
-                  : `Nothing matches "${filter.query.trim()}".`
-                : `No chats in ${projectDisplayName(chosen) || 'this repo'} yet.`}
-            {chosen && !filter.query.trim() && projects.some((project) => project.id === chosen.id) && (
-              <button onClick={() => newChat(chosen.id)}>New chat in {projectDisplayName(chosen)}</button>
-            )}
-          </div>
-        )}
+        {searchError && <p className="history-error">Couldn't search the conversations: {searchError}</p>}
+        {groups.length === 0 && found.length === 0 && !searchError && empty()}
       </div>
     </section>
   )
@@ -168,17 +209,25 @@ interface HistoryRowProps {
 function HistoryRow({ job, project, now, match, onOpen }: HistoryRowProps) {
   const where = job.jiraKey ?? job.worktree?.branch
   const when = new Date(job.updatedAt)
+  const label = jobLabel(job, undefined)
   return (
     <button
-      className={`history-row${match ? ' found' : ''}`}
+      className={`history-row${match ? ' found' : ''}${job.unread ? ' unread' : ''}`}
       style={{ '--repo-colour': projectColour(job.projectId) } as CSSProperties}
       onClick={onOpen}
       title={job.title}
     >
-      <StatusDot status={job.status} />
-      <span className="history-repo">{projectDisplayName(project)}</span>
       <span className="history-title">{job.title}</span>
-      {where && <span className="history-where">{where}</span>}
+      <span className="history-repo">
+        <span className="app-repo-swatch" aria-hidden />
+        <span className="history-chip-name">{projectDisplayName(project)}</span>
+      </span>
+      <span className="history-where">{where}</span>
+      <span className={`history-state ${job.status}`}>
+        {/* Finished and seen is the usual case: a dot there would only be noise. */}
+        {job.status !== 'idle' && <StatusDot status={job.status} title={label.line} />}
+        {job.unread && job.status === 'idle' ? 'new reply' : job.status === 'idle' && job.lastOutcome === 'done' ? '' : label.short}
+      </span>
       <span className="history-when" title={when.toLocaleString()}>
         {timeAgo(when.toISOString(), now)}
       </span>

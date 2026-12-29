@@ -69,7 +69,7 @@ export function houseInk(id: HouseId): string {
 }
 
 export function houseAction(house: House, selected: boolean): string {
-  return selected ? '✓ Your house' : `Join ${house.label}`
+  return selected ? 'Your house' : `Join ${house.label}`
 }
 
 export function hexAlpha(hex: string, alpha: number): string {

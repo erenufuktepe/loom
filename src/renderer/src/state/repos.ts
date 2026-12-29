@@ -1,4 +1,5 @@
-import type { Host, HostState, Job, Project, ProjectRoot } from '@shared/models'
+import type { Host, HostState, Job, KerberosStatus, KubeFolder, Project, ProjectRoot } from '@shared/models'
+import { showsKerberos, ticketLabel, type TicketLabel } from './kerberos'
 
 /** One machine on the Repos screen: its linked folders and its repos. */
 export interface MachineSection {
@@ -17,6 +18,44 @@ export function machineSections(projects: Project[], roots: ProjectRoot[], hosts
     projects: projects.filter((project) => project.hostId === hostId),
   })
   return [section(null, 'This computer'), ...hosts.map((host) => section(host.id, host.label))]
+}
+
+/** A linked folder with the repos found in it; `root` null: the repos added one by one. */
+export interface RepoGroup {
+  root: ProjectRoot | null
+  projects: Project[]
+}
+
+/** A machine's repos by the folder they come from, in the folders' order; ones added by themselves come last. */
+export function repoGroups({ roots, projects }: MachineSection): RepoGroup[] {
+  const linked = roots.map((root) => ({ root, projects: projects.filter((project) => project.rootId === root.id) }))
+  const alone = projects.filter((project) => !roots.some((root) => root.id === project.rootId))
+  return alone.length > 0 ? [...linked, { root: null, projects: alone }] : linked
+}
+
+/** What a folded machine tool says about itself; `attention` opens it. */
+export interface ToolLabel extends TicketLabel {
+  attention: boolean
+}
+
+/** Kerberos on a machine: it opens by itself only when a ticket Loom can renew is about to expire or has. */
+export function kerberosTool(status: KerberosStatus, now: number): ToolLabel {
+  if (!showsKerberos(status)) return { tone: 'muted', text: 'not set up', attention: false }
+  if (!status.ticket) return { tone: 'muted', text: 'not connected', attention: false }
+  const label = ticketLabel(status.ticket, now)
+  return { ...label, attention: status.principal !== null && (label.tone === 'warn' || label.tone === 'bad') }
+}
+
+/** Kubeconfigs on a machine: what its folders hold, or that something in them can't be read. */
+export function kubeTool(folders: KubeFolder[]): ToolLabel {
+  const label = (text: string, tone: ToolLabel['tone'] = 'muted') => ({ tone, text, attention: false })
+  if (folders.length === 0) return label('not set up')
+  if (folders.some((folder) => folder.error)) return label("can't read a folder", 'warn')
+  const files = folders.flatMap((folder) => folder.files ?? [])
+  if (files.some((file) => file.error)) return label("can't read a file", 'warn')
+  if (folders.every((folder) => folder.files === null)) return label('not connected')
+  const contexts = files.reduce((sum, file) => sum + file.contexts.length, 0)
+  return label(contexts === 1 ? '1 context' : `${contexts} contexts`)
 }
 
 export interface JobCount {

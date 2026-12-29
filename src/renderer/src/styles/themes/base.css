@@ -48,7 +48,8 @@ h2,
   display: flex;
   flex-direction: column;
   gap: 2px;
-  min-width: 190px;
+  width: max-content;
+  min-width: 220px;
   padding: 6px;
   border: 1px solid var(--line-strong);
   border-radius: 8px;
@@ -59,13 +60,21 @@ h2,
 
 .theme-house {
   position: fixed;
-  inset: 50% auto auto 50%;
-  transform: translate(-50%, -50%);
+  white-space: normal;
+  inset: 0;
   gap: 16px;
   width: min(900px, calc(100vw - 48px));
+  max-height: calc(100vh - 32px);
+  margin: auto;
+  overflow-y: auto;
   padding: 24px;
   border-radius: 12px;
-  box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.55), 0 20px 60px rgba(0, 0, 0, 0.6);
+  color: var(--text);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.6);
+}
+
+.theme-house::backdrop {
+  background: rgba(0, 0, 0, 0.55);
 }
 
 .theme-house h2 {
@@ -79,16 +88,12 @@ h2,
   min-width: 120px;
 }
 
-.theme-house:focus {
-  outline: none;
-}
-
 .theme-option {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 12px;
   width: 100%;
-  padding: 6px 8px;
+  padding: 5px 8px 5px 6px;
   border: 0;
   border-radius: 6px;
   background: transparent;
@@ -102,8 +107,37 @@ h2,
 }
 
 .theme-check {
-  width: 12px;
-  color: var(--accent);
+  width: 14px;
+  margin-left: auto;
+  color: var(--link);
+}
+
+/* A theme in small: its background, its headings' typeface and its accent, whichever theme is on. */
+.theme-preview {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 52px;
+  height: 30px;
+  padding: 0 7px;
+  border: 1px solid var(--line-strong);
+  border-radius: 5px;
+  background: var(--bg);
+  color: var(--text-strong);
+}
+
+.theme-preview-name {
+  font-family: var(--display);
+  font-size: 15px;
+  line-height: 1;
+}
+
+.theme-preview-accent {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--accent);
 }
 
 .theme-name {

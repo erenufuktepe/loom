@@ -2,7 +2,7 @@ import { useRef, useState } from 'react'
 import type { FolderListing, Host } from '@shared/models'
 import { errorText, needsStart } from '../state/hosts'
 import { useLoom } from '../state/store'
-import { FolderIcon } from './Icons'
+import { ArrowUpIcon, FolderIcon } from './Icons'
 import { StoppedBanner } from './StoppedBanner'
 
 interface Props {
@@ -58,13 +58,12 @@ export function RemoteFolderBrowser(props: Props) {
 
   return (
     <section className="picker-group folder-browser">
-      <h3 className="picker-head">
-        <button className="link" onClick={onBack}>
-          {props.backLabel ?? 'Coder workspaces'}
-        </button>
-        <span className="muted">›</span>
+      <h2 className="picker-head">
         {host.label}
-      </h3>
+        <button className="link" onClick={onBack}>
+          Back to {props.backLabel ?? 'Coder workspaces'}
+        </button>
+      </h2>
       <StoppedBanner hostId={host.id} onStarted={() => void open(listing?.path ?? null)} />
       {listing && (
         <>
@@ -83,8 +82,8 @@ export function RemoteFolderBrowser(props: Props) {
             {listing.parent && (
               <li>
                 <button className="picker-row" disabled={busy} onClick={() => void open(listing.parent)}>
-                  <FolderIcon />
-                  <span className="picker-name">..</span>
+                  <ArrowUpIcon />
+                  <span className="picker-name">Up one folder</span>
                 </button>
               </li>
             )}
@@ -96,11 +95,11 @@ export function RemoteFolderBrowser(props: Props) {
                 </button>
               </li>
             ))}
-            {listing.folders.length === 0 && <li className="hint muted">No folders here.</li>}
+            {listing.folders.length === 0 && <li className="picker-note">No folders here.</li>}
           </ul>
         </>
       )}
-      {error && !stopped && <p className="hint error-text">{error}</p>}
+      {error && !stopped && <p className="picker-note error-text">{error}</p>}
       <div className="row">
         <button className="primary" disabled={!listing || busy || stopped} onClick={() => listing && void use(listing.path)}>
           Use this folder

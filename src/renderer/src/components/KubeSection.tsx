@@ -101,7 +101,6 @@ export function KubeSection({ hostId }: { hostId: string | null }) {
   return (
     <div className="repos-kube">
       <div className="repos-kube-head">
-        <span className="repos-kerberos-label">Kubeconfigs</span>
         {folders.length === 0 && <span className="muted">Pick a folder that holds kubeconfigs, like ~/.kube.</span>}
         <span className="spacer" />
         {folders.length > 0 && !draft && (
@@ -112,7 +111,7 @@ export function KubeSection({ hostId }: { hostId: string | null }) {
             Add config
           </button>
         )}
-        <button className="ghost small" disabled={busy} onClick={() => void addFolder()}>
+        <button className={folders.length > 0 ? 'ghost small' : 'small'} disabled={busy} onClick={() => void addFolder()}>
           Add folder
         </button>
       </div>
@@ -187,7 +186,10 @@ export function KubeSection({ hostId }: { hostId: string | null }) {
             <button className="primary small" type="submit" disabled={busy || !draft.name.trim() || !draft.text.trim()}>
               {busy ? 'Saving…' : 'Save'}
             </button>
-            <button type="button" className="ghost small" onClick={() => {
+            <button
+              type="button"
+              className="ghost small"
+              onClick={() => {
                 setDraft(null)
                 setError(null)
               }}
@@ -210,10 +212,11 @@ function Folder(props: { folder: KubeFolder; onRemove: () => Promise<void>; onUp
   const { folder } = props
   return (
     <div className="repos-kube-folder">
-      <div className="repos-root">
-        <span className="repos-mono muted" title={folder.path}>
+      <div className="repos-folder-head">
+        <span className="repos-path" title={folder.path}>
           {folder.path}
         </span>
+        <span className="spacer" />
         <ConfirmButton
           label="Remove"
           confirmLabel="Stop watching?"
@@ -247,7 +250,9 @@ function KubeFileRow({ file, onUpdate }: { file: KubeFile; onUpdate: () => void 
           </span>
         )}
         <span className="spacer" />
-        <span className="muted">changed {timeAgo(new Date(file.mtimeMs).toISOString())}</span>
+        <span className="muted" title={new Date(file.mtimeMs).toLocaleString()}>
+          {timeAgo(new Date(file.mtimeMs).toISOString())}
+        </span>
         <button
           className="ghost small"
           onClick={(event) => {
@@ -260,8 +265,9 @@ function KubeFileRow({ file, onUpdate }: { file: KubeFile; onUpdate: () => void 
       </summary>
       <ul>
         {file.contexts.map((context) => (
-          <li key={context.name} className={context.name === file.currentContext ? 'current' : undefined}>
+          <li key={context.name}>
             <span className="repos-mono">{context.name}</span>
+            {context.name === file.currentContext && <span className="repos-kube-current">current</span>}
             {context.server && <span className="muted">{context.server}</span>}
             {context.namespace && <span className="muted">ns {context.namespace}</span>}
             <span className="muted">{context.auth}</span>

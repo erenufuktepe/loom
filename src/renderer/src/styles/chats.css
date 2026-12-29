@@ -1,69 +1,143 @@
-/* The empty chat's list of Claude Code chats started outside Loom. */
-.outside-open {
-  align-self: flex-start;
-  margin-top: 8px;
+/* The first screen of a chat: the message box high on the page, then things to start from. */
+.draft-page {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
 }
-.outside-sessions {
-  margin-top: 12px;
-  max-width: 720px;
-}
-.outside-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  color: var(--text-strong);
-  font-size: 12px;
-  font-weight: 600;
-}
-.outside-list {
-  margin: 4px 0 0;
-  padding: 0;
-  list-style: none;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-}
-.outside-list li + li {
-  border-top: 1px solid var(--line);
-}
-.outside-row {
+.draft-column {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
+  max-width: 772px;
+  margin: 0 auto;
+  padding: clamp(24px, 13vh, 150px) 26px 32px;
+}
+.draft-column h1 {
+  margin: 0 0 14px;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--text-strong);
+}
+.draft-repo {
+  white-space: nowrap;
+}
+.draft-repo .app-repo-swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin: 0 6px 1px 4px;
+}
+.draft-column .composer {
+  padding: 0;
+}
+/* Grows with a card's text, so what was filled in can be read. */
+.draft-column .composer-box textarea {
+  field-sizing: content;
+  min-height: 72px;
+  max-height: 40vh;
+}
+.draft-column .composer-error {
+  padding: 0 0 8px;
+}
+.draft-place {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+  min-height: 28px;
+  margin-top: 8px;
+  padding: 0 2px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.general-place {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.general-place select {
+  width: auto;
+  max-width: 260px;
+  padding: 3px 8px;
+  color: var(--text);
+}
+.draft-starts {
+  margin-inline: -10px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  margin-top: 28px;
+}
+.draft-starts h2 {
+  margin: 0 0 2px;
+  padding: 0 10px;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+/* Rows to start from: outside chats, skills, cards. Also under a repo on Repos. */
+.start-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+button.start-row {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
   width: 100%;
   padding: 6px 10px;
+  border: 0;
   background: none;
-  border: none;
-  border-radius: 0;
-  color: var(--text);
   text-align: left;
 }
-.outside-row:hover:not(:disabled) {
+button.start-row:hover:not(:disabled) {
   background: var(--hover);
 }
-.outside-title {
-  max-width: 100%;
+.start-title {
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  color: var(--text-strong);
 }
-.outside-meta {
+.start-title.quiet {
   color: var(--muted);
-  font-size: 11.5px;
 }
-
-/* General chat: where it runs, chosen before the first message. */
-.general-place {
-  display: flex;
+.start-code {
+  flex: none;
+  max-width: 50%;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
-  align-items: center;
-  gap: 6px;
-  margin-left: auto;
+  font-family: var(--mono);
   font-size: 12px;
 }
-
-.general-place select {
-  max-width: 260px;
+.start-meta {
+  flex: none;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--muted);
+}
+.start-note {
+  margin: 0;
+  padding: 6px 10px;
+  color: var(--muted);
+}
+.start-note.error-text,
+.start-note .error-text {
+  color: var(--failed);
+}
+button.start-more {
+  margin: 4px 10px 0;
+  font-size: 12px;
 }
 
 .home-subhead {
@@ -87,39 +161,51 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
-  padding: 22px 26px 0;
+  padding-top: 22px;
   animation: home-enter 0.25s ease-out;
+  container: history / inline-size;
 }
-.history-head {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-}
-.history-head h2 {
-  margin: 0;
-  font-size: 20px;
+/* The list scrolls at the window's edge, so each part keeps the page's margins itself. */
+.history > * {
+  padding-inline: max(26px, calc((100% - 1080px) / 2));
 }
 .history-search {
-  flex: 1;
-  max-width: 560px;
+  flex: none;
+  position: relative;
+}
+.history-search .icon {
+  position: absolute;
+  top: 50%;
+  margin-left: 11px;
+  transform: translateY(-50%);
+  color: var(--muted);
+  pointer-events: none;
+}
+.history-search input {
+  height: 36px;
+  padding: 0 12px 0 34px;
+  border-radius: 8px;
 }
 .history-chips {
   flex: none;
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  /* Three rows; more scroll, so the chats keep their room. */
-  max-height: 92px;
-  overflow-y: auto;
 }
 button.history-chip {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   max-width: 220px;
-  padding: 3px 10px;
+  height: 26px;
+  padding: 0 10px;
+  border-color: var(--line);
   border-radius: 999px;
+  background: transparent;
   font-size: 12px;
+}
+button.history-chip:hover {
+  background: var(--hover);
 }
 .history-chip-name {
   overflow: hidden;
@@ -127,81 +213,106 @@ button.history-chip {
   white-space: nowrap;
 }
 button.history-chip[aria-pressed='true'] {
+  border-color: var(--focus);
   background: var(--selected);
   color: var(--text-strong);
-  box-shadow: inset 0 0 0 1px var(--focus);
 }
-.history-list {
+.history-more {
+  width: auto;
+  height: 26px;
+  padding: 0 8px 0 10px;
+  border-color: var(--line);
+  border-radius: 999px;
+  background: transparent;
+  font-size: 12px;
+}
+.history > .history-list {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding-bottom: 20px;
-  max-width: 960px;
+  /* Less the rows' own padding, so their text lines up with the title. */
+  padding-inline: max(16px, calc((100% - 1080px) / 2 - 10px));
+  padding-bottom: 28px;
 }
-.history-group .app-group-title {
-  margin-top: 16px;
+.history-group + .history-group {
+  margin-top: 22px;
 }
+.history-group h2 {
+  margin: 4px 0 6px;
+  padding: 0 10px;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+/* Title, repo, branch or card, state, age: the same columns in every row. */
 button.history-row {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 168px 176px 78px 34px;
   align-items: center;
-  gap: 10px;
+  column-gap: 16px;
   width: 100%;
-  min-width: 0;
-  padding: 6px 10px;
+  min-height: 36px;
+  padding: 5px 10px;
   border: 0;
-  border-radius: 7px;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
   background: transparent;
-  box-shadow: inset 3px 0 0 var(--repo-colour);
   text-align: left;
 }
-button.history-row.found {
-  flex-wrap: wrap;
-  row-gap: 2px;
+button.history-row:last-of-type {
+  border-bottom: 1px solid var(--line);
 }
 button.history-row:hover {
   background: var(--hover);
 }
-.history-repo {
-  flex-shrink: 0;
-  max-width: 180px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-weight: 600;
-  color: var(--repo-colour);
-}
-.history-title {
-  flex: 1;
+.history-row > * {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.history-title {
   color: var(--text-strong);
 }
+.history-row.unread .history-title {
+  font-weight: 600;
+}
+.history-repo {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+}
 .history-where {
-  flex-shrink: 0;
-  max-width: 220px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   font-family: var(--mono);
   font-size: 11.5px;
   color: var(--muted);
 }
+.history-state {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.history-state.needs-approval {
+  color: var(--warn-text);
+}
+.history-state.running {
+  color: var(--running);
+}
+.history-state.failed {
+  color: var(--failed);
+}
 .history-when {
-  flex-shrink: 0;
-  width: 40px;
   text-align: right;
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--muted);
 }
 .history-snippet {
-  flex-basis: 100%;
-  min-width: 0;
-  padding-left: 18px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  grid-column: 1 / -1;
+  padding: 2px 0;
   font-size: 12px;
   color: var(--muted);
 }
@@ -210,10 +321,20 @@ button.history-row:hover {
   background: color-mix(in srgb, var(--accent) 40%, transparent);
   color: var(--text-strong);
 }
-.history-empty {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 12px 10px;
+.history-error {
+  margin: 14px 0 0;
+  color: var(--muted);
+}
+@container history (max-width: 760px) {
+  button.history-row {
+    grid-template-columns: minmax(0, 1fr) 132px 78px 34px;
+  }
+  .history-where {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .history {
+    animation: none;
+  }
 }

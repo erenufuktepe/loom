@@ -62,14 +62,14 @@ describe('HousePicker', () => {
     expect(count(html, 'tabindex="-1"')).toBe(3)
   })
 
-  it('shows each house name, traits, crest and a join button, and "✓ Your house" on the picked one', () => {
+  it('shows each house name, traits, crest and a join button, and "Your house" on the picked one', () => {
     const html = render('grove')
     for (const house of HOUSES) {
       expect(html).toContain(`>${house.label}</h2>`)
       expect(html).toContain(house.traits)
       expect(html).toContain(house.crest)
     }
-    expect(html).toContain('✓ Your house')
+    expect(html).toContain('Your house')
     expect(html).not.toContain('Join Grove')
     expect(html).toContain('Join Ember')
     expect(html).toContain('Join Tide')

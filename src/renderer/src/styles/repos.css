@@ -1,191 +1,286 @@
-/* Repos: your repos by machine, and a repo's outside chats. */
+/* Repos: your repos by machine and folder, and each machine's tools. */
 .repos {
   flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  padding: 22px 26px 0;
-  animation: home-enter 0.25s ease-out;
-  container: repos / inline-size;
-}
-
-.repos-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-}
-
-.repos-head h2 {
-  margin: 0;
-  font-size: 20px;
-}
-
-.repos-body {
-  flex: 1;
-  min-height: 0;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 360px;
-  grid-template-rows: minmax(0, 1fr);
-  gap: 22px;
-}
-
-/* Too narrow for two columns: the outside chats go under the repos. */
-@container repos (max-width: 820px) {
-  .repos-body {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: minmax(0, 1fr) auto;
-    gap: 12px;
-  }
-  .repos-aside {
-    max-height: 180px;
-    padding-bottom: 12px;
-  }
-}
-
-.repos-machines {
   min-height: 0;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 16px;
-  padding-bottom: 20px;
+  gap: 26px;
+  padding: 22px max(26px, calc((100% - 1080px) / 2)) 32px;
+  animation: home-enter 0.25s ease-out;
+  container: repos / inline-size;
 }
 
+/* Rows reach past the page's margin by their own padding, so their text lines up with the title. */
 .repos-machine {
-  /* Full height in the scrolling column: shrunk, its rows would be clipped instead of scrolled to. */
-  flex: none;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--panel);
-  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-inline: -10px;
 }
 
 .repos-machine-head {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 11px 14px;
-  border-bottom: 1px solid var(--line);
+  min-height: 28px;
+  padding: 0 6px 0 10px;
 }
 
-.repos-machine-name {
+.repos-machine-head h2 {
+  margin: 0;
+  font-size: 15px;
   font-weight: 600;
   color: var(--text-strong);
 }
 
+.repos-note {
+  margin: 0;
+  padding: 6px 10px;
+  color: var(--muted);
+}
+
+.repos-note.error-text {
+  color: var(--failed);
+}
+
+.repos-folder + .repos-folder {
+  margin-top: 10px;
+}
+
+.repos-folder-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 28px;
+  padding: 0 6px 0 10px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.repos-path,
 .repos-mono {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-family: var(--mono);
   font-size: 11.5px;
 }
 
-.repos-note {
+.repos-list {
   margin: 0;
-  padding: 12px 14px;
-  color: var(--muted);
+  padding: 0;
+  list-style: none;
 }
 
+.repos-list > li {
+  border-top: 1px solid var(--line);
+}
+
+.repos-list > li:last-child {
+  border-bottom: 1px solid var(--line);
+}
+
+/* The same columns in every row, so branches and counts line up down the page. */
 .repos-row {
-  display: flex;
+  position: relative;
+  display: grid;
+  grid-template-columns: 8px minmax(0, 1.2fr) minmax(0, 1fr) 88px 148px 24px;
   align-items: center;
   gap: 12px;
-  padding: 7px 14px;
-  border-bottom: 1px solid var(--line-soft);
-  transition: background 0.15s ease;
+  height: 40px;
+  padding: 0 6px 0 10px;
 }
 
-.repos-row > * {
-  flex: none;
-  white-space: nowrap;
-}
-
-.repos-row > .spacer {
-  flex: 1;
-}
-
-.repos-row > .repos-name,
-.repos-row > .repos-mono {
-  flex: 0 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-/* A short branch name stays whole beside a long repo name. */
-.repos-row > .repos-mono:not(:empty) {
-  min-width: 36px;
-}
-
-.repos-row:hover,
-.repos-row.on {
+.repos-row:hover {
   background: var(--hover);
 }
 
 .repos-swatch {
-  flex: none;
   width: 8px;
   height: 8px;
   border-radius: 2px;
   background: var(--repo);
 }
 
-.repos-name {
+button.repos-name {
+  min-width: 0;
   padding: 0;
   border: 0;
-  background: transparent;
+  background: none;
   color: var(--text-strong);
-  font-weight: 500;
+  font-weight: 600;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.repos-row.on .repos-name {
-  text-decoration: underline;
-  text-underline-offset: 3px;
+button.repos-name:hover:not(:disabled) {
+  background: none;
+}
+
+/* The whole row is the name's button; what's above it in the row has a z-index. */
+.repos-name::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
+button.repos-name:focus-visible {
+  outline: none;
+}
+
+.repos-name:focus-visible::after {
+  outline: 1px solid var(--focus);
+  outline-offset: -1px;
+}
+
+.repos-branch {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--muted);
+}
+
+.repos-dirty,
+.repos-jobs {
+  font-size: 12px;
+  text-align: right;
+  white-space: nowrap;
 }
 
 .repos-dirty {
-  font-size: 12px;
   color: var(--git-modified);
 }
 
-.repos-hidden {
-  display: block;
-  padding: 9px 14px;
+.repos-jobs {
+  grid-column: 5;
+  grid-row: 1;
+  color: var(--muted);
 }
 
-.repos-aside {
-  min-height: 0;
-  overflow-y: auto;
+.repos-working {
+  color: var(--running);
+}
+
+/* In the job count's place, so nothing moves when they show. */
+.repos-actions {
+  grid-column: 5;
+  grid-row: 1;
+  z-index: 1;
   display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding-bottom: 20px;
+  justify-content: flex-end;
+  gap: 6px;
+  opacity: 0;
 }
 
-.repos-aside h3 {
+.repos-row .row-menu-button {
+  z-index: 1;
+}
+
+.repos-row:is(:hover, :focus-within) .repos-actions {
+  opacity: 1;
+}
+
+.repos-row:is(:hover, :focus-within) .repos-jobs {
+  visibility: hidden;
+}
+
+.row-menu-button {
+  color: var(--muted);
+}
+
+.row-menu-button:hover:not(:disabled) {
+  color: var(--text-strong);
+}
+
+.row-menu {
+  position: absolute;
+  inset: auto;
+  position-area: block-end span-inline-start;
+  position-try-fallbacks: flip-block;
+  min-width: 190px;
+  margin: 4px 0;
+  padding: 4px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--card);
+  color: var(--text);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+}
+
+.row-menu button {
+  display: block;
+  width: 100%;
+  padding: 5px 10px;
+  border: 0;
+  background: none;
+  text-align: left;
+}
+
+.row-menu button:is(:hover, :focus-visible):not(:disabled) {
+  background: var(--selected);
+  outline: none;
+}
+
+.repos-outside {
+  max-width: 760px;
+  padding: 2px 10px 14px 30px;
+}
+
+.repos-outside-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.repos-outside h3 {
   margin: 0;
-  font-size: 14px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
 }
 
-.repos-aside p {
-  margin: 0;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .repos,
+@container repos (max-width: 700px) {
   .repos-row {
-    animation: none;
-    transition: none;
+    grid-template-columns: 8px minmax(0, 1.3fr) minmax(0, 1fr) 78px 148px 24px;
+    gap: 10px;
   }
 }
 
-.repos-machine-head .repos-mono {
-  min-width: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  direction: rtl;
-  text-align: left;
+@media (prefers-reduced-motion: reduce) {
+  .repos {
+    animation: none;
+  }
+}
+
+/* A machine's tools: a line each until opened. */
+.repos-tools {
+  margin-top: 4px;
+}
+
+button.repos-tool-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  padding: 0 10px 0 7px;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+button.repos-tool-head:hover:not(:disabled) {
+  background: none;
+  color: var(--text-strong);
+}
+
+.repos-tool-body {
+  padding: 2px 6px 10px 30px;
 }
 
 /* Kerberos per machine on Repos: set up once, then Renew runs kinit. */
@@ -194,16 +289,6 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 10px;
-  padding: 7px 14px;
-  border-bottom: 1px solid var(--line-soft);
-}
-
-.repos-kerberos-label {
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--muted);
 }
 
 .repos-kerberos input {
@@ -212,16 +297,12 @@
   min-width: 0;
   height: 28px;
   padding: 0 8px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: var(--panel);
-  color: var(--text-strong);
-  font: inherit;
 }
 
 .repos-kerberos-note {
   flex-basis: 100%;
   margin: 0;
+  max-width: 75ch;
   font-size: 12px;
 }
 
@@ -262,11 +343,6 @@
 }
 
 /* Kubeconfigs per machine on Repos. */
-.repos-kube {
-  padding: 7px 14px;
-  border-bottom: 1px solid var(--line-soft);
-}
-
 .repos-kube-head,
 .repos-kube-fields,
 .repos-kube-file > summary {
@@ -276,17 +352,13 @@
   gap: 10px;
 }
 
-.repos-kube .repos-root {
-  padding-left: 0;
-  padding-right: 0;
-}
-
-.repos-kube .repos-note {
-  padding-left: 0;
+.repos-kube :is(.repos-folder-head, .repos-note) {
+  padding: 0;
 }
 
 .repos-kube-file > summary {
-  padding: 4px 0 4px 12px;
+  padding: 4px 0;
+  border-radius: var(--radius);
   cursor: pointer;
   list-style: none;
 }
@@ -300,7 +372,7 @@
 }
 
 .repos-kube-file ul {
-  margin: 2px 0 6px 28px;
+  margin: 2px 0 6px 16px;
   padding: 0;
   list-style: none;
   font-size: 12px;
@@ -313,9 +385,8 @@
   padding: 2px 0;
 }
 
-.repos-kube-file li.current .repos-mono::after {
-  content: ' ●';
-  color: var(--ok);
+.repos-kube-current {
+  color: var(--ok-text);
 }
 
 .repos-kube-form {
@@ -325,25 +396,14 @@
   margin-top: 8px;
 }
 
-.repos-kube-form input:not([type='radio']),
-.repos-kube-form select,
-.repos-kube-form textarea {
+.repos-kube-form :is(input:not([type='radio']), select) {
   min-width: 0;
-  padding: 4px 8px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: var(--panel);
-  color: inherit;
-  font: inherit;
-}
-
-.repos-kube-form input:not([type='radio']) {
   flex: 1 1 180px;
   height: 28px;
+  padding: 0 8px;
 }
 
 .repos-kube-form textarea {
-  resize: vertical;
   font-family: var(--mono);
   font-size: 12px;
 }
@@ -361,6 +421,8 @@
   gap: 6px;
 }
 
-.repos-kube .folder-browser {
+.repos-kube-modes input {
+  width: auto;
   margin: 0;
+  accent-color: var(--accent);
 }

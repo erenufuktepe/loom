@@ -50,6 +50,32 @@ describe('getting around', () => {
     await heading('Repos').waitFor()
   })
 
+  it('offers to search the conversations when the palette finds nothing', async () => {
+    await press('ControlOrMeta+p')
+    await loom.page.keyboard.type('question 37')
+    await palette().getByRole('option', { name: 'Search conversations for “question 37”', selected: true }).waitFor()
+    await press('Enter')
+    await loom.page.locator('.history-row.found').waitFor()
+    await loom.page.getByRole('searchbox', { name: 'Search chats' }).fill('')
+    await press('ControlOrMeta+w')
+  })
+
+  it("opens a repo's chats from its row and menu on Repos", async () => {
+    await nav('Repos').click()
+    const row = loom.page.locator('.repos-row', { hasText: 'demo-app' })
+    await row.getByRole('button', { name: 'More for demo-app' }).click()
+    const items = loom.page.getByRole('menuitem')
+    await expect.poll(() => hasFocus(items.first())).toBe(true)
+    await press('ArrowDown')
+    await press('Enter')
+    await loom.page.getByRole('heading', { name: 'Started in a terminal or IDE' }).waitFor()
+    await loom.page.getByRole('button', { name: 'Close this list' }).click()
+    await row.getByRole('button', { name: 'New chat' }).click()
+    await loom.page.getByRole('heading', { name: 'New chat in demo-app' }).waitFor()
+    await press('ControlOrMeta+w')
+    await heading('Repos').waitFor()
+  })
+
   it('gives the focus back when the palette closes', async () => {
     await openJob(SHORT)
     await messageBox().click()

@@ -1,13 +1,11 @@
 import { useState, type FormEvent } from 'react'
 import { errorText } from '../state/hosts'
-import { ticketLabel } from '../state/kerberos'
 import { useLoom } from '../state/store'
 import { timeAgo } from '../state/timeAgo'
-import { useNow } from '../state/useNow'
 import { ConfirmButton } from './ConfirmButton'
 
 /**
- * Kerberos on one machine: set up once (principal and password, stored encrypted by the OS), then Renew runs kinit.
+ * Kerberos on one machine, under its line on Repos (which says how the ticket stands): set up once (principal and password, stored encrypted by the OS), then Renew runs kinit.
  * The password goes from here to main once and never comes back.
  */
 export function KerberosRow({ hostId }: { hostId: string | null }) {
@@ -20,7 +18,6 @@ export function KerberosRow({ hostId }: { hostId: string | null }) {
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const now = useNow(true, 30_000)
 
   const run = async (action: () => Promise<void>) => {
     setBusy(true)
@@ -48,7 +45,6 @@ export function KerberosRow({ hostId }: { hostId: string | null }) {
   if (editing) {
     return (
       <form className="repos-kerberos editing" onSubmit={(event) => void save(event)}>
-        <span className="repos-kerberos-label">Kerberos</span>
         <input
           value={principal}
           onChange={(event) => setPrincipal(event.target.value)}
@@ -88,21 +84,17 @@ export function KerberosRow({ hostId }: { hostId: string | null }) {
   }
 
   const ready = status.principal !== null && status.hasPassword
-  const label = status.ticket ? ticketLabel(status.ticket, now) : null
-  const renewed = status.renewedAt ? `renewed ${timeAgo(new Date(status.renewedAt).toISOString())}` : null
+  const age = status.renewedAt && timeAgo(new Date(status.renewedAt).toISOString())
+  const renewed = age && (age === 'now' ? 'renewed just now' : `renewed ${age} ago`)
   const who = status.principal ?? status.ticket?.principal
   return (
     <div className="repos-kerberos">
-      <span className="repos-kerberos-label">Kerberos</span>
       {who && <span>{who}</span>}
-      {label ? (
-        <span className={`kerberos-state tone-${label.tone}`} title={renewed ?? undefined}>
-          {label.text}
-        </span>
+      {ready ? (
+        renewed && <span className="muted">{renewed}</span>
       ) : (
-        <span className="muted">{renewed ?? 'connect to read its ticket'}</span>
+        <span className="muted">{who ? 'Store the password to renew here.' : 'Set up once, then renew the ticket with a click.'}</span>
       )}
-      {!ready && <span className="muted">· password not stored</span>}
       <span className="spacer" />
       {ready ? (
         <>
@@ -128,7 +120,7 @@ export function KerberosRow({ hostId }: { hostId: string | null }) {
         </>
       ) : (
         <button
-          className="ghost small"
+          className="small"
           onClick={() => {
             setPrincipal(who ?? '')
             setEditing(true)

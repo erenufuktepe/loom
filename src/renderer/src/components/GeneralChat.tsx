@@ -1,6 +1,8 @@
 import { useLoom } from '../state/store'
 import { defaultGeneralRoot, placeLabel } from '../state/general'
+import { useStart } from '../state/useStart'
 import { Composer } from './Composer'
+import { CardStarts, DraftPage } from './DraftChat'
 
 const LOOM_FOLDER = ''
 
@@ -14,42 +16,55 @@ export function GeneralChat() {
   const startGeneralChat = useLoom((s) => s.startGeneralChat)
   const choices = useLoom((s) => s.draftChoices)
   const setDraftChoices = useLoom((s) => s.setDraftChoices)
+  const showLocationPicker = useLoom((s) => s.showLocationPicker)
+  const { fill, focusKey } = useStart('general')
   const rootId = chosen === undefined ? defaultGeneralRoot(roots, hostStates) : chosen
   const hostLabel = (hostId: string) => hosts.find((host) => host.id === hostId)?.label
 
   return (
-    <section className="job-view">
-      <header className="job-head">
-        <h2>New chat</h2>
-        <label className="general-place">
-          <span className="muted">Runs in</span>
-          <select
-            value={rootId ?? LOOM_FOLDER}
-            onChange={(event) => setGeneralRoot(event.target.value === LOOM_FOLDER ? null : event.target.value)}
-          >
-            {roots.map((root) => (
-              <option key={root.id} value={root.id}>
-                {placeLabel(root, hostLabel)}
-              </option>
-            ))}
-            <option value={LOOM_FOLDER}>Loom's folder · this computer</option>
-          </select>
-        </label>
-      </header>
-      <div className="transcript draft-chat">
-        <p className="muted">
-          Ask about any repo, a bug, or plan a Jira card. Claude can also start jobs in your repos, each on its own
-          branch, after you approve; they show in the sidebar, where you can open and continue them.
-        </p>
-      </div>
-      <Composer
-        onSend={startGeneralChat}
-        placeholder="Message Claude… (Enter to send, Shift+Enter for a new line)"
-        autoFocus
-        choices={choices}
-        models={undefined}
-        onChoices={setDraftChoices}
-      />
-    </section>
+    <DraftPage
+      title="New chat"
+      place={
+        roots.length === 0 ? (
+          <span>
+            Claude can't see your repos yet.{' '}
+            <button className="link" onClick={() => showLocationPicker('root')}>
+              Link the folder that holds them
+            </button>
+          </span>
+        ) : (
+          <>
+            <label className="general-place">
+              Runs in
+              <select
+                value={rootId ?? LOOM_FOLDER}
+                onChange={(event) => setGeneralRoot(event.target.value === LOOM_FOLDER ? null : event.target.value)}
+              >
+                {roots.map((root) => (
+                  <option key={root.id} value={root.id}>
+                    {placeLabel(root, hostLabel)}
+                  </option>
+                ))}
+                <option value={LOOM_FOLDER}>Loom's folder · this computer</option>
+              </select>
+            </label>
+            <span>Ask about any repo. Claude can start jobs in them too, after you approve.</span>
+          </>
+        )
+      }
+      composer={
+        <Composer
+          onSend={startGeneralChat}
+          placeholder="Message Claude… (Enter to send, Shift+Enter for a new line)"
+          autoFocus
+          focusKey={focusKey}
+          choices={choices}
+          models={undefined}
+          onChoices={setDraftChoices}
+        />
+      }
+    >
+      <CardStarts projectId={null} onPick={fill} />
+    </DraftPage>
   )
 }

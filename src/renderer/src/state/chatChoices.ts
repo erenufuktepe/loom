@@ -20,10 +20,10 @@ export function withModel(choices: ChatChoices, model: string | null, models: Mo
   return { ...choices, model, effort }
 }
 
-/** What the Model dropdown shows: `Default` for null, the raw id for a model the machine doesn't list. */
+/** What the Model dropdown shows: `Default` for null; for a model not listed (yet), its alias as a name or its raw id. */
 export function modelLabel(models: ModelOption[], value: string | null): string {
   if (value === null) return 'Default'
-  return models.find((option) => option.value === value)?.displayName ?? value
+  return models.find((option) => option.value === value)?.displayName ?? (/^[a-z]+$/.test(value) ? value[0]!.toUpperCase() + value.slice(1) : value)
 }
 
 export const isDefaultModel = (option: ModelOption) => option.value === DEFAULT_MODEL

@@ -239,3 +239,29 @@ export const ChatsIcon = (p: Props) => (
     <path d="M5 5h14a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-7l-4.5 4v-4H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z" />
   </Icon>
 )
+
+export const MoreIcon = (p: Props) => (
+  <Icon {...p}>
+    <path d="M5.5 12h.01M12 12h.01M18.5 12h.01" strokeWidth={2.6} />
+  </Icon>
+)
+
+export const StopIcon = (p: Props) => (
+  <Icon {...p}>
+    <rect x="6" y="6" width="12" height="12" rx="1.5" />
+  </Icon>
+)
+
+export const PaletteIcon = (p: Props) => (
+  <Icon {...p}>
+    <path d="M12 3a9 9 0 1 0 0 18c1.1 0 1.6-.8 1.6-1.6 0-1.2-1-1.6-1-2.6 0-1 .8-1.8 1.8-1.8H17a4 4 0 0 0 4-4C21 6.6 17 3 12 3z" />
+    <path d="M7.5 11h.01M10 7h.01M15 7h.01" strokeWidth={2.4} />
+  </Icon>
+)
+
+export const KeyboardIcon = (p: Props) => (
+  <Icon {...p}>
+    <rect x="2.5" y="6" width="19" height="12" rx="1.5" />
+    <path d="M6.5 10h.01M10 10h.01M14 10h.01M17.5 10h.01M8 14h8" />
+  </Icon>
+)

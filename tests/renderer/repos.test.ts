@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { Host, HostState, Job, Project, ProjectRoot } from '@shared/models'
-import { jobCounts, machineSections, machineState, readable } from '../../src/renderer/src/state/repos'
+import type { Host, HostState, Job, KerberosStatus, KubeFolder, Project, ProjectRoot } from '@shared/models'
+import { jobCounts, kerberosTool, kubeTool, machineSections, machineState, readable, repoGroups } from '../../src/renderer/src/state/repos'
 
 const project = (id: string, hostId: string | null) => ({ id, name: id, hostId }) as Project
 const root = (id: string, hostId: string | null) => ({ id, name: id, path: `/${id}`, hiddenCount: 0, hostId }) as ProjectRoot
@@ -51,4 +51,48 @@ it("counts each repo's jobs and the ones still working", () => {
   const job = (projectId: string, status: Job['status']) => ({ projectId, status }) as Job
   const counts = jobCounts([job('a', 'idle'), job('a', 'queued'), job('a', 'needs-approval'), job('b', 'failed')])
   expect(Object.fromEntries(counts)).toEqual({ a: { jobs: 3, working: 2 }, b: { jobs: 1, working: 0 } })
+})
+
+it('groups repos by linked folder, an empty one included, then the ones added one by one', () => {
+  const inRoot = (id: string, rootId: string | null) => ({ ...project(id, null), rootId })
+  const roots = [root('r1', null), root('r2', null)]
+  const groups = repoGroups({ hostId: null, name: 'x', roots, projects: [inRoot('a', 'r1'), inRoot('b', null), inRoot('c', 'gone')] })
+  expect(groups.map((group) => [group.root?.id ?? null, group.projects.map((p) => p.id)])).toEqual([
+    ['r1', ['a']],
+    ['r2', []],
+    [null, ['b', 'c']],
+  ])
+})
+
+describe('kerberosTool', () => {
+  const now = 1_000_000_000
+  const status = (principal: string | null, left: number | null): KerberosStatus => ({
+    principal,
+    hasPassword: principal !== null,
+    renewedAt: null,
+    ticket: left === null ? null : { state: 'valid', principal: 'me@X', expiresAt: now + left },
+  })
+
+  it('opens only for a ticket Loom can renew that is about to go', () => {
+    expect(kerberosTool(status('me@X', 5 * 60_000), now)).toMatchObject({ tone: 'warn', attention: true })
+    expect(kerberosTool(status('me@X', -1000), now)).toMatchObject({ tone: 'bad', attention: true })
+    expect(kerberosTool(status('me@X', 5 * 3_600_000), now)).toMatchObject({ tone: 'ok', attention: false })
+    expect(kerberosTool(status(null, 5 * 60_000), now)).toMatchObject({ tone: 'warn', attention: false })
+  })
+
+  it('says when it is not set up, or its machine not connected', () => {
+    expect(kerberosTool(status(null, null), now).text).toBe('not set up')
+    expect(kerberosTool(status('me@X', null), now).text).toBe('not connected')
+  })
+})
+
+it('sums up kubeconfigs, or says what could not be read', () => {
+  const file = (contexts: number, error: string | null = null) => ({ contexts: Array.from({ length: contexts }, () => ({})), error })
+  const folder = (files: unknown[] | null, error: string | null = null) => ({ path: '/k', files, error }) as KubeFolder
+  expect(kubeTool([]).text).toBe('not set up')
+  expect(kubeTool([folder(null)]).text).toBe('not connected')
+  expect(kubeTool([folder([file(1)])]).text).toBe('1 context')
+  expect(kubeTool([folder([file(2), file(1)])]).text).toBe('3 contexts')
+  expect(kubeTool([folder([file(2), file(0, 'bad YAML')])])).toMatchObject({ tone: 'warn', text: "can't read a file" })
+  expect(kubeTool([folder([], 'gone')])).toMatchObject({ tone: 'warn', text: "can't read a folder" })
 })

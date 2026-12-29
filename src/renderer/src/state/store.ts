@@ -1698,6 +1698,15 @@ function showTab(set: Setter, get: () => LoomState, tab: EditorTab): void {
   // A conversation's Model dropdown lists what its project's machine offers.
   const projectId = tab.kind === 'job' ? get().jobs[tab.jobId]?.projectId : tab.kind === 'chat' ? tab.projectId : undefined
   if (projectId) void get().loadModels(projectId)
+  if (tab.kind === 'chat') loadStarts(get, tab.projectId)
+}
+
+/** What an empty chat offers to start from. The skills come with the models; outside chats never connect to a workspace. */
+function loadStarts(get: () => LoomState, projectId: string): void {
+  const { hostStates, outsideSessions, loadSkills, loadOutsideSessions } = get()
+  void loadSkills(projectId)
+  const listed = outsideSessions[projectId]?.status === 'ok'
+  if (!listed && readable(projectById(get(), projectId)?.hostId ?? null, hostStates)) void loadOutsideSessions(projectId)
 }
 
 /** Reads the list a job's Work pane shows, unless it has it; a general chat has no Work pane. */

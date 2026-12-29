@@ -52,9 +52,9 @@ describe('isHouseId', () => {
 })
 
 describe('labels and colours', () => {
-  it('reads "Join <name>" or "✓ Your house"', () => {
+  it('reads "Join <name>" or "Your house"', () => {
     expect(houseAction(houseById('grove'), false)).toBe('Join Grove')
-    expect(houseAction(houseById('grove'), true)).toBe('✓ Your house')
+    expect(houseAction(houseById('grove'), true)).toBe('Your house')
   })
 
   it('uses dark ink on the yellow house only', () => {

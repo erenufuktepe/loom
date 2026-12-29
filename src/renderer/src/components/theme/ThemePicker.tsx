@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
 import { THEMES, useTheme, type ThemeId } from '../../state/theme'
+import { CheckIcon, PaletteIcon } from '../Icons'
 import { HousePicker } from './spell/HousePicker'
 
 type Open = 'none' | 'menu' | 'house'
@@ -16,7 +17,7 @@ export function ThemePicker() {
 
   useEffect(() => {
     if (open === 'none') return
-    const away = (event: MouseEvent) => {
+    const away = (event: globalThis.MouseEvent) => {
       if (!root.current?.contains(event.target as Node)) setOpen('none')
     }
     document.addEventListener('mousedown', away)
@@ -57,7 +58,7 @@ export function ThemePicker() {
         aria-haspopup="menu"
         aria-expanded={open === 'menu'}
       >
-        <PaletteIcon />
+        <PaletteIcon size={14} />
       </button>
       {open === 'menu' && (
         <div className="theme-menu" role="menu" aria-label="Theme">
@@ -70,43 +71,54 @@ export function ThemePicker() {
               autoFocus={option.id === theme}
               onClick={() => pick(option.id)}
             >
-              <span className="theme-check" aria-hidden>
-                {option.id === theme ? '✓' : ''}
+              {/* The attributes bring the theme's own variables, so the preview can't go out of date. */}
+              <span
+                className="theme-preview"
+                data-theme={option.id}
+                data-house={option.id === 'spell' ? house : undefined}
+                aria-hidden
+              >
+                <span className="theme-preview-name">Aa</span>
+                <span className="theme-preview-accent" />
               </span>
               <span className="theme-name">{option.label}</span>
+              <span className="theme-check">{option.id === theme && <CheckIcon size={14} />}</span>
             </button>
           ))}
           {theme === 'spell' && (
             <button role="menuitem" className="theme-option" onClick={() => setOpen('house')}>
-              <span className="theme-check" aria-hidden />
-              <span className="theme-name">House…</span>
+              <span className="theme-name">Choose a house…</span>
             </button>
           )}
         </div>
       )}
       {open === 'house' && (
-        <div className="theme-house" role="dialog" aria-label="Pick a house" tabIndex={-1} ref={focusOnMount}>
+        <dialog
+          ref={showModal}
+          className="theme-house"
+          aria-label="Choose your house"
+          onCancel={(event) => {
+            event.preventDefault()
+            close()
+          }}
+          // The padding is the dialog's too, so a click counts as outside only past its edges.
+          onMouseDown={(event) => event.target === event.currentTarget && outside(event) && close()}
+        >
           <h2>Choose your house</h2>
           <HousePicker value={house} onChange={setHouse} />
           <button className="primary" onClick={close}>
             Done
           </button>
-        </div>
+        </dialog>
       )}
     </div>
   )
 }
 
-function PaletteIcon() {
-  return (
-    <svg width={14} height={14} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.6} aria-hidden>
-      <path d="M12 3a9 9 0 1 0 0 18c1.1 0 1.6-.8 1.6-1.6 0-1.2-1-1.6-1-2.6 0-1 .8-1.8 1.8-1.8H17a4 4 0 0 0 4-4C21 6.6 17 3 12 3z" />
-      <circle cx="7.5" cy="11" r="1.2" />
-      <circle cx="10" cy="7" r="1.2" />
-      <circle cx="15" cy="7" r="1.2" />
-    </svg>
-  )
+function outside({ clientX: x, clientY: y, currentTarget }: MouseEvent<HTMLElement>): boolean {
+  const box = currentTarget.getBoundingClientRect()
+  return x < box.left || x > box.right || y < box.top || y > box.bottom
 }
 
-// Stable, so React calls it only when the dialog mounts.
-const focusOnMount = (el: HTMLElement | null) => el?.focus()
+// Stable, so React calls it only when the dialog mounts. The picked house gets the focus.
+const showModal = (dialog: HTMLDialogElement | null) => dialog?.showModal()

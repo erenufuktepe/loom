@@ -173,7 +173,7 @@ function actionItems(state: LoomState, theme: ThemeId, now: number): PaletteItem
     items.push(action('refresh-jira', 'Refresh Jira cards', () => void store().loadJiraCards(true), { keywords: 'board reload' }))
   }
   items.push(
-    action('add-project', 'Add a project folder…', () => store().showLocationPicker('project'), { keywords: 'repo' }),
+    action('add-project', 'Add a repo…', () => store().showLocationPicker('project'), { keywords: 'project folder' }),
     action('link-root', 'Link a folder of repos…', () => store().showLocationPicker('root'), { keywords: 'projects' }),
   )
   for (const option of THEMES) {
@@ -204,4 +204,18 @@ function repoItems(state: LoomState): PaletteItem[] {
       },
     ]
   })
+}
+
+/** The palette's one row when nothing matches: the same words, looked for in what was said. */
+export function searchChatsItem(query: string): PaletteItem {
+  return {
+    id: 'action:search-chats',
+    group: 'Actions',
+    label: `Search conversations for “${query}”`,
+    shortcut: 'chats',
+    run: () => {
+      store().showHistory()
+      store().setHistoryFilter({ query, projectId: null })
+    },
+  }
 }

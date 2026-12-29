@@ -6,6 +6,7 @@ import {
   historyGroups,
   historyRepos,
   projectDisplayName,
+  splitChips,
   type HistoryFilter,
 } from '../../src/renderer/src/state/history'
 import { fakeJob } from '../fixtures'
@@ -125,6 +126,24 @@ describe('historyChips', () => {
   it('lists repos with jobs as historyRepos does when there are several', () => {
     const more = [...jobs, fakeJob('b', { projectId: 'p2', updatedAt: 9 })]
     expect(historyChips(more, [p1, p2], null)).toEqual([p2, p1])
+  })
+})
+
+describe('splitChips', () => {
+  const chips = ['a', 'b', 'c', 'd', 'e'].map((id) => project(id))
+  const split = (picked: string | null, room: number) => {
+    const { shown, more } = splitChips(chips, picked, room)
+    return [shown.map((p) => p.id).join(''), more.map((p) => p.id).join('')]
+  }
+
+  it('puts the repos past the room in the menu, unless only one is left', () => {
+    expect(split(null, 3)).toEqual(['abc', 'de'])
+    expect(split(null, 4)).toEqual(['abcde', ''])
+  })
+
+  it('always shows the picked repo as a chip', () => {
+    expect(split('e', 3)).toEqual(['abce', 'd'])
+    expect(split('b', 3)).toEqual(['abc', 'de'])
   })
 })
 

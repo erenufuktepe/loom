@@ -44,7 +44,7 @@ export function tabKey(tab: EditorTab): string {
 
 /** The location picker's heading and tab name. */
 export function pickerTitle(mode: 'project' | 'root'): string {
-  return mode === 'project' ? 'Add a project' : 'Link a folder of repos'
+  return mode === 'project' ? 'Add a repo' : 'Link a folder of repos'
 }
 
 export function tabScope(tab: EditorTab): CompareScope | null {

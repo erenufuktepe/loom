@@ -62,6 +62,7 @@ describe('modelLabel', () => {
     expect(modelLabel(models, null)).toBe('Default')
     expect(modelLabel(models, 'opus')).toBe('Opus')
     expect(modelLabel(models, 'claude-old-1')).toBe('claude-old-1')
+    expect(modelLabel([], 'opus')).toBe('Opus')
   })
 })
 

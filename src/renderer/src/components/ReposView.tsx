@@ -1,209 +1,304 @@
-import { useMemo, useState, type CSSProperties } from 'react'
+import { useMemo, useState, type CSSProperties, type ReactNode } from 'react'
 import type { Project } from '@shared/models'
-import { jobCounts, machineSections, machineState, readable, type JobCount, type MachineSection } from '../state/repos'
+import { errorText } from '../state/hosts'
+import {
+  jobCounts,
+  kerberosTool,
+  kubeTool,
+  machineSections,
+  machineState,
+  readable,
+  repoGroups,
+  type JobCount,
+  type MachineSection,
+  type RepoGroup,
+  type ToolLabel,
+} from '../state/repos'
 import { projectColour } from '../state/projectColour'
 import { useLoom } from '../state/store'
-import { ConfirmButton } from './ConfirmButton'
-import { OutsideSessions } from './DraftChat'
+import { useNow } from '../state/useNow'
+import { BranchIcon, ChevronIcon, CloseIcon, RefreshIcon } from './Icons'
 import { KerberosRow } from './KerberosRow'
 import { KubeSection } from './KubeSection'
+import { OutsideSessions } from './OutsideSessions'
+import { EmptyState, PageHead } from './Page'
+import { RowMenu, RowMenuItem } from './RowMenu'
 import { HostDot } from './StatusDot'
 
-/** Your repos by machine, with their branch, uncommitted files and jobs; beside them, a repo's outside chats. */
+/** Your repos by machine and folder, with their branch, uncommitted files and jobs; each machine's tools under them. */
 export function ReposView() {
   const projects = useLoom((s) => s.projects)
   const roots = useLoom((s) => s.roots)
   const hosts = useLoom((s) => s.hosts)
   const showLocationPicker = useLoom((s) => s.showLocationPicker)
   const refreshRepos = useLoom((s) => s.refreshRepos)
-  const loadOutsideSessions = useLoom((s) => s.loadOutsideSessions)
-  const [selected, setSelected] = useState<string | null>(null)
   const jobs = useLoom((s) => s.jobs)
   const counts = useMemo(() => jobCounts(Object.values(jobs)), [jobs])
   const sections = machineSections(projects, roots, hosts)
-  const chosen = projects.find((project) => project.id === selected) ?? null
-
-  const select = (project: Project) => {
-    setSelected(project.id)
-    void loadOutsideSessions(project.id)
-  }
+  const none = projects.length === 0 && roots.length === 0 && hosts.length === 0
+  const add = (
+    <>
+      <button onClick={() => showLocationPicker('project')}>Add a repo</button>
+      <button className={none ? 'primary' : undefined} onClick={() => showLocationPicker('root')}>
+        Link a folder of repos
+      </button>
+    </>
+  )
 
   return (
     <section className="repos">
-      <header className="repos-head">
-        <h2>Repos</h2>
-        <span className="muted">Found in your linked folders. New repos show up on their own.</span>
-        <span className="spacer" />
-        <button
-          className="ghost"
-          onClick={refreshRepos}
-          title="Read branches and changes again"
-          aria-label="Read branches and changes again"
-        >
-          ↻
-        </button>
-        <button onClick={() => showLocationPicker('root')}>Link a folder of repos</button>
-        <button onClick={() => showLocationPicker('project')}>Add a repo</button>
-      </header>
-      <div className="repos-body">
-        <div className="repos-machines">
-          {sections.map((section) => (
-            <Machine key={section.hostId ?? 'local'} section={section} counts={counts} selected={selected} onSelect={select} />
-          ))}
-        </div>
-        <aside className="repos-aside">
-          <h3>Chats started outside Loom</h3>
-          {chosen ? (
-            <>
-              <p className="muted">
-                Claude Code sessions in <span className="repos-mono">{chosen.name}</span>. Continue one here.
-              </p>
-              <OutsideSessions key={chosen.id} projectId={chosen.id} />
-            </>
-          ) : (
-            <p className="muted">Pick a repo to see the Claude Code chats you started in it from a terminal or an IDE.</p>
-          )}
-        </aside>
-      </div>
+      <PageHead title="Repos">
+        {!none && (
+          <>
+            <button
+              className="icon-button"
+              onClick={refreshRepos}
+              title="Read branches and changes again"
+              aria-label="Read branches and changes again"
+            >
+              <RefreshIcon />
+            </button>
+            {add}
+          </>
+        )}
+      </PageHead>
+      {none && (
+        <EmptyState title="No repos yet" action={add}>
+          Link the folder that holds your repos and each one shows up here, new ones too. Or add a single repo.
+        </EmptyState>
+      )}
+      {sections.map((section) => (
+        <Machine key={section.hostId ?? 'local'} section={section} counts={counts} bare={none} />
+      ))}
     </section>
   )
 }
 
-function Machine(props: {
-  section: MachineSection
-  counts: Map<string, JobCount>
-  selected: string | null
-  onSelect: (project: Project) => void
-}) {
-  const { section } = props
+/** `bare`: nothing added yet, so only the machine's tools show. */
+function Machine({ section, counts, bare }: { section: MachineSection; counts: Map<string, JobCount>; bare: boolean }) {
   const hostStates = useLoom((s) => s.hostStates)
   const startHost = useLoom((s) => s.startHost)
-  const showHiddenProjects = useLoom((s) => s.showHiddenProjects)
-  const unlinkRoot = useLoom((s) => s.unlinkRoot)
   const removeHost = useLoom((s) => s.removeHost)
   const [error, setError] = useState<string | null>(null)
-  const connection = section.hostId === null ? 'connected' : (hostStates[section.hostId]?.connection ?? 'idle')
+  const { hostId, name } = section
+  const connection = hostId === null ? 'connected' : (hostStates[hostId]?.connection ?? 'idle')
   const stopped = connection === 'stopped'
-  const hostId = section.hostId
+  const groups = repoGroups(section)
+  const fail = (reason: unknown) => setError(errorText(reason))
 
   return (
-    <section className="repos-machine">
-      <header className="repos-machine-head">
-        <HostDot connection={connection} />
-        <span className="repos-machine-name">{section.name}</span>
-        <span className="spacer" />
-        <span className="muted">{machineState(section, hostStates)}</span>
-        {stopped && hostId && (
-          <button className="primary" onClick={() => void startHost(hostId)}>
-            Start workspace
-          </button>
-        )}
-        {hostId && (
-          <ConfirmButton
-            label="Remove"
-            confirmLabel="Remove workspace?"
-            title="Remove this workspace from Loom (remove its repos and linked folders first)"
-            className="ghost small"
-            onConfirm={() => {
-              setError(null)
-              return removeHost(hostId).catch((reason: unknown) => setError(String(reason instanceof Error ? reason.message : reason)))
-            }}
-          />
-        )}
-      </header>
-      {error && <p className="repos-note error-text">{error}</p>}
-      <KerberosRow hostId={hostId} />
-      <KubeSection hostId={hostId} />
-      {section.roots.map((root) => (
-        <div key={root.id} className="repos-root">
-          <span className="repos-mono muted" title={root.path}>
-            {root.path}
-          </span>
-          <ConfirmButton
-            label="Unlink"
-            confirmLabel="Unlink folder?"
-            title={`Stop showing the repos in ${root.path} (repos with jobs stay)`}
-            className="ghost small"
-            onConfirm={() => unlinkRoot(root.id)}
-          />
-        </div>
-      ))}
+    <section className="repos-machine" aria-label={name}>
+      {!bare && (
+        <header className="repos-machine-head">
+          <HostDot connection={connection} />
+          <h2>{name}</h2>
+          <span className="muted">{machineState(section, hostStates)}</span>
+          <span className="spacer" />
+          {stopped && hostId && (
+            <button className="primary" onClick={() => void startHost(hostId)}>
+              Start workspace
+            </button>
+          )}
+          {hostId && (
+            <RowMenu label={`More for ${name}`}>
+              <RowMenuItem
+                label="Remove workspace"
+                confirm="Click again to remove"
+                title="Remove this workspace from Loom (remove its repos and linked folders first)"
+                onPick={() => {
+                  setError(null)
+                  removeHost(hostId).catch(fail)
+                }}
+              />
+            </RowMenu>
+          )}
+        </header>
+      )}
+      {error && (
+        <p className="repos-note error-text" role="alert">
+          {error}
+        </p>
+      )}
       {stopped && <p className="repos-note">Stopped. Loom never starts a workspace without you.</p>}
-      {section.projects.length === 0 && !stopped && <p className="repos-note">No repos here yet.</p>}
-      {section.projects.map((project) => (
-        <RepoRow
-          key={project.id}
-          project={project}
-          count={props.counts.get(project.id)}
-          readable={readable(section.hostId, hostStates)}
-          on={props.selected === project.id}
-          onSelect={() => props.onSelect(project)}
+      {!bare && groups.length === 0 && !stopped && <p className="repos-note">No repos here yet.</p>}
+      {groups.map((group) => (
+        <Folder
+          key={group.root?.id ?? 'alone'}
+          group={group}
+          titled={groups.length > 1}
+          counts={counts}
+          readable={readable(hostId, hostStates)}
         />
       ))}
-      {section.roots
-        .filter((root) => root.hiddenCount > 0)
-        .map((root) => (
-          <button key={root.id} className="link repos-hidden" onClick={() => void showHiddenProjects(root.id)}>
-            Show {root.hiddenCount} hidden {root.hiddenCount === 1 ? 'repo' : 'repos'} in {root.name}
-          </button>
-        ))}
+      <Tools hostId={hostId} />
     </section>
   )
 }
 
-function RepoRow(props: {
-  project: Project
-  /** Undefined without jobs. */
-  count: JobCount | undefined
-  readable: boolean
-  on: boolean
-  onSelect: () => void
-}) {
-  const { project } = props
+/** A linked folder and its repos, or the repos added one by one (`titled` when there are folders beside them). */
+function Folder(props: { group: RepoGroup; titled: boolean; counts: Map<string, JobCount>; readable: boolean }) {
+  const { root, projects } = props.group
+  const showHiddenProjects = useLoom((s) => s.showHiddenProjects)
+  const unlinkRoot = useLoom((s) => s.unlinkRoot)
+  return (
+    <div className="repos-folder">
+      {root ? (
+        <div className="repos-folder-head">
+          <span className="repos-path" title={root.path}>
+            {root.path}
+          </span>
+          <span className="spacer" />
+          {root.hiddenCount > 0 && (
+            <button className="link" onClick={() => void showHiddenProjects(root.id)}>
+              Show {root.hiddenCount} hidden
+            </button>
+          )}
+          <RowMenu label={`More for ${root.path}`}>
+            <RowMenuItem
+              label="Unlink folder"
+              confirm="Click again to unlink"
+              title="Stop showing the repos in it (repos with jobs stay)"
+              onPick={() => void unlinkRoot(root.id)}
+            />
+          </RowMenu>
+        </div>
+      ) : (
+        props.titled && <div className="repos-folder-head">Added one by one</div>
+      )}
+      {projects.length === 0 && <p className="repos-note">No repos in this folder{root?.hiddenCount ? ' but the hidden ones' : ''}.</p>}
+      <ul className="repos-list">
+        {projects.map((project) => (
+          <RepoRow key={project.id} project={project} count={props.counts.get(project.id)} readable={props.readable} />
+        ))}
+      </ul>
+    </div>
+  )
+}
+
+/** The whole row opens the repo's latest chat; starting something new shows on hover and focus, the rest is in its menu. */
+function RepoRow({ project, count, readable }: { project: Project; count: JobCount | undefined; readable: boolean }) {
   const repo = useLoom((s) => s.repos[project.id])
-  const jobs = props.count?.jobs ?? 0
   const openProjectChat = useLoom((s) => s.openProjectChat)
   const newChat = useLoom((s) => s.newChat)
   const showNewJob = useLoom((s) => s.showNewJob)
+  const showHistory = useLoom((s) => s.showHistory)
   const removeProject = useLoom((s) => s.removeProject)
-  const working = (props.count?.working ?? 0) > 0
+  const loadOutsideSessions = useLoom((s) => s.loadOutsideSessions)
+  const [outside, setOutside] = useState(false)
+  const jobs = count?.jobs ?? 0
+  const working = count?.working ?? 0
   const linked = project.rootId !== null
   const info = repo?.status === 'ready' ? repo.repo : undefined
+  const failed = repo?.status === 'ready' && repo.failed === true
 
   return (
-    <div className={`repos-row${props.on ? ' on' : ''}`} style={{ '--repo': projectColour(project.id) } as CSSProperties}>
-      <span className="repos-swatch" aria-hidden />
-      <button className="repos-name" onClick={props.onSelect} title={project.path}>
-        {project.name}
-      </button>
-      <span className="repos-mono muted">
-        {!props.readable ? '' : repo?.status === 'loading' ? '…' : info === null ? 'not a git repo' : (info?.branch ?? 'detached')}
-      </span>
-      {info && info.changed > 0 && <span className="repos-dirty">{info.changed} changed</span>}
-      <span className="spacer" />
-      {jobs > 0 && <span className="muted">{jobs === 1 ? '1 job' : `${jobs} jobs`}</span>}
-      <button className="small" onClick={() => openProjectChat(project.id)} title="Open the latest conversation">
-        Chat
-      </button>
-      <button className="small" onClick={() => newChat(project.id)} title="Start an empty chat in this repo">
-        New chat
-      </button>
-      <button className="small" onClick={() => showNewJob(project.id)}>
-        New job
-      </button>
-      {working ? (
-        <button className="ghost small" disabled title="A job here is still working; stop it or let it finish first">
-          {linked ? 'Hide' : 'Remove'}
+    <li style={{ '--repo': projectColour(project.id) } as CSSProperties}>
+      <div className="repos-row">
+        <span className="repos-swatch" aria-hidden />
+        <button
+          className="repos-name"
+          onClick={() => openProjectChat(project.id)}
+          title={`${project.path}\n${jobs > 0 ? 'Opens its latest chat' : 'Starts a chat'}`}
+        >
+          {project.name}
         </button>
-      ) : (
-        <ConfirmButton
-          label={linked ? 'Hide' : 'Remove'}
-          confirmLabel={linked ? 'Hide repo?' : 'Remove repo?'}
-          title={linked ? 'Hide this repo (its jobs are kept; Show hidden brings it back)' : 'Remove this repo from Loom'}
-          className="ghost small"
-          onConfirm={() => removeProject(project.id)}
-        />
+        <span className="repos-branch">
+          {readable && repo?.status === 'loading' && <span className="muted">…</span>}
+          {readable && info === null && <span className="muted">{failed ? "can't be read" : 'not a git repo'}</span>}
+          {readable && info && (
+            <>
+              <BranchIcon size={13} />
+              <span className="repos-path" title={info.branch ?? undefined}>
+                {info.branch ?? 'detached'}
+              </span>
+            </>
+          )}
+        </span>
+        <span className="repos-dirty">{readable && info && info.changed > 0 && `${info.changed} changed`}</span>
+        <span className="repos-jobs">
+          {working > 0 ? <span className="repos-working">{working} working</span> : jobs > 0 && `${jobs} ${jobs === 1 ? 'job' : 'jobs'}`}
+        </span>
+        <span className="repos-actions">
+          <button className="small" onClick={() => newChat(project.id)}>
+            New chat
+          </button>
+          <button className="small" onClick={() => showNewJob(project.id)}>
+            New job
+          </button>
+        </span>
+        <RowMenu label={`More for ${project.name}`}>
+          <RowMenuItem label="All its chats" onPick={() => showHistory(project.id)} />
+          <RowMenuItem
+            label="Chats from a terminal or IDE"
+            onPick={() => {
+              setOutside(true)
+              void loadOutsideSessions(project.id)
+            }}
+          />
+          <RowMenuItem
+            label={linked ? 'Hide repo' : 'Remove repo'}
+            confirm={linked ? undefined : 'Click again to remove'}
+            disabled={working > 0}
+            title={
+              working > 0
+                ? 'A job here is still working; stop it or let it finish first'
+                : linked
+                  ? 'Its jobs are kept; Show hidden brings it back'
+                  : 'Remove this repo from Loom'
+            }
+            onPick={() => void removeProject(project.id)}
+          />
+        </RowMenu>
+      </div>
+      {outside && (
+        <div className="repos-outside">
+          <div className="repos-outside-head">
+            <h3>Started in a terminal or IDE</h3>
+            <button className="icon-button" onClick={() => setOutside(false)} title="Close" aria-label="Close this list">
+              <CloseIcon size={14} />
+            </button>
+          </div>
+          <OutsideSessions projectId={project.id} />
+        </div>
       )}
+    </li>
+  )
+}
+
+/** Kerberos and kubeconfigs, folded to a line each unless one needs you. */
+function Tools({ hostId }: { hostId: string | null }) {
+  const kerberos = useLoom((s) => s.kerberos[hostId ?? 'local'])
+  const kube = useLoom((s) => s.kube[hostId ?? 'local'])
+  const now = useNow(true, 30_000)
+  if (!kerberos && !kube) return null
+  return (
+    <div className="repos-tools">
+      {kerberos && (
+        <Tool name="Kerberos" label={kerberosTool(kerberos, now)}>
+          <KerberosRow hostId={hostId} />
+        </Tool>
+      )}
+      {kube && (
+        <Tool name="Kubeconfigs" label={kubeTool(kube)}>
+          <KubeSection hostId={hostId} />
+        </Tool>
+      )}
+    </div>
+  )
+}
+
+function Tool({ name, label, children }: { name: string; label: ToolLabel; children: ReactNode }) {
+  // Null until you open or fold it: until then it follows what the machine says.
+  const [picked, setPicked] = useState<boolean | null>(null)
+  const open = picked ?? label.attention
+  return (
+    <div className="repos-tool">
+      <button className="repos-tool-head" aria-expanded={open} onClick={() => setPicked(!open)}>
+        <ChevronIcon open={open} size={14} />
+        {name}
+        <span className={`kerberos-state tone-${label.tone}`}>{label.text}</span>
+      </button>
+      {open && <div className="repos-tool-body">{children}</div>}
     </div>
   )
 }
