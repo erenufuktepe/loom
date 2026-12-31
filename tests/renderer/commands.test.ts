@@ -68,6 +68,14 @@ describe('paletteItems', () => {
     expect(openJob).not.toHaveBeenCalled()
   })
 
+  it("offers a repo's files to the search", () => {
+    const showFiles = vi.fn()
+    given({ jobs: {}, showFiles })
+    expect(items().find((item) => item.id === 'files:p')).toMatchObject({ label: 'Browse files in repo-p', searchOnly: true })
+    run('files:p')
+    expect(showFiles).toHaveBeenCalledWith('p')
+  })
+
   it('finds in and saves the conversation on screen', () => {
     const saveConversation = vi.fn(() => Promise.resolve())
     given({ jobs, homeOpen: true, activeJobId: 'old', saveConversation })

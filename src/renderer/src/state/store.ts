@@ -40,7 +40,19 @@ import type {
 import { STARTING_CHOICES } from '@shared/models'
 import { costVisibleFor, errorText, type AuthView } from './hosts'
 import { compareKey, isDirty, toCompareFile, type ChangeRef, type CompareFile } from './compare'
-import { closeTabs, closesWithProject, latestJobId, newChatProjectId, openTab, sameScope, tabKey, tabScope, type EditorTab } from './editors'
+import {
+  closeTabs,
+  closesWithProject,
+  filesKey,
+  latestJobId,
+  newChatProjectId,
+  openTab,
+  projectOfFilesKey,
+  sameScope,
+  tabKey,
+  tabScope,
+  type EditorTab,
+} from './editors'
 import { hostsToDropOnLeave, withHost, type Picking } from './picker'
 import { defaultGeneralRoot } from './general'
 import { dropAction, seenStatuses, withCardIn, type BoardColumn, type SeenStatus } from './board'
@@ -189,7 +201,7 @@ export interface LoomState {
   changes: Record<string, ChangesView>
   /** File lists by `compareKey`. */
   files: Record<string, FilesView>
-  /** Files shown in job workspaces' Work panes, by `workKey`. */
+  /** Files shown in job workspaces' Work panes, by `workKey`, and in repos' Files tabs, by `filesKey`. */
   openFiles: Record<string, OpenFile>
   /** Each job workspace's Work pane: changes or files, and the file shown (kept under `workKey(jobId)`). */
   workSelection: Record<string, WorkSelection>
@@ -318,6 +330,10 @@ export interface LoomState {
   showWorkPane(jobId: string, pane: WorkSelection['pane']): void
   /** Shows a file in a job workspace's Work pane: its diff (changes) or the file itself (files). */
   selectWorkFile(jobId: string, path: string, oldPath: string | null): Promise<void>
+  /** Opens a repo's Files tab, or shows it again with what's on disk now. */
+  showFiles(projectId: string): void
+  /** Shows a file in a repo's Files tab, asking first when that would drop unsaved edits. */
+  openRepoFile(projectId: string, path: string): Promise<void>
   editFile(key: string, text: string): void
   saveFile(key: string): Promise<void>
   /** Re-reads the file from disk, dropping unsaved edits. */
@@ -668,6 +684,7 @@ export const useLoom = create<LoomState>()((set, get) => ({
   },
 
   async removeProject(projectId) {
+    if (!mayDropRepoEdits(get(), [projectId])) return
     await api().projects.remove(projectId)
     putProjectLists(set, await api().projects.list())
   },
@@ -678,6 +695,8 @@ export const useLoom = create<LoomState>()((set, get) => ({
   },
 
   async unlinkRoot(rootId) {
+    const repos = get().projects.filter((project) => project.rootId === rootId)
+    if (!mayDropRepoEdits(get(), repos.map((project) => project.id))) return
     await api().projects.unlinkRoot(rootId)
   },
 
@@ -864,6 +883,20 @@ export const useLoom = create<LoomState>()((set, get) => ({
     }
     putFile(set, key, { path, status: 'loading' })
     await readFile(set, get, key, scope, path)
+  },
+
+  showFiles(projectId) {
+    showTab(set, get, { kind: 'files', projectId })
+  },
+
+  async openRepoFile(projectId, path) {
+    const key = filesKey(projectId)
+    const shown = get().openFiles[key]
+    // Picking a file that couldn't be read tries again.
+    if (shown?.path === path && shown.status !== 'error') return
+    if (isOpenFileDirty(shown) && !window.confirm(REPLACE_UNSAVED)) return
+    putFile(set, key, { path, status: 'loading' })
+    await readFile(set, get, key, { kind: 'project', id: projectId }, path)
   },
 
   editFile(key, text) {
@@ -1201,9 +1234,10 @@ export const useLoom = create<LoomState>()((set, get) => ({
           if (get().changes[key]) void get().loadChanges(scope)
           if (get().files[key]) void get().loadFiles(scope)
           // Claude may have edited open files; take its version unless you have unsaved edits.
-          for (const fileKey of workKeysOf(get(), scope, 'files')) {
-            const open = get().openFiles[fileKey]
-            if (open && !isOpenFileDirty(open)) void get().reloadFile(fileKey)
+          for (const fileKey of workKeysOf(get(), scope, 'files')) reloadUnedited(get, fileKey)
+          if (scope.kind === 'project' && get().tabs.some((tab) => tab.kind === 'files' && tab.projectId === scope.id)) {
+            reloadUnedited(get, filesKey(scope.id))
+            void get().loadRepo(scope.id, true)
           }
         }
         return
@@ -1224,10 +1258,8 @@ export const useLoom = create<LoomState>()((set, get) => ({
           const { [event.jobId]: _suggestion, ...suggestions } = state.suggestions
           const { [scopeKey]: _files, ...files } = state.files
           const closed = closeTabs(state.tabs, state.activeTab, (tab) => sameScope(tabScope(tab), scope))
-          const openKeys = new Set(closed.tabs.map(tabKey))
-          const kept = ([key]: [string, unknown]) => keyKept(closed.tabs, openKeys, key)
-          const openFiles = Object.fromEntries(Object.entries(state.openFiles).filter(kept))
-          const compares = Object.fromEntries(Object.entries(state.compares).filter(kept))
+          const openFiles = withoutClosed(state.openFiles, closed.tabs)
+          const compares = withoutClosed(state.compares, closed.tabs)
           const permissions = Object.fromEntries(
             Object.entries(state.permissions).filter(([, request]) => request.jobId !== event.jobId),
           )
@@ -1321,6 +1353,11 @@ export const useLoom = create<LoomState>()((set, get) => ({
         const { activeJobId, jobs } = get()
         if (connection === 'connected' && activeJobId && jobs[activeJobId]) {
           if (scopeHostId(get(), jobScope(jobs[activeJobId])) === hostId) loadWorkList(get, activeJobId)
+        }
+        const shownRepo = projectOfFilesKey(get().activeTab ?? '')
+        if (connection === 'connected' && shownRepo && projectById(get(), shownRepo)?.hostId === hostId) {
+          const list = get().files[compareKey({ kind: 'project', id: shownRepo })]
+          if (!list || list.status === 'error') loadRepoFiles(get, shownRepo)
         }
         // Its Kerberos ticket can be read now.
         if (connection === 'connected' && before !== 'connected') void get().loadKerberos(hostId)
@@ -1682,6 +1719,7 @@ function putProjectLists(set: Setter, lists: ProjectLists): void {
       roots: lists.roots,
       generalProjects: lists.general,
       ...withTabs(state, closed),
+      openFiles: withoutClosed(state.openFiles, closed.tabs),
     }
   })
 }
@@ -1702,7 +1740,26 @@ function putFile(set: Setter, key: string, file: OpenFile): void {
   set((state) => ({ openFiles: { ...state.openFiles, [key]: file } }))
 }
 
-function isOpenFileDirty(file: OpenFile | undefined): boolean {
+const REPLACE_UNSAVED = 'This file has unsaved changes. Open another one and lose them?'
+
+/** Without the files or diffs whose tab is gone. */
+function withoutClosed<T>(open: Record<string, T>, tabs: EditorTab[]): Record<string, T> {
+  const openKeys = new Set(tabs.map(tabKey))
+  return Object.fromEntries(Object.entries(open).filter(([key]) => keyKept(tabs, openKeys, key)))
+}
+
+/** Asks before repos leave Loom whose Files tab has unsaved edits. */
+function mayDropRepoEdits(state: LoomState, projectIds: string[]): boolean {
+  const unsaved = projectIds.some((id) => isOpenFileDirty(state.openFiles[filesKey(id)]))
+  return !unsaved || window.confirm('A file open from here has unsaved changes. Remove it anyway and lose them?')
+}
+
+function reloadUnedited(get: () => LoomState, key: string): void {
+  const file = get().openFiles[key]
+  if (file && !isOpenFileDirty(file)) void get().reloadFile(key)
+}
+
+export function isOpenFileDirty(file: OpenFile | undefined): boolean {
   return file?.status === 'text' && file.text !== file.saved
 }
 
@@ -1718,8 +1775,10 @@ function remembered(
   return state.draftTouched ? { chatChoices: choices } : { chatChoices: choices, draftChoices: choices, draftTouched: false }
 }
 
-/** The folder of the job a Work pane key belongs to. */
+/** The folder behind a Work pane's key or a Files tab's. */
 function scopeOfTab(state: LoomState, key: string): CompareScope | null {
+  const projectId = projectOfFilesKey(key)
+  if (projectId) return { kind: 'project', id: projectId }
   const workJob = jobOfWorkKey(key)
   const job = workJob ? state.jobs[workJob] : undefined
   return job ? jobScope(job) : null
@@ -1752,6 +1811,16 @@ function showTab(set: Setter, get: () => LoomState, tab: EditorTab): void {
   const projectId = tab.kind === 'job' ? get().jobs[tab.jobId]?.projectId : tab.kind === 'chat' ? tab.projectId : undefined
   if (projectId) void get().loadModels(projectId)
   if (tab.kind === 'chat') loadStarts(get, tab.projectId)
+  if (tab.kind === 'files') loadRepoFiles(get, tab.projectId)
+}
+
+/** Reads what a repo's Files tab shows. The changes only mark files in the list, so a folder without git has none. */
+function loadRepoFiles(get: () => LoomState, projectId: string): void {
+  const scope: CompareScope = { kind: 'project', id: projectId }
+  void get().loadFiles(scope)
+  void get().loadChanges(scope)
+  void get().loadRepo(projectId, true)
+  reloadUnedited(get, filesKey(projectId))
 }
 
 /** What an empty chat offers to start from. The skills come with the models; outside chats never connect to another machine. */
@@ -1969,7 +2038,7 @@ export function mergeEntries(a: TranscriptEntry[], b: TranscriptEntry[]): Transc
 function dropWorkFile(set: Setter, get: () => LoomState, jobId: string): boolean {
   const key = workKey(jobId)
   const unsaved = isDirty(get().compares[key]) || isOpenFileDirty(get().openFiles[key])
-  if (unsaved && !window.confirm('This file has unsaved changes. Open another one and lose them?')) return false
+  if (unsaved && !window.confirm(REPLACE_UNSAVED)) return false
   set((state) => ({ compares: withoutKey(state.compares, key), openFiles: withoutKey(state.openFiles, key) }))
   return true
 }

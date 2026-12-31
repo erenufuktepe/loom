@@ -199,7 +199,7 @@ a.button-link:hover {
   color: var(--text);
 }
 
-.work-head [aria-busy='true'] .icon {
+:is(.work-head, .files-head) [aria-busy='true'] .icon {
   animation: spin 0.9s linear infinite;
 }
 
@@ -485,12 +485,32 @@ li.work-row {
   }
 }
 
-.work-pane .empty-state {
+/* A repo's Files tab: the Work pane's list and editor, with the whole width. */
+.files-body {
+  container: work / inline-size;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.files-branch {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* In the list's place while a file is open: its message can be long. */
+.files-body .empty-state {
+  overflow-y: auto;
+}
+
+:is(.work-pane, .files-body) .empty-state {
   margin-top: 64px;
   padding: 0 20px;
 }
 
-.work-pane .empty-state p {
+:is(.work-pane, .files-body) .empty-state p {
   overflow-wrap: anywhere;
 }
 
@@ -659,7 +679,7 @@ li.work-row {
 @media (prefers-reduced-motion: reduce) {
   .job-workspace,
   .work-loading,
-  .work-head [aria-busy='true'] .icon {
+  :is(.work-head, .files-head) [aria-busy='true'] .icon {
     animation: none;
   }
 

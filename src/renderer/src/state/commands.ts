@@ -204,6 +204,14 @@ function repoItems(state: LoomState): PaletteItem[] {
         searchOnly: true,
         run: () => has() && store().newChat(project.id),
       },
+      {
+        ...row,
+        id: `files:${project.id}`,
+        label: `Browse files in ${project.name}`,
+        keywords: 'open edit',
+        searchOnly: true,
+        run: () => has() && store().showFiles(project.id),
+      },
     ]
   })
 }

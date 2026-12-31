@@ -1,13 +1,19 @@
 import { Suspense } from 'react'
 import { useLoom } from '../state/store'
-import { workKey } from '../state/workspace'
 import { FileHead } from './FileHead'
 import { Loading, ReadFailed, SaveProblem, Unviewable } from './FileNotes'
 import { CodeEditor } from './views'
 
+interface Props {
+  /** Where the file is kept in `openFiles`. */
+  fileKey: string
+  path: string
+  /** The job whose folder it's in, if it's a job's. */
+  jobId?: string
+}
+
 /** One open file in the editor. */
-export function FilePane({ jobId, path }: { jobId: string; path: string }) {
-  const key = workKey(jobId)
+export function FilePane({ fileKey: key, path, jobId }: Props) {
   const file = useLoom((s) => s.openFiles[key])
   const editFile = useLoom((s) => s.editFile)
   const saveFile = useLoom((s) => s.saveFile)

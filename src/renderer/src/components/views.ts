@@ -3,6 +3,7 @@ import { lazyView } from './lazyView'
 // Home needs none of these, so their code (Markdown, the editors) stays out of the startup bundle.
 export const JobWorkspace = lazyView(() => import('./JobWorkspace').then((m) => m.JobWorkspace))
 export const DraftChat = lazyView(() => import('./DraftChat').then((m) => m.DraftChat))
+export const FilesView = lazyView(() => import('./FilesView').then((m) => m.FilesView))
 export const GeneralChat = lazyView(() => import('./GeneralChat').then((m) => m.GeneralChat))
 export const NewJob = lazyView(() => import('./NewJob').then((m) => m.NewJob))
 export const WatchView = lazyView(() => import('./WatchView').then((m) => m.WatchView))
@@ -26,6 +27,7 @@ export function preloadViews(): void {
     BoardView,
     NewJob,
     LocationPicker,
+    FilesView,
     DiffEditor,
     CodeEditor,
   ]

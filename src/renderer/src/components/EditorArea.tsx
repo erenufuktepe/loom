@@ -4,12 +4,13 @@ import { pickerTitle, tabKey, type EditorTab } from '../state/editors'
 import { workKey } from '../state/workspace'
 import { projectColour, tabProjectId } from '../state/projectColour'
 import { IS_MAC, keysText } from '../state/shortcuts'
-import { projectById, useLoom } from '../state/store'
+import { isOpenFileDirty, projectById, useLoom } from '../state/store'
 import { CloseIcon } from './Icons'
 import { StatusDot } from './StatusDot'
 import {
   BoardView,
   DraftChat,
+  FilesView,
   GeneralChat,
   HistoryView,
   JobWorkspace,
@@ -51,11 +52,10 @@ function Tab({ tab, active }: { tab: EditorTab; active: boolean }) {
   const key = tabKey(tab)
   const activateTab = useLoom((s) => s.activateTab)
   const closeTab = useLoom((s) => s.closeTab)
-  // A job tab's Work pane file with unsaved edits.
+  // A file with unsaved edits: a job tab's in its Work pane, or a Files tab's own.
   const dirty = useLoom((s) => {
-    if (tab.kind !== 'job') return false
-    const file = s.openFiles[workKey(tab.jobId)]
-    return isDirty(s.compares[workKey(tab.jobId)]) || (file?.status === 'text' && file.text !== file.saved)
+    const fileKey = tab.kind === 'job' ? workKey(tab.jobId) : key
+    return isDirty(s.compares[fileKey]) || isOpenFileDirty(s.openFiles[fileKey])
   })
   // Each project's tabs share a colour, so they're easy to pick out.
   const projectId = useLoom((s) => tabProjectId(tab, s.jobs))
@@ -108,6 +108,12 @@ function TabLabel({ tab, projectId }: { tab: EditorTab; projectId: string | null
           </span>
         </span>
       )
+    case 'files':
+      return (
+        <span className="tab-label">
+          <span className="tab-name">{repoPrefix}Files</span>
+        </span>
+      )
     case 'new-job':
     case 'chat':
     case 'general':
@@ -145,6 +151,8 @@ function TabContent({ tab }: { tab: EditorTab }) {
       return <JobWorkspace jobId={tab.jobId} />
     case 'chat':
       return <DraftChat projectId={tab.projectId} />
+    case 'files':
+      return <FilesView projectId={tab.projectId} />
     case 'general':
       return <GeneralChat />
     case 'board':

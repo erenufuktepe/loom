@@ -202,6 +202,7 @@ function RepoRow({ project, count, readable }: { project: Project; count: JobCou
   const openProjectChat = useLoom((s) => s.openProjectChat)
   const newChat = useLoom((s) => s.newChat)
   const showNewJob = useLoom((s) => s.showNewJob)
+  const showFiles = useLoom((s) => s.showFiles)
   const showHistory = useLoom((s) => s.showHistory)
   const removeProject = useLoom((s) => s.removeProject)
   const loadOutsideSessions = useLoom((s) => s.loadOutsideSessions)
@@ -240,6 +241,9 @@ function RepoRow({ project, count, readable }: { project: Project; count: JobCou
           {working > 0 ? <span className="repos-working">{working} working</span> : jobs > 0 && `${jobs} ${jobs === 1 ? 'job' : 'jobs'}`}
         </span>
         <span className="repos-actions">
+          <button className="small" onClick={() => showFiles(project.id)} title="Browse and edit its files">
+            Files
+          </button>
           <button className="small" onClick={() => newChat(project.id)}>
             New chat
           </button>

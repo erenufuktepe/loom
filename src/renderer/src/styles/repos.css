@@ -98,7 +98,7 @@
 .repos-row {
   position: relative;
   display: grid;
-  grid-template-columns: 8px minmax(0, 1.2fr) minmax(0, 1fr) 88px 148px 24px;
+  grid-template-columns: 8px minmax(0, 1.2fr) minmax(0, 1fr) 88px 200px 24px;
   align-items: center;
   gap: 12px;
   height: 40px;

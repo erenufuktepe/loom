@@ -88,6 +88,13 @@ describe('closesWithProject', () => {
     expect(closesWithProject(chat, new Set(['p2']))).toBe(true)
   })
 
+  it("belongs to its repo, so a gone repo's files close too", () => {
+    const files: EditorTab = { kind: 'files', projectId: 'p1' }
+    expect(tabKey(files)).toBe('files:p1')
+    expect(tabScope(files)).toEqual({ kind: 'project', id: 'p1' })
+    expect(closesWithProject(files, new Set(['p2']))).toBe(true)
+  })
+
   it("leaves kept projects' tabs and job tabs alone", () => {
     expect(closesWithProject(chat, new Set(['p1']))).toBe(false)
     expect(closesWithProject(job, new Set(['p2']))).toBe(false)

@@ -17,10 +17,10 @@ export function FolderButton({ jobId }: { jobId: string }) {
 }
 
 /** A file the editors can't show. `size` in bytes, when it's known. */
-export function Unviewable({ reason, size, jobId }: { reason: 'binary' | 'too-large'; size?: number; jobId: string }) {
+export function Unviewable({ reason, size, jobId }: { reason: 'binary' | 'too-large'; size?: number; jobId?: string }) {
   const large = reason === 'too-large'
   return (
-    <EmptyState title={large ? 'Too large to show here' : 'Not a text file'} action={<FolderButton jobId={jobId} />}>
+    <EmptyState title={large ? 'Too large to show here' : 'Not a text file'} action={jobId && <FolderButton jobId={jobId} />}>
       {large
         ? `Loom opens files up to 2 MB${size ? `; this one has ${(size / 1024 / 1024).toFixed(1)} MB` : ''}.`
         : 'It looks like an image or another binary format, so there are no lines to show.'}

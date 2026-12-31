@@ -16,6 +16,7 @@ import {
   BoardIcon,
   ChatsIcon,
   ChevronIcon,
+  FilesIcon,
   HomeIcon,
   KeyIcon,
   LinkFolderIcon,
@@ -306,20 +307,31 @@ function RepoList() {
 function RepoItem({ project }: { project: Project }) {
   const showHistory = useLoom((s) => s.showHistory)
   const newChat = useLoom((s) => s.newChat)
+  const showFiles = useLoom((s) => s.showFiles)
   return (
     <div className="app-repo-row" style={{ '--repo-colour': projectColour(project.id) } as CSSProperties}>
       <button className="app-repo" onClick={() => showHistory(project.id)} title={`All chats in ${project.name}`}>
         <span className="app-repo-swatch" aria-hidden />
         {project.name}
       </button>
-      <button
-        className="icon-button app-repo-new"
-        onClick={() => newChat(project.id)}
-        title={`New chat in ${project.name}`}
-        aria-label={`New chat in ${project.name}`}
-      >
-        <PlusIcon size={12} />
-      </button>
+      <span className="app-repo-actions">
+        <button
+          className="icon-button"
+          onClick={() => showFiles(project.id)}
+          title={`Browse files in ${project.name}`}
+          aria-label={`Browse files in ${project.name}`}
+        >
+          <FilesIcon size={12} />
+        </button>
+        <button
+          className="icon-button"
+          onClick={() => newChat(project.id)}
+          title={`New chat in ${project.name}`}
+          aria-label={`New chat in ${project.name}`}
+        >
+          <PlusIcon size={12} />
+        </button>
+      </span>
     </div>
   )
 }

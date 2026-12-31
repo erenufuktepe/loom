@@ -5,6 +5,8 @@ export type EditorTab =
   | { kind: 'job'; jobId: string }
   /** A repo's empty conversation: it becomes a job when its first message is sent. */
   | { kind: 'chat'; projectId: string }
+  /** A repo's own files, in its checkout: one open at a time, kept in `openFiles` under this tab's key. */
+  | { kind: 'files'; projectId: string }
   /** A general chat not yet started: it runs above your repos (see `state/general.ts`) and can start jobs in them. */
   | { kind: 'general' }
   | { kind: 'new-job' }
@@ -25,6 +27,8 @@ export function tabKey(tab: EditorTab): string {
       return `job:${tab.jobId}`
     case 'chat':
       return `chat:${tab.projectId}`
+    case 'files':
+      return filesKey(tab.projectId)
     case 'general':
       return 'general'
     case 'new-job':
@@ -42,6 +46,17 @@ export function tabKey(tab: EditorTab): string {
   }
 }
 
+const FILES_PREFIX = 'files:'
+
+/** The key of a repo's Files tab, and of the file open in it. */
+export function filesKey(projectId: string): string {
+  return FILES_PREFIX + projectId
+}
+
+export function projectOfFilesKey(key: string): string | null {
+  return key.startsWith(FILES_PREFIX) ? key.slice(FILES_PREFIX.length) : null
+}
+
 /** The location picker's heading and tab name. */
 export function pickerTitle(mode: 'project' | 'root'): string {
   return mode === 'project' ? 'Add a repo' : 'Add a workspace'
@@ -49,7 +64,7 @@ export function pickerTitle(mode: 'project' | 'root'): string {
 
 export function tabScope(tab: EditorTab): CompareScope | null {
   if (tab.kind === 'job') return { kind: 'job', id: tab.jobId }
-  return tab.kind === 'chat' ? { kind: 'project', id: tab.projectId } : null
+  return tab.kind === 'chat' || tab.kind === 'files' ? { kind: 'project', id: tab.projectId } : null
 }
 
 export function sameScope(a: CompareScope | null, b: CompareScope | null): boolean {
@@ -122,6 +137,8 @@ function tabName(tab: EditorTab, jobTitle: (jobId: string) => string | undefined
     case 'chat':
     case 'general':
       return 'New chat'
+    case 'files':
+      return 'Files'
     case 'new-job':
       return 'New job'
     case 'board':

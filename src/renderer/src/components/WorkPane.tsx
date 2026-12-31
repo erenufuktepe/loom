@@ -2,18 +2,17 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties, type Keyb
 import type { FileChange, Job } from '@shared/models'
 import { changeTotals, fileAt, nextToView } from '../state/changes'
 import { compareKey, shortRef } from '../state/compare'
-import { hostLabel, needsStart } from '../state/hosts'
 import { readShare } from '../state/split'
 import { readStored, writeStored } from '../state/storage'
-import { jobScope, scopeHostId, useLoom } from '../state/store'
+import { jobScope, useLoom } from '../state/store'
 import { isViewed, NO_MARKS, useViewed } from '../state/viewed'
-import { NO_SELECTION, type WorkSelection } from '../state/workspace'
+import { NO_SELECTION, workKey, type WorkSelection } from '../state/workspace'
 import { ChangeList } from './ChangeList'
 import { DiffPane } from './DiffPane'
 import { FileList } from './FileList'
-import { Loading } from './FileNotes'
 import { FilePane } from './FilePane'
 import { CheckIcon, ChevronIcon, ChevronLeftIcon, ChevronRightIcon, RefreshIcon } from './Icons'
+import { NoList } from './NoList'
 import { EmptyState } from './Page'
 import { PaneSplitter } from './PaneSplitter'
 
@@ -106,12 +105,12 @@ export function WorkPane({ job }: { job: Job }) {
           {listShown && <OpenableFiles job={job} listing={files.list} changes={changed} path={path} wantsFilterRef={wantsFilterRef} />}
           {path !== null && (
             <div className="work-view">
-              <FilePane jobId={job.id} path={path} />
+              <FilePane fileKey={workKey(job.id)} path={path} jobId={job.id} />
             </div>
           )}
         </div>
       ) : (
-        <NoList job={job} what="files" error={files?.status === 'error' ? files.message : null} onRetry={refresh} />
+        <NoList scope={scope} what="files" error={files?.status === 'error' ? files.message : null} onRetry={refresh} />
       )}
     </section>
   )
@@ -175,7 +174,7 @@ function Changes({ job, path, listShown, onRetry, onBrowse }: ChangesProps) {
 
   if (!view || view.status === 'error' || !view.files) {
     const error = view?.status === 'error' ? view.message : null
-    return <NoList job={job} what="changes" error={error} onRetry={onRetry} onBrowse={onBrowse} />
+    return <NoList scope={jobScope(job)} what="changes" error={error} onRetry={onRetry} onBrowse={onBrowse} />
   }
   if (files.length === 0 && path === null) return <NoChanges job={job} onBrowse={onBrowse} />
   const current = files.find((file) => file.path === path)
@@ -306,42 +305,6 @@ function NoChanges({ job, onBrowse }: { job: Job; onBrowse: () => void }) {
       {job.worktree
         ? `This branch is the same as ${shortRef(job.worktree.baseRef)}, where it started.`
         : 'Everything in this folder is committed.'}
-    </EmptyState>
-  )
-}
-
-interface NoListProps {
-  job: Job
-  what: WorkSelection['pane']
-  error: string | null
-  onRetry: () => void
-  onBrowse?: () => void
-}
-
-/** In place of a list that isn't here: still being read, out of reach, or failed. */
-function NoList({ job, what, error, onRetry, onBrowse }: NoListProps) {
-  const hostId = useLoom((s) => scopeHostId(s, jobScope(job)))
-  const stopped = useLoom((s) => needsStart(s.hostStates, hostId))
-  const starting = useLoom((s) => (hostId ? s.hostStates[hostId]?.connection === 'starting' : false))
-  const host = useLoom((s) => hostLabel(s.hosts, hostId))
-  if (stopped) {
-    return (
-      <EmptyState title={starting ? `${host} is starting` : `${host} is stopped`}>
-        The {what} show here once it runs.
-      </EmptyState>
-    )
-  }
-  if (error === null) return <Loading>{what === 'changes' ? 'Reading the changes…' : 'Listing the files…'}</Loading>
-  if (error.includes('not in a git repository')) {
-    return (
-      <EmptyState title="No git repository here" action={<button onClick={onBrowse}>Browse the files</button>}>
-        Changes are found with git. Run git init in this folder to see them here.
-      </EmptyState>
-    )
-  }
-  return (
-    <EmptyState title={`Couldn't read the ${what}`} action={<button onClick={onRetry}>Try again</button>}>
-      {error}
     </EmptyState>
   )
 }

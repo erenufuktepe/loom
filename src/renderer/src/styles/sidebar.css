@@ -219,17 +219,18 @@ button.app-workspace:hover:not(:disabled) {
   position: relative;
 }
 .app-repo-row button.app-repo {
-  padding-right: 28px;
+  padding-right: 52px;
 }
-.app-repo-new {
+.app-repo-actions {
   position: absolute;
   top: 50%;
   right: 4px;
+  display: flex;
   transform: translateY(-50%);
   opacity: 0;
 }
-.app-repo-row:hover .app-repo-new,
-.app-repo-new:focus-visible {
+.app-repo-row:hover .app-repo-actions,
+.app-repo-actions:focus-within {
   opacity: 1;
 }
 .app-repo-swatch {
